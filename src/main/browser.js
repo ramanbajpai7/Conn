@@ -20,6 +20,57 @@ function chromeUserAgent(ua) {
 // Set app-wide so sign-in popups, which the pane does not create, get it too.
 app.userAgentFallback = chromeUserAgent(app.userAgentFallback);
 
+// That alone no longer gets past Google: Electron's Chromium is a year behind
+// and its client hints name no "Google Chrome", and Google turns away a Chrome
+// that does not look like the real one. It does not check Firefox that way, so
+// its sign-in host is told the pane is Firefox and is not sent the hints at all.
+const GOOGLE_SIGN_IN = ['https://accounts.google.com/*'];
+
+// A Firefox from a year ago would trip the same check, so the version follows
+// the calendar: one release every four weeks since 128, kept one behind.
+function firefoxUserAgent(platform = process.platform, now = Date.now()) {
+  const v = 128 + Math.floor((now - Date.UTC(2024, 6, 9)) / (28 * 864e5)) - 1;
+  const os = platform === 'win32' ? 'Windows NT 10.0; Win64; x64'
+    : platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15'
+    : 'X11; Linux x86_64';
+  return `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
+}
+
+function asFirefox(headers, ua) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (!/^sec-ch-ua/i.test(k) && k.toLowerCase() !== 'user-agent') out[k] = v;
+  }
+  out['User-Agent'] = ua;
+  return out;
+}
+
+const isGoogleSignIn = (url) => /^https:\/\/accounts\.google\.com\//.test(String(url));
+
+// Headers, once per session: a session keeps one onBeforeSendHeaders listener,
+// and the pane and its sign-in popups share theirs.
+const disguised = new WeakSet();
+function disguiseGoogleSignIn(ses) {
+  if (disguised.has(ses)) return;
+  disguised.add(ses);
+  const ua = firefoxUserAgent();
+  ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGN_IN }, (d, cb) => {
+    cb({ requestHeaders: asFirefox(d.requestHeaders, ua) });
+  });
+}
+
+// And the page's own navigator.userAgent, per webContents: a sign-in page that
+// hears Firefox and reads Chrome is turned away as surely as plain Chrome.
+function disguiseGoogleSignInPage(wc) {
+  disguiseGoogleSignIn(wc.session);
+  const firefox = firefoxUserAgent();
+  wc.on('did-start-navigation', (_e, url, _inPlace, isMainFrame) => {
+    if (!isMainFrame) return;
+    const want = isGoogleSignIn(url) ? firefox : app.userAgentFallback;
+    if (wc.getUserAgent() !== want) wc.setUserAgent(want);
+  });
+}
+
 const PANE_PREFS = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
 
 function partitionFor(project) {
@@ -101,6 +152,7 @@ class BrowserPane extends EventEmitter {
       webPreferences: { ...PANE_PREFS, partition: this.partition },
     });
     this.wc = this.view.webContents;
+    disguiseGoogleSignInPage(this.wc);
     this.wc.setBackgroundThrottling(false); // it runs parked offscreen when the pane is closed
     win.contentView.addChildView(this.view);
     // Parked offscreen at a real size: the renderer refines this once it has
@@ -177,10 +229,13 @@ class BrowserPane extends EventEmitter {
       this.navigate(url).catch(() => {});
       return { action: 'deny' };
     });
-    wc.on('did-create-window', (child) => {
+    wc.on('did-create-window', (child, { url }) => {
+      // Its first page may be on its way already, before any listener below.
+      if (isGoogleSignIn(url)) child.webContents.setUserAgent(firefoxUserAgent());
       // A sign-in window belongs to its pane and goes when the pane does.
       this.popups.add(child);
       child.once('closed', () => this.popups.delete(child));
+      disguiseGoogleSignInPage(child.webContents);
       child.webContents.on('will-navigate', (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
       this.#guardOpens(child.webContents);
     });
@@ -848,4 +903,4 @@ async function searchSuggestions(query, engine) {
   }
 }
 
-module.exports = { searchSuggestions, BrowserPane, normalizeUrl, isAllowedUrl, partitionFor, wrapEvaluate, chromeUserAgent };
+module.exports = { searchSuggestions, BrowserPane, normalizeUrl, isAllowedUrl, partitionFor, wrapEvaluate, chromeUserAgent, firefoxUserAgent, asFirefox };
