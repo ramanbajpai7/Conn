@@ -1,6 +1,6 @@
 {
   "name": "conn",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "A terminal with an agent and a browser it can drive.",
   "main": "src/main/index.js",
   "type": "commonjs",
