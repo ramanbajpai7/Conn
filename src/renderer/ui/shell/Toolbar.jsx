@@ -305,7 +305,9 @@ function OpenIn({ folder }) {
 
    The rail's menus and dialogs portal out of the panel, so the pointer is
    checked against where it is rather than which element it is over: a menu
-   that opens over the panel takes the panel's pointer events away. */
+   that opens over the panel takes the panel's pointer events away, and React
+   counts a dialog as inside the panel, so leaving through one fires no leave,
+   while it is up or after it goes. */
 const PEEK_OPEN_MS = 150;
 const PEEK_CLOSE_MS = 250;
 const NESTED = '[data-state="open"]:is([data-slot$="menu-content"], [data-slot="dialog-content"])';
@@ -340,19 +342,39 @@ export function SidebarButton() {
   // Docking hides the peek on the spot, and undocking must not bring it back.
   useEffect(() => {
     setPeek(false);
-    if (railOpen) return;
-    const track = (e) => { pointer.current = { x: e.clientX, y: e.clientY }; };
-    document.addEventListener('pointermove', track, true);
-    return () => {
-      document.removeEventListener('pointermove', track, true);
-      clearTimeout(timer.current);
-    };
   }, [railOpen]);
 
   const later = (fn, ms) => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(fn, ms);
+    timer.current = setTimeout(() => {
+      timer.current = 0;
+      fn();
+    }, ms);
   };
+  const cancel = () => {
+    clearTimeout(timer.current);
+    timer.current = 0;
+  };
+
+  // Off both the button and the panel starts the grace, and back on ends it.
+  useEffect(() => {
+    if (railOpen) return;
+    const track = (e) => {
+      // Out of the window, or onto the native page view, is off both.
+      pointer.current = e.type === 'pointerout' ? { x: -1, y: -1 } : { x: e.clientX, y: e.clientY };
+      if (!peek) return;
+      if (within(button.current, pointer.current) || within(panel.current, pointer.current)) cancel();
+      else if (!timer.current) close();
+    };
+    const gone = (e) => !e.relatedTarget && track(e);
+    document.addEventListener('pointermove', track, true);
+    document.addEventListener('pointerout', gone, true);
+    return () => {
+      document.removeEventListener('pointermove', track, true);
+      document.removeEventListener('pointerout', gone, true);
+      cancel();
+    };
+  }, [railOpen, peek]);
 
   const open = (e) => {
     if (layout.railOpen) return;
@@ -383,7 +405,6 @@ export function SidebarButton() {
         title={chord ? `Sessions (${chord})` : 'Sessions'}
         onClick={() => runCommand('rail')}
         onPointerEnter={open}
-        onPointerLeave={close}
         // Off the timer, not in the focus event: a peek mounted inside it
         // hears that same focus as one outside it, and closes.
         onFocus={(e) => !railOpen && e.currentTarget.matches(':focus-visible') && later(() => setPeek(true), PEEK_OPEN_MS)}
@@ -404,7 +425,6 @@ export function SidebarButton() {
         className="h-(--radix-popover-trigger-height) w-[262px] overflow-hidden rounded-none rounded-r-lg border-l-0 p-0 shadow-lg"
         // Hovering must not take the keyboard from the composer.
         onOpenAutoFocus={(e) => e.preventDefault()}
-        onPointerLeave={close}
         // Picking a chat is what the peek was for.
         onClick={(e) => e.target.closest?.('[data-activity]') && setPeek(false)}>
         <SidebarProvider className="h-full min-h-0">
