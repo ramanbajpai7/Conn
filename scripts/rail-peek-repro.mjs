@@ -9,8 +9,11 @@
    - Picking another chat in the peek opens it and closes the peek.
    - A row's menu opened in the peek keeps it open, with the pointer on the
      menu and with it off both.
-   - Over a full-width preview the page freezes under the peek and comes back
-     after it.
+   - Rename, Delete and the New-chat picker, opened from the peek and confirmed
+     with the pointer off the panel, let it go once their dialog closes, and at
+     full width the page is live again after.
+   - Over a full-width preview the page is live first, freezes under the peek,
+     and comes back after it.
    Screenshots go to SHOT_DIR (default /tmp/rail-peek-verify). */
 import { drive, safeBoot, watchNet, cleanupShims, providerAddresses } from './handoff-harness.mjs';
 import { execFileSync, spawn } from 'node:child_process';
@@ -51,21 +54,21 @@ const page = (expr) => evaluate(s, expr);
 const main = (expr) => evaluate(s, expr, { main: true });
 const snap = async (name) => console.log(`png ${await shot(s, path.join(SHOTS, `${name}.png`))}`);
 
-// A pointer move through XTest, at a point in the window's CSS pixels.
+// The pointer through XTest, at points in the window's CSS pixels.
 const display = await main('globalThis.__display()');
 const origin = await main('globalThis.__contentOrigin()');
 const ratio = await page('devicePixelRatio');
-const moveTo = async (x, y) => {
-  const sx = Math.round(origin.x + x * ratio);
-  const sy = Math.round(origin.y + y * ratio);
-  execFileSync('python3', ['-I', '-c', [
-    'import ctypes, sys',
-    "x11 = ctypes.cdll.LoadLibrary('libX11.so.6'); xtst = ctypes.cdll.LoadLibrary('libXtst.so.6')",
-    'x11.XOpenDisplay.restype = ctypes.c_void_p',
-    'd = ctypes.c_void_p(x11.XOpenDisplay(None))',
-    'xtst.XTestFakeMotionEvent(d, -1, int(sys.argv[1]), int(sys.argv[2]), 0); x11.XFlush(d); x11.XCloseDisplay(d)',
-  ].join('\n'), String(sx), String(sy)], { env: { ...process.env, ...display } });
-};
+const xtest = (line, ...args) => execFileSync('python3', ['-I', '-c', [
+  'import ctypes, sys, time',
+  "x11 = ctypes.cdll.LoadLibrary('libX11.so.6'); xtst = ctypes.cdll.LoadLibrary('libXtst.so.6')",
+  'x11.XOpenDisplay.restype = ctypes.c_void_p',
+  'd = ctypes.c_void_p(x11.XOpenDisplay(None))',
+  line,
+  'x11.XFlush(d); x11.XCloseDisplay(d)',
+].join('\n'), ...args.map(String)], { env: { ...process.env, ...display } });
+const moveTo = async (x, y) => xtest('xtst.XTestFakeMotionEvent(d, -1, int(sys.argv[1]), int(sys.argv[2]), 0)', Math.round(origin.x + x * ratio), Math.round(origin.y + y * ratio));
+// A press and release where the pointer is: 1 is the left button, 3 the right.
+const pressX = (button) => xtest('b = int(sys.argv[1]); xtst.XTestFakeButtonEvent(d, b, 1, 0); x11.XFlush(d); time.sleep(0.05); xtst.XTestFakeButtonEvent(d, b, 0, 0)', button);
 // A path in steps, the way a hand moves, so every element on it hears the pointer.
 const glide = async (from, to, steps = 8) => {
   for (let i = 1; i <= steps; i++) {
@@ -82,6 +85,16 @@ const waitText = (needle, ms = 60000) => until(() => page(`document.body.innerTe
 const center = (sel) => page(`(() => { const r = document.querySelector(${J(sel)})?.getBoundingClientRect(); return r ? [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] : null; })()`);
 const BUTTON = '#titlebar button[title^="Sessions"]';
 const PEEK = '[data-slot="popover-content"]';
+const NESTED = '[data-state="open"]:is([data-slot$="menu-content"], [data-slot="dialog-content"])';
+const layerOpen = () => page(`!!document.querySelector('${NESTED}')`);
+// The middle of the first visible element under `scope` that matches `sel` and
+// whose text or label matches `label`.
+const spot = (scope, sel, label = '') => page(`(() => {
+  const e = [...document.querySelectorAll(${J(`${scope} ${sel}`)})].find((x) => x.getClientRects().length && [x.innerText.trim(), x.getAttribute('aria-label'), x.title].some((t) => t && new RegExp(${J(label)}).test(t)));
+  if (!e) return null;
+  const r = e.getBoundingClientRect();
+  return [Math.round(r.x + Math.min(r.width / 2, 60)), Math.round(r.y + r.height / 2)];
+})()`);
 const peekOpen = () => page(`!!document.querySelector('${PEEK}[data-state="open"]')`);
 const agentWidth = () => page("Math.round(document.querySelector('section#agent').getBoundingClientRect().width)");
 const activeTitle = () => page(`document.querySelector('[data-panel] [data-activity][data-active="true"]')?.title ?? null`);
@@ -96,13 +109,105 @@ const watchPeek = () => page(`(() => {
   document.addEventListener('pointerover', (e) => { if (e.target.closest?.('${BUTTON}') && !e.relatedTarget?.closest?.('${BUTTON}')) at('enter'); }, true);
   document.addEventListener('pointerout', (e) => { if (e.target.closest?.('${PEEK}') && !e.relatedTarget?.closest?.('${PEEK}')) at('leave'); }, true);
   let was = false;
+  let held = false;
   new MutationObserver(() => {
     const now = !!document.querySelector('${PEEK}[data-state="open"]');
     if (now !== was) { was = now; at(now ? 'open' : 'close'); }
+    const layer = !!document.querySelector('${NESTED}');
+    if (layer !== held) { held = layer; at(layer ? 'layer' : 'unlayer'); }
   }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
   return 1;
 })()`);
 const lastGap = (from, to) => page(`(() => { const l = window.__peek; const t = [...l].reverse().find((e) => e[0] === '${to}'); const f = t && [...l].reverse().find((e) => e[0] === '${from}' && e[1] <= t[1]); return t && f ? t[1] - f[1] : null; })()`);
+
+/* From the peek, open a dialog, take the pointer off the panel while it is up,
+   then confirm it and leave the pointer there. The dialog holds the peek, and
+   once it closes the grace runs out and the peek goes, with no further move. */
+const AWAY = [1100, 600];
+const DIALOG = '[data-slot="dialog-content"][data-state="open"]';
+const chatRows = () => page(`JSON.stringify([...document.querySelectorAll('[data-panel] [data-activity]')].map((e) => [e.title, e.getAttribute('data-active') === 'true']))`).then(JSON.parse);
+const dockedTitles = () => chatRows().then((rows) => rows.map(([title]) => title));
+const pageLive = async () => !(await page("!!document.querySelector('#paneslot .pane-still')")) && await main('globalThis.__previewBoxes().some((b) => b.width > 1000)');
+
+const throughDialog = async (name, { openDialog, confirm, fullWidth = false }) => {
+  const btn = await center(BUTTON);
+  await glide(AWAY, btn);
+  await sleep(500);
+  check(`${name}: peek open`, await peekOpen());
+  await glide(btn, [130, 300], 8);
+  const from = await openDialog();
+  await sleep(700);
+  check(`${name}: dialog opens from the peek`, await page(`!!document.querySelector('${DIALOG}')`));
+  await glide(from, AWAY, 8);
+  await sleep(900);
+  check(`${name}: dialog holds the peek with the pointer off it`, await peekOpen());
+  await snap(`${fullWidth ? 'g' : 'f'}-${name}-dialog-holds-peek`);
+  await confirm();
+  await sleep(1000);
+  check(`${name}: dialog closed`, !(await layerOpen()));
+  check(`${name}: peek lets go with the pointer away`, !(await peekOpen()));
+  // The hold re-checks once per grace, so this is up to one grace plus timer
+  // slip on a busy machine. Stuck, it was the rest of the run: seconds.
+  const gap = await lastGap('unlayer', 'close');
+  check(`${name}: within a grace of the dialog closing`, gap !== null && gap >= 0 && gap < 1000, `${gap} ms`);
+  if (fullWidth) check(`${name}: page live again after`, !!(await until(pageLive, 3000)));
+  await snap(`${fullWidth ? 'g' : 'f'}-${name}-peek-closed`);
+};
+
+// A row's context menu through the X server, then one of its items.
+const rowMenuItem = async (title, item) => {
+  const row = await spot(PEEK, '[data-activity]', `^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  await glide([130, 300], row, 4);
+  await sleep(150);
+  pressX(3);
+  await sleep(400);
+  const at = await spot('', '[data-slot="context-menu-content"] [role="menuitem"]', item);
+  await glide(row, at, 4);
+  await sleep(150);
+  pressX(1);
+  return at;
+};
+
+const rename = (title, to, fullWidth) => throughDialog(`rename${fullWidth ? '-full-width' : ''}`, {
+  fullWidth,
+  openDialog: () => rowMenuItem(title, '^Rename'),
+  // Enter in the field, the pointer still off the panel.
+  confirm: async () => {
+    await key(s, 'Ctrl+A');
+    await type(s, to, { enter: true });
+  },
+});
+
+const remove = (title, fullWidth) => throughDialog(`delete${fullWidth ? '-full-width' : ''}`, {
+  fullWidth,
+  openDialog: () => rowMenuItem(title, '^Delete'),
+  // The dialog's own button, which is off the panel.
+  confirm: async () => {
+    const go = await spot(DIALOG, 'button', '^Delete$');
+    await glide(AWAY, go, 6);
+    await sleep(150);
+    pressX(1);
+  },
+});
+
+const pickFolder = (fullWidth) => throughDialog(`new-chat-picker${fullWidth ? '-full-width' : ''}`, {
+  fullWidth,
+  openDialog: async () => {
+    const row = await spot(PEEK, 'button', '^New chat');
+    await glide([130, 300], row, 4);
+    const at = await spot(PEEK, '[aria-label="New chat in…"]');
+    await glide(row, at, 2);
+    await sleep(200);
+    pressX(1);
+    return at;
+  },
+  confirm: async () => {
+    await type(s, 'shop');
+    await sleep(300);
+    console.log(`picker pick ${await page(`document.querySelector('${DIALOG} [cmdk-item][data-selected="true"]')?.innerText.replace(/\\n/g, ' ') ?? null`)}`);
+    await key(s, 'Enter');
+  },
+});
 
 try {
   await click(s, 'Later').catch(() => {});
@@ -115,6 +220,12 @@ try {
   await sleep(800);
   await send('say: bravo reply');
   check('second chat answers', !!(await waitText('bravo reply')));
+  for (const name of ['charlie', 'delta']) {
+    await click(s, 'New chat');
+    await sleep(800);
+    await send(`say: ${name} reply`);
+    check(`${name} chat answers`, !!(await waitText(`${name} reply`)));
+  }
   await sleep(1500);
   const before = await activeTitle();
   console.log(`active ${before}`);
@@ -244,6 +355,19 @@ try {
   await sleep(400);
   check('Escape closes it from the keyboard', !(await peekOpen()));
 
+  // Dialogs from the peek: Rename, Delete and the New-chat picker.
+  await glide([900, 450], AWAY);
+  {
+    const rows = await chatRows();
+    const [keep, drop] = rows.filter(([, active]) => !active).map(([t]) => t);
+    await rename(keep, 'renamed in the peek');
+    check('rename took', (await dockedTitles()).includes('renamed in the peek'), await dockedTitles());
+    await remove(drop);
+    check('delete took', !(await dockedTitles()).includes(drop), await dockedTitles());
+    await pickFolder();
+  }
+  await glide(AWAY, [900, 450]);
+
   // Docking: the click still docks, and the peek goes at once.
   await glide([900, 450], btn);
   await sleep(500);
@@ -265,11 +389,15 @@ try {
   await type(s, 'node server.mjs', { enter: true });
   const url = await until(() => page("(document.querySelector('#terms')?.innerText.match(/http:\\/\\/localhost:\\d+\\//) || [])[0] || null"), 20000);
   check('shop server is up', !!url, url);
-  // The server toast sits on the pane at full width and freezes it by itself.
-  if (await until(() => page("document.body.innerText.includes('Local server detected')"), 10000)) {
-    await click(s, 'Ignore');
-    await until(() => page("!document.body.innerText.includes('Local server detected')"), 5000);
+  // The server toast sits on the pane at full width and freezes it by itself,
+  // so it has to be gone before anything here says what froze the page.
+  const toastUp = () => page("document.body.innerText.includes('Local server detected')");
+  await until(toastUp, 10000);
+  for (let i = 0; i < 5 && await toastUp(); i++) {
+    await click(s, 'Ignore', { native: true }).catch(() => {});
+    await until(async () => !(await toastUp()), 3000);
   }
+  check('server toast dismissed', !(await toastUp()));
   await key(s, 'Ctrl+Shift+B');
   await sleep(1200);
   await click(s, 'css=#url');
@@ -283,7 +411,7 @@ try {
   const slot = await page("JSON.stringify(document.querySelector('#paneslot').getBoundingClientRect())").then(JSON.parse);
   // The floating chat box is a view of its own; the page is the wide one.
   const pageShown = () => main('globalThis.__previewBoxes().some((b) => b.width > 1000)');
-  check('native page view showing before the peek', await pageShown());
+  check('page live before the peek', !!(await until(pageLive, 5000)), { still: await page("!!document.querySelector('#paneslot .pane-still')"), shown: await pageShown() });
   check('pane is at full width from the left edge', slot.x < 10 && slot.width > 1300, slot);
   check('rail collapsed at full width', !(await page('document.querySelector("[data-panel]").getBoundingClientRect().width > 4')));
   await snap('c0-full-width-before');
@@ -305,6 +433,17 @@ try {
   const b = await bounds(s);
   check('preview bounds match the slot after', b.match, b);
   await snap('c2-full-width-page-back');
+
+  // The same dialogs over the full-width page.
+  {
+    const rows = await chatRows();
+    const [keep, drop] = rows.filter(([, active]) => !active).map(([t]) => t);
+    await rename(keep, 'renamed at full width', true);
+    check('rename at full width took', (await dockedTitles()).includes('renamed at full width'), await dockedTitles());
+    await remove(drop, true);
+    check('delete at full width took', !(await dockedTitles()).includes(drop), await dockedTitles());
+    await pickFolder(true);
+  }
 
   console.log(`peek log ${await page('JSON.stringify(window.__peek)')}`);
   const traffic = net.stop();
