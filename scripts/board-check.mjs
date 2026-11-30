@@ -243,5 +243,52 @@ try {
   assert.equal((await createBoard({ claudeBin: () => null }).outside()).unsupported, true, 'no claude at all is unsupported too');
 }
 
+// ------------------------------------------------------------------ main: logs and stop
+
+{
+  const bin = path.join(home, 'stub-claude.js');
+  const sessions = path.join(home, 'sessions.json');
+  const calls = path.join(home, 'stub-calls');
+  fs.writeFileSync(sessions, JSON.stringify([{ id: 'a1b2c3d4', sessionId: 'x1', kind: 'background', state: 'blocked' }]));
+  fs.writeFileSync(calls, '');
+  fs.writeFileSync(bin, `
+    const fs = require('fs');
+    const [cmd, id] = process.argv.slice(2);
+    fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+    const list = JSON.parse(fs.readFileSync(${JSON.stringify(sessions)}, 'utf8'));
+    const one = list.find((s) => s.id === id);
+    if (cmd === 'agents') { console.log(JSON.stringify(list)); process.exit(0); }
+    if (cmd === 'logs' && one) { process.stdout.write('line one\\nline two\\n'); process.exit(0); }
+    if (cmd === 'stop' && one) { one.state = 'stopped'; fs.writeFileSync(${JSON.stringify(sessions)}, JSON.stringify(list)); process.exit(0); }
+    console.error('No background session matches ' + id + '\\nmore detail'); process.exit(1);
+  `);
+  const ran = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const cli = createBoard({ claudeBin: () => bin });
+
+  assert.deepEqual(await cli.logs('a1b2c3d4'), { ok: true, text: 'line one\nline two\n' }, 'logs reads a background session\'s output');
+  assert.deepEqual(await cli.logs('0000ffff'), { error: 'No background session matches 0000ffff' }, 'a failed logs says the first line of why');
+  for (const bad of ['a1b2c3d', 'A1B2C3D4', 'a1b2c3d4 ', '../a1b2c', 'a1b2c3d4;rm', '--all', '', null, 12345678, { id: 'a1b2c3d4' }]) {
+    assert.match((await cli.logs(bad)).error, /not a background session id/, `logs refuses ${JSON.stringify(bad)}`);
+    assert.match((await cli.stop(bad)).error, /not a background session id/, `stop refuses ${JSON.stringify(bad)}`);
+  }
+  assert.deepEqual(ran().map((a) => a.join(' ')), ['logs a1b2c3d4', 'logs 0000ffff'], 'nothing that is not an id reaches claude, and an id goes as one argument');
+
+  const before = await cli.outside();
+  assert.equal(before.list[0].state, 'blocked', 'the list before the stop');
+  // A list read that is still on its way when the stop lands is not the
+  // answer after it.
+  const inFlight = createBoard({ claudeBin: () => bin });
+  const early = inFlight.outside();
+  assert.deepEqual(await inFlight.stop('a1b2c3d4'), { ok: true }, 'stop answers ok');
+  await early;
+  assert.equal((await inFlight.outside()).list[0].state, 'stopped', 'a list read before a stop is not served after it');
+  assert.equal((await cli.outside()).list[0].state, 'blocked', 'another board keeps its own fresh answer');
+  assert.deepEqual(await cli.stop('a1b2c3d4'), { ok: true }, 'stop on this board');
+  assert.equal((await cli.outside()).list[0].state, 'stopped', 'and its own cached list is dropped by it');
+  assert.ok(ran().some((a) => a.join(' ') === 'stop a1b2c3d4'), 'stop ran claude stop <id>');
+  assert.ok(!ran().some((a) => a[0] === 'rm'), 'nothing ever runs claude rm');
+  assert.equal((await createBoard({ claudeBin: () => null }).stop('a1b2c3d4')).error, 'claude is not installed', 'no claude, no stop');
+}
+
 fs.rmSync(home, { recursive: true, force: true });
 console.log('board-check: all passed');

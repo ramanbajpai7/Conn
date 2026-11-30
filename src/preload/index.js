@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('conn', {
     peers: () => ipcRenderer.invoke('board:peers'),
     openPeer: (pid, card) => ipcRenderer.invoke('board:openPeer', { pid, card }),
     outside: () => ipcRenderer.invoke('board:outside'),
+    logs: (id) => ipcRenderer.invoke('board:logs', { id }),
+    stop: (id) => ipcRenderer.invoke('board:stop', { id }),
     // Another window's Board asked this one to open a chat.
     onOpen: on('board:open'),
   },

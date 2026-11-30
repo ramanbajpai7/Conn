@@ -2554,6 +2554,8 @@ function registerIpc() {
   ipcMain.handle('board:peers', () => board.peers());
   ipcMain.handle('board:openPeer', (_e, { pid, card } = {}) => board.openOn(Number(pid), card));
   ipcMain.handle('board:outside', () => board.outside());
+  ipcMain.handle('board:logs', (_e, { id } = {}) => board.logs(id));
+  ipcMain.handle('board:stop', (_e, { id } = {}) => board.stop(id));
 
   // Pipelines. The files are read fresh on every list, so an edit shows on the
   // next open. A folder this window does not have open gets only yours.

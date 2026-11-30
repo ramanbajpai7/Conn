@@ -4,7 +4,9 @@
 
    Each window holds its own chats and nothing else may drive them, so another
    window's cards are read over its bridge and a click on one asks that window
-   to open it. The CLI's own list comes from `claude agents --json`, read only.
+   to open it. The CLI's own list comes from `claude agents --json`. A
+   background session's recent output is `claude logs`, and `claude stop` ends
+   one, keeping its conversation; nothing here ever removes a session.
 
    Nothing here runs unless the Board is open: the renderer asks, and stops
    asking when it closes. */
@@ -24,7 +26,11 @@ const LIST_TIMEOUT_MS = 10000;
 const LIST_FRESH_MS = 3000;
 // More than this many cards from one window is not a board, it is a dump.
 const MAX_CARDS = 200;
-const MAX_LIST_BYTES = 2_000_000;
+const MAX_OUT_BYTES = 2_000_000;
+// The id `claude agents --json` gives a background session, and the only
+// thing logs and stop are ever handed.
+const SHORT_ID = /^[0-9a-f]{8}$/;
+const isShortId = (id) => typeof id === 'string' && SHORT_ID.test(id);
 
 // What a card may carry between windows, and of what type. Anything else a
 // window sends is dropped, so one window cannot hand another a field it then
@@ -113,6 +119,8 @@ function createBoard({ claudeBin, windows = state.windows, pid = process.pid } =
   let mine = [];
   let listing = null;
   let listed = null;
+  // Bumped by a stop, so a list read before it is not served after it.
+  let round = 0;
 
   const others = () => windows().filter((w) => w.pid !== pid);
 
@@ -163,19 +171,42 @@ function createBoard({ claudeBin, windows = state.windows, pid = process.pid } =
     // `claude agents --json`, at most once per LIST_FRESH_MS however many
     // times it is asked. { ok, list } or { ok: false, unsupported | error }.
     outside() {
-      if (listed && Date.now() - listed.at < LIST_FRESH_MS) return Promise.resolve(listed.answer);
-      if (!listing) {
-        listing = listSessions(claudeBin?.())
-          .then((answer) => { listed = { at: Date.now(), answer }; return answer; })
-          .finally(() => { listing = null; });
+      if (listed?.round === round && Date.now() - listed.at < LIST_FRESH_MS) return Promise.resolve(listed.answer);
+      if (listing?.round !== round) {
+        const mine = { round };
+        mine.answer = listSessions(claudeBin?.())
+          .then((answer) => { if (mine.round === round) listed = { round, at: Date.now(), answer }; return answer; })
+          .finally(() => { if (listing === mine) listing = null; });
+        listing = mine;
       }
-      return listing;
+      return listing.answer;
+    },
+
+    // A background session's recent terminal output. { ok, text } or { error }.
+    async logs(id) {
+      if (!isShortId(id)) return { error: 'That is not a background session id.' };
+      const bin = claudeBin?.();
+      if (!bin) return { error: 'claude is not installed' };
+      const r = await run(bin, ['logs', id]);
+      return r.code === 0 ? { ok: true, text: r.out } : { error: failure(r) };
+    },
+
+    // Stops a background session. Its conversation stays, for claude attach.
+    async stop(id) {
+      if (!isShortId(id)) return { error: 'That is not a background session id.' };
+      const bin = claudeBin?.();
+      if (!bin) return { error: 'claude is not installed' };
+      const r = await run(bin, ['stop', id]);
+      round += 1;
+      return r.code === 0 ? { ok: true } : { error: failure(r) };
     },
   };
 }
 
-function listSessions(bin) {
-  if (!bin) return Promise.resolve({ ok: false, unsupported: true, error: 'claude is not installed' });
+/* One claude command, never through a shell string, with a timeout and a cap
+   on what it may print. { code, out, err }, or { error } when it could not
+   run or did not finish. */
+function run(bin, args) {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -183,7 +214,7 @@ function listSessions(bin) {
     let child;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     try {
-      const spec = launchSpec(bin, ['agents', '--json']);
+      const spec = launchSpec(bin, args);
       child = spawn(spec.command, spec.args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: shellEnv.env(),
@@ -192,17 +223,23 @@ function listSessions(bin) {
         detached: process.platform !== 'win32',
       });
     } catch (e) {
-      return finish({ ok: false, error: e.message });
+      return finish({ error: e.message });
     }
-    const timer = setTimeout(() => { killTree(child); finish({ ok: false, error: 'claude agents did not answer' }); }, LIST_TIMEOUT_MS);
-    child.stdout.on('data', (d) => { if (out.length < MAX_LIST_BYTES) out += d; });
+    const timer = setTimeout(() => { killTree(child); finish({ error: `claude ${args[0]} did not answer` }); }, LIST_TIMEOUT_MS);
+    child.stdout.on('data', (d) => { if (out.length < MAX_OUT_BYTES) out += d; });
     child.stderr.on('data', (d) => { if (err.length < 4096) err += d; });
-    child.on('error', (e) => { clearTimeout(timer); finish({ ok: false, error: e.message }); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      finish(parseList(out, code, err));
-    });
+    child.on('error', (e) => { clearTimeout(timer); finish({ error: e.message }); });
+    child.on('close', (code) => { clearTimeout(timer); finish({ code, out, err }); });
   });
+}
+
+// The first line of whatever a failed command said.
+const failure = (r) => r.error || (r.err || r.out || '').trim().split('\n')[0] || `exited ${r.code}`;
+
+async function listSessions(bin) {
+  if (!bin) return { ok: false, unsupported: true, error: 'claude is not installed' };
+  const r = await run(bin, ['agents', '--json']);
+  return r.error ? { ok: false, error: r.error } : parseList(r.out, r.code, r.err);
 }
 
 /* What `claude agents --json` printed, as an answer. A CLI from before the
