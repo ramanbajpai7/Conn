@@ -169,6 +169,24 @@ async function main() {
     const beside = await toastsClear();
     check('a-toast-beside-the-sheet-covers-no-card-and-not-its-header', beside.up > 0 && beside.over.length === 0, J(beside));
     await shot(s, path.join(SHOTS, 'fix-toast-sheet.png'));
+    // A lane long enough to reach the bottom still scrolls its last card clear
+    // of a toast. The lane under the toast is filled past its height with
+    // card-sized rows and scrolled to the end, toast still up.
+    const longLane = await js(`(() => {
+      const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const t = document.querySelector('[data-sonner-toast]:not([data-removed="true"])');
+      if (!t) return { error: 'no toast up' };
+      const tr = t.getBoundingClientRect();
+      const lists = [...document.querySelectorAll('[data-slot="board-lane-list"]')];
+      const list = lists.find((l) => { const r = l.getBoundingClientRect(); return tr.left < r.right && r.left < tr.right; }) || lists[lists.length - 1];
+      for (let i = 0; i < 30; i++) { const d = document.createElement('div'); d.dataset.filler = '1'; d.style.cssText = 'flex:none;height:56px;border:1px solid;border-radius:8px'; list.appendChild(d); }
+      list.scrollTop = list.scrollHeight;
+      const last = list.lastElementChild.getBoundingClientRect();
+      const out = { lane: list.closest('[data-lane]')?.dataset.lane, padding: getComputedStyle(list).paddingBottom, covered: hit(tr, last) };
+      list.querySelectorAll('[data-filler]').forEach((d) => d.remove());
+      return out;
+    })()`);
+    check('a-long-lane-scrolls-its-last-card-clear-of-the-toast', longLane && !longLane.error && !longLane.covered && longLane.padding !== '0px', J(longLane));
 
     // Two days on, Old chat is only on the Board because it is done and unread.
     // Reading it in the sheet takes it off the Board, and the sheet stays.
