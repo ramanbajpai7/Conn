@@ -1069,7 +1069,7 @@ const FLOAT_CARD = 'rounded-xl border bg-background p-2 shadow-sm';
 
 export function Composer({
   agent, settings, catalog, text, setText, attachments, setAttachments, onNote, onMarks, onSubmit, inputRef: input, dictation,
-  roomy = false, onSuggest, float = false, peek = false, onPeek,
+  roomy = false, onSuggest, float = false, peek = false, peekLive = false, onPeek,
 }) {
   const window_ = useProject();
   // The folder this chat runs in, which is the one the message about to be typed
@@ -1384,7 +1384,7 @@ export function Composer({
             )}
             {/* Floating, the attach menu leads the one row, after the way to
                 peek at the chat the page has covered. The dot says the agent
-                is at something there worth a look. */}
+                or a subagent is at work there. */}
             {float && (
               <div className="flex h-[42px] flex-none items-center self-end pl-1.5">
                 <Button
@@ -1397,7 +1397,7 @@ export function Composer({
                   onClick={onPeek}
                   className="relative rounded-full text-muted-foreground">
                   {peek ? <PanelTopCloseIcon /> : <PanelTopOpenIcon />}
-                  {(agent.busy || agent.running.length > 0) && (
+                  {peekLive && (
                     <span className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
                   )}
                 </Button>

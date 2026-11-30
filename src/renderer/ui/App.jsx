@@ -279,15 +279,16 @@ function WhatsNewDialog({ release, onDismiss }) {
 const PERM_KEYS = { y: 'allow', a: 'always', n: 'deny' };
 
 // A card may take focus from nowhere, the transcript or an empty message box,
-// never from a draft, a terminal or a dialog.
+// never from a draft, a terminal or a dialog. With the box floating, focus is
+// read across both documents, so nowhere is either one's body.
 function focusIsIdle() {
   const el = document.activeElement;
-  if (!el || el === document.body) return true;
+  if (!el || el === el.ownerDocument.body) return true;
   if (el.closest('[role="log"]')) return true;
   return el.matches('#composer [contenteditable="true"]') && !el.textContent.trim();
 }
 
-const allowButton = (id) => document.querySelector(`[data-perm-allow="${CSS.escape(id)}"]`);
+const allowButton = (doc, id) => doc.querySelector(`[data-perm-allow="${CSS.escape(id)}"]`);
 
 const permAnnouncement = (item) =>
   item.tool === 'AskUserQuestion' ? 'Question from the agent' : `Permission needed: ${toolName(toolLabel(item.tool))}`;
@@ -301,6 +302,11 @@ export default function App() {
   // only for this run of the app, and only while there is a box to sit on.
   const [peekOpen, setPeekOpen] = useState(false);
   const peeking = !!float && peekOpen;
+  // The document the transcript is drawn in, read by everything that looks
+  // for its rows or listens for keys and focus in it.
+  const chatDoc = peeking ? float.ownerDocument : document;
+  const chatDocRef = useRef(chatDoc);
+  chatDocRef.current = chatDoc;
   // The Agents tab draws from this chat's state but mounts in the right column.
   useEffect(() => publish(agent));
   // The Canvas shows the chat on screen's board, in the folder that chat runs in.
@@ -501,9 +507,14 @@ export default function App() {
       exportChat,
       copyLastReply,
       dictate: dictation.toggle,
+      // In the peek, the keyboard is moved into the box's view as well.
       jumpPermission: () => {
-        const oldest = document.querySelector('[data-perm-card]');
-        (oldest?.querySelector('[data-perm-allow]') || oldest?.querySelector('button, input, [tabindex]'))?.focus();
+        const doc = chatDocRef.current;
+        const oldest = doc.querySelector('[data-perm-card]');
+        const target = oldest?.querySelector('[data-perm-allow]') || oldest?.querySelector('button, input, [tabindex]');
+        if (!target) return;
+        if (doc !== document) focusFloat();
+        target.focus();
       },
       // A shortcut for typing $canvas, and the canvas opens to show what comes back.
       design: () => {
@@ -524,23 +535,25 @@ export default function App() {
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
   }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, openUsage, showChat, dictation.toggle, exportChat, copyLastReply]);
 
-  // Escape also stops the turn when focus is nowhere or in the transcript.
-  // Customize hides the chat, and its own Escape only runs with focus inside
-  // it, so a turn nobody can see is left alone.
+  // Escape also stops the turn when focus is nowhere or in the transcript,
+  // wherever the transcript is drawn. Customize hides the chat, and its own
+  // Escape only runs with focus inside it, so a turn nobody can see is left
+  // alone.
   useEffect(() => {
     if (!agent.busy || customizeAt !== null) return undefined;
     const onKey = (e) => {
       const t = e.target;
       if (e.defaultPrevented || !matches(e, 'stopTurn') || inTerminal(t)) return;
-      const idle = !(t instanceof Element) || t === document.body || t === document.documentElement
+      const idle = !(t instanceof Element) || t === t.ownerDocument.body || t === t.ownerDocument.documentElement
         || (!!t.closest('[role="log"]') && !t.closest('input, textarea, [contenteditable="true"]'));
       if (!idle) return;
       e.preventDefault();
       agent.interrupt();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [agent.busy, agent.interrupt, customizeAt]);
+    const wins = [...new Set([window, chatDoc.defaultView])];
+    for (const w of wins) w.addEventListener('keydown', onKey);
+    return () => { for (const w of wins) w.removeEventListener('keydown', onKey); };
+  }, [agent.busy, agent.interrupt, customizeAt, chatDoc]);
 
   // A card that arrives in the chat on screen is announced, and takes focus
   // when focus is idle. An answered card passes focus to the next one, then to
@@ -553,9 +566,9 @@ export default function App() {
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {
     const track = (e) => { cardFocus.current = e.target.closest?.('[data-perm-card]')?.dataset.permCard ?? null; };
-    document.addEventListener('focusin', track);
-    return () => document.removeEventListener('focusin', track);
-  }, []);
+    chatDoc.addEventListener('focusin', track);
+    return () => chatDoc.removeEventListener('focusin', track);
+  }, [chatDoc]);
   useEffect(() => {
     const prev = seenCards.current;
     seenCards.current = { chat: agent.activeKey, ids: cards, waiting: waiting.map((it) => it.id) };
@@ -567,12 +580,13 @@ export default function App() {
     setAnnouncement((said) => (next && said === next ? `${next} ` : next));
     if (switchedChat) return;
     const answered = prev.ids.includes(cardFocus.current) && !cards.includes(cardFocus.current);
-    if (answered && (!document.activeElement || document.activeElement === document.body)) {
+    const focused = document.activeElement;
+    if (answered && (!focused || focused === focused.ownerDocument.body)) {
       cardFocus.current = null;
-      if (cards.length) allowButton(cards[0])?.focus();
+      if (cards.length) allowButton(chatDoc, cards[0])?.focus();
       else runCommand('focusComposer');
     } else if (cards.some((id) => !prev.ids.includes(id)) && focusIsIdle()) {
-      allowButton(cards[0])?.focus();
+      allowButton(chatDoc, cards[0])?.focus();
     }
   }, [agent.activeKey, waitingKey]);
 
@@ -754,12 +768,13 @@ export default function App() {
       roomy={empty && !float}
       float={!!float}
       peek={peeking}
-      onPeek={() => setPeekOpen((v) => !v)} />
+      peekLive={agent.busy || working.length > 0}
+      onPeek={() => { setPeekOpen((v) => !v); input.current?.focus(); }} />
   );
 
   // One transcript either way too, drawn in the chat or in the peek.
   const transcript = (
-    <Conversation className={empty && !peeking ? 'mt-auto flex-none' : 'min-h-0 flex-1'}>
+    <Conversation className={!empty ? 'min-h-0 flex-1' : peeking ? 'my-auto min-h-0 flex-initial' : 'mt-auto flex-none'}>
       <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-3xl gap-2.5">
         {empty ? (
           <>
@@ -798,7 +813,7 @@ export default function App() {
   const fleet = (
     <FleetStrip
       shells={agent.running.filter((a) => a.kind !== 'agent')}
-      onShow={(a) => (peeking ? float.ownerDocument : document).getElementById(`row-${a.id}`)
+      onShow={(a) => chatDoc.getElementById(`row-${a.id}`)
         ?.scrollIntoView({ block: 'center', behavior: 'smooth' })} />
   );
 
