@@ -57,7 +57,7 @@ export function laneOf(card, now = Date.now()) {
    beyond when it moved, and the card shows that already. */
 export function lineOf(card) {
   const a = card.activity;
-  if (card.gate && !card.busy && a?.state !== 'waiting') return 'Ready for you: read it, then Continue';
+  if (card.gate && !card.busy && a?.state !== 'waiting') return 'Ready for you: read it, then Continue in Pipelines';
   if (a && a.state !== 'idle' && a.line) return a.line;
   if (card.waiting) return 'Waiting for your answer';
   if (card.agents) return `${card.agents} ${card.agents === 1 ? 'agent' : 'agents'} running`;
@@ -150,12 +150,19 @@ export function externalCards(list, now = Date.now()) {
       provider: 'claude',
       at: Number(s.startedAt) || 0,
       lane,
+      // What the CLI said, as it said it, so a card hidden in one state comes
+      // back in the next.
+      status: said,
       state: said ? `${said[0].toUpperCase()}${said.slice(1)} in ${s.kind === 'background' ? 'the background' : 'a terminal'}` : '',
       failed: said === 'failed',
     });
   }
   return out;
 }
+
+// The name an outside card is hidden under: the session and the state it was
+// in. A session that moves on to another state is a new thing to look at.
+export const hiddenKey = (card) => `${card.session}:${card.status || ''}`;
 
 /**
  * Everything on the Board, merged: this window first, then each other window,
@@ -164,9 +171,11 @@ export function externalCards(list, now = Date.now()) {
  * chat, so the window's cards are never merged with each other: two chats can
  * briefly share a session id while one is forked from the other.
  *
- * @param {{ local: object[], peers?: { pid: number, cards: object[] }[], external?: object[], now?: number }} input
+ * An outside card whose hiddenKey is in `hidden` is left off.
+ *
+ * @param {{ local: object[], peers?: { pid: number, cards: object[] }[], external?: object[], hidden?: Set<string>, now?: number }} input
  */
-export function board({ local = [], peers = [], external = [], now = Date.now() }) {
+export function board({ local = [], peers = [], external = [], hidden = new Set(), now = Date.now() }) {
   const lanes = Object.fromEntries(LANES.map((l) => [l.id, []]));
   const held = new Set();
   // Every session a card's chat ran on is that card's, so a switched chat's
@@ -187,7 +196,7 @@ export function board({ local = [], peers = [], external = [], now = Date.now() 
     hold(cards);
   }
   for (const c of external) {
-    if (held.has(c.session)) continue;
+    if (held.has(c.session) || hidden.has(hiddenKey(c))) continue;
     // An outside session that finished or went quiet more than a day ago is
     // history, not work. One that does not say when it started counts as old.
     const old = now - (c.at || 0) > RECENT_MS;
@@ -199,6 +208,28 @@ export function board({ local = [], peers = [], external = [], now = Date.now() 
   for (const id of Object.keys(lanes)) lanes[id].sort((a, b) => (b.at || 0) - (a.at || 0));
   return lanes;
 }
+
+/* The card the sheet beside the lanes is open on, found again in this
+   picture: a chat here by its key, or by its session for one opened from disk
+   a moment ago; an outside session by its session id. null when it is on no
+   lane any more. */
+export function findSelected(lanes, selected) {
+  if (!selected) return null;
+  const all = Object.values(lanes || {}).flat();
+  if (selected.where === 'here') {
+    return all.find((c) => c.where === 'here' && selected.key && c.key === selected.key)
+      || all.find((c) => c.where === 'here' && selected.session && c.session === selected.session)
+      || null;
+  }
+  return all.find((c) => c.where === selected.where && c.session === selected.session) || null;
+}
+
+// What the CLI says a background session ended in. Stopping one of those
+// would do nothing.
+const ENDED = new Set(['stopped', 'completed', 'failed']);
+
+// Whether an outside card is a background session `claude stop` can end.
+export const canStop = (card) => card?.where === 'outside' && card.kind === 'background' && !!card.short && !ENDED.has(card.status);
 
 // How many cards need you, for the rail's badge.
 export const needsCount = (lanes) => lanes?.needs?.length || 0;

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { chatActivity } from '@/lib/activity';
 import { lastTurnFailed } from '@/lib/board';
-import { boardState, subscribeBoard } from './shell/board-store.js';
+import { chatCovered, subscribeBoard } from './shell/board-store.js';
 import { chatsGone, turnEnded } from '@/lib/turn-events';
 import { moveDraft, ownedStorageKey } from '@/lib/drafts';
 import { planOf, withPlan } from '@/lib/plan';
@@ -35,9 +35,6 @@ const WHOLE = 1000000;
 const modelName = (models, value, provider) => (modelEntry(models, value, provider)?.displayName || value)
   .replace(/\s*\((recommended|default|1M context)\)\s*$/i, '');
 
-// Whether the Board is covering the chat column. A chat behind it is not on
-// screen, whichever one is active.
-const boardUp = () => boardState().open;
 
 const uid = (p) => `${p}${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
 // An agent or background shell that has not reported back.
@@ -336,7 +333,7 @@ export function useAgent() {
   // Read inside the IPC listeners, which are registered once and would
   // otherwise close over the first render's chats.
   const chatsRef = useRef(chats);
-  const boardOpen = useSyncExternalStore(subscribeBoard, boardUp, boardUp);
+  const covered = useSyncExternalStore(subscribeBoard, chatCovered, chatCovered);
   const activeRef = useRef(activeKey);
   useEffect(() => { chatsRef.current = chats; }, [chats]);
 
@@ -738,7 +735,7 @@ export function useAgent() {
       if (msg.type === 'result') {
         const secs = msg.duration_ms ? `${(msg.duration_ms / 1000).toFixed(1)}s` : '';
         const failed = msg.is_error === true || (msg.subtype && msg.subtype !== 'success');
-        const away = chat !== activeRef.current || boardUp();
+        const away = chat !== activeRef.current || chatCovered();
         edit(chat, (c) => {
           const turnError = failed && !c.stopped
             ? msg.turnError ?? classify.claude({ ...c.failure, result: msg })
@@ -814,7 +811,7 @@ export function useAgent() {
 
     offs.push(conn().agent.onError(({ chat, error }) => {
       const key = chat || activeRef.current;
-      const away = key !== activeRef.current || boardUp();
+      const away = key !== activeRef.current || chatCovered();
       const now = Date.now();
       dropThoughts(key);
       edit(key, (c) => {
@@ -1007,18 +1004,18 @@ export function useAgent() {
   useEffect(() => {
     const due = chats.filter((c) => c.toastDue && !c.busy && (c.toastDue === 'error' || !c.items.some(outlivesTurn)));
     if (!due.length) return;
-    for (const c of due) if ((c.key !== activeKey || boardOpen) && !c.quiet) toastEnd(c, c.toastDue === 'error');
+    for (const c of due) if ((c.key !== activeKey || covered) && !c.quiet) toastEnd(c, c.toastDue === 'error');
     const keys = new Set(due.map((c) => c.key));
     setChats((cur) => cur.map((c) => (keys.has(c.key) ? { ...c, toastDue: null } : c)));
-  }, [chats, activeKey, boardOpen]);
+  }, [chats, activeKey, covered]);
 
-  // A chat is read once it is on screen, which it is not while the Board
-  // covers it. Closing the Board on it is what reads it.
+  // A chat is read once it is on screen, which it is not while a page covers
+  // it. Closing the page on it, or opening it in the Board's sheet, reads it.
   useEffect(() => {
-    if (boardOpen) return;
+    if (covered) return;
     if (!chats.some((c) => c.key === activeKey && c.endedUnseen)) return;
     setChats((cur) => cur.map((c) => (c.key === activeKey && c.endedUnseen ? { ...c, endedUnseen: false, toastDue: null } : c)));
-  }, [activeKey, chats, boardOpen]);
+  }, [activeKey, chats, covered]);
 
   // The rest of a chat opened with only its end read in, before a handoff is
   // built from it. Returns the chat as it is once that is in, or as it was if

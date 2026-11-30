@@ -15,7 +15,7 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 
 const require = createRequire(import.meta.url);
-const { LANES, RECENT_MS, laneOf, lineOf, placeOf, cardsFromRail, externalCards, board, lastTurnFailed, needsCount } = await import('../src/renderer/ui/lib/board.js');
+const { LANES, RECENT_MS, laneOf, lineOf, placeOf, cardsFromRail, externalCards, board, hiddenKey, findSelected, canStop, lastTurnFailed, needsCount } = await import('../src/renderer/ui/lib/board.js');
 const { createBoard, cleanCards, parseList } = require('../src/main/board.js');
 const { Bridge } = require('../src/main/bridge.js');
 const state = require('../cli/state.js');
@@ -94,6 +94,50 @@ assert.equal(lastTurnFailed([]), false, 'no turn at all');
   ], NOW), now: NOW });
   assert.deepEqual(aged.done, [], 'a session that finished over a day ago, or never said when, is history');
   assert.deepEqual(aged.working.map((c) => c.session), ['old-busy'], 'one still working is work, however long it has run');
+}
+
+// ------------------------------------------------------------------ hiding outside cards
+
+{
+  const list = [
+    { id: 'a1b2c3d4', sessionId: 'h1', name: 'stuck', kind: 'background', state: 'blocked', startedAt: NOW - 1000 },
+    { pid: 3, sessionId: 'h2', name: 'terminal', kind: 'interactive', status: 'busy', startedAt: NOW - 1000 },
+  ];
+  const ext = externalCards(list, NOW);
+  assert.equal(hiddenKey(ext[0]), 'h1:blocked', 'a card is hidden under its session and the state it was in');
+  const hidden = new Set([hiddenKey(ext[0])]);
+  const lanes = board({ external: ext, hidden, now: NOW });
+  assert.deepEqual(Object.values(lanes).flat().map((c) => c.session), ['h2'], 'a hidden outside card is left off');
+  const moved = externalCards([{ ...list[0], state: 'working' }], NOW);
+  assert.deepEqual(board({ external: moved, hidden, now: NOW }).working.map((c) => c.session), ['h1'], 'the same session in another state comes back');
+  const sameKey = board({ local: [card({ id: 'h1', key: 'k1', session: 'h1', waiting: true, status: 'blocked' })], hidden, now: NOW });
+  assert.deepEqual(sameKey.needs.map((c) => c.key), ['k1'], 'hiding is for outside cards only: a chat here is never hidden by it');
+  assert.equal(board({ external: ext, now: NOW }).needs.length, 1, 'nothing is hidden by default');
+}
+
+// ------------------------------------------------------------------ the sheet's card
+
+{
+  const ext = externalCards([
+    { id: 'a1b2c3d4', sessionId: 'o1', kind: 'background', state: 'blocked', startedAt: NOW },
+    { id: 'b1b2c3d4', sessionId: 'o2', kind: 'background', state: 'stopped', startedAt: NOW },
+    { pid: 4, sessionId: 'o3', kind: 'interactive', status: 'busy', startedAt: NOW },
+  ], NOW);
+  const local = [card({ id: 's1', key: 'c1', session: 's1', busy: true })];
+  const lanes = board({ local, external: ext, now: NOW });
+  assert.equal(findSelected(lanes, { where: 'here', key: 'c1', session: 's1' })?.key, 'c1', 'a chat here is found by its key');
+  assert.equal(findSelected(lanes, { where: 'here', key: 'gone', session: 's1' })?.key, 'c1', 'or by its session, for one opened from disk');
+  const moved = board({ local: [card({ id: 's1', key: 'c1', session: 's1', waiting: true })], external: ext, now: NOW });
+  assert.equal(findSelected(moved, { where: 'here', key: 'c1' })?.key, 'c1', 'a card that moved lanes is still the selected one');
+  assert.equal(findSelected(lanes, { where: 'outside', session: 'o1', short: 'a1b2c3d4' })?.session, 'o1', 'an outside session by its session id');
+  assert.equal(findSelected(lanes, { where: 'here', key: null, session: 'o1' }), null, 'a here selection never lands on an outside card');
+  assert.equal(findSelected(lanes, { where: 'outside', session: 'nope' }), null, 'a card on no lane any more is null');
+  assert.equal(findSelected(lanes, null), null, 'nothing selected');
+  const out = Object.fromEntries(Object.values(lanes).flat().filter((c) => c.where === 'outside').map((c) => [c.session, c]));
+  assert.equal(canStop(out.o1), true, 'a running background session can be stopped');
+  assert.equal(canStop(out.o2), false, 'a stopped one cannot');
+  assert.equal(canStop(out.o3), false, 'a terminal session is not claude stop\'s');
+  assert.equal(canStop(lanes.working.find((c) => c.where === 'here')), false, 'nor is a chat here');
 }
 
 // ------------------------------------------------------------------ merging
@@ -222,6 +266,53 @@ try {
   assert.equal(before.ok, false, 'an old CLI is not ok');
   assert.equal(before.unsupported, true, 'and is unsupported, which hides the section');
   assert.equal((await createBoard({ claudeBin: () => null }).outside()).unsupported, true, 'no claude at all is unsupported too');
+}
+
+// ------------------------------------------------------------------ main: logs and stop
+
+{
+  const bin = path.join(home, 'stub-claude.js');
+  const sessions = path.join(home, 'sessions.json');
+  const calls = path.join(home, 'stub-calls');
+  fs.writeFileSync(sessions, JSON.stringify([{ id: 'a1b2c3d4', sessionId: 'x1', kind: 'background', state: 'blocked' }]));
+  fs.writeFileSync(calls, '');
+  fs.writeFileSync(bin, `
+    const fs = require('fs');
+    const [cmd, id] = process.argv.slice(2);
+    fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+    const list = JSON.parse(fs.readFileSync(${JSON.stringify(sessions)}, 'utf8'));
+    const one = list.find((s) => s.id === id);
+    if (cmd === 'agents') { console.log(JSON.stringify(list)); process.exit(0); }
+    if (cmd === 'logs' && one) { process.stdout.write('line one\\nline two\\n'); process.exit(0); }
+    if (cmd === 'stop' && one) { one.state = 'stopped'; fs.writeFileSync(${JSON.stringify(sessions)}, JSON.stringify(list)); process.exit(0); }
+    console.error('No background session matches ' + id + '\\nmore detail'); process.exit(1);
+  `);
+  const ran = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const cli = createBoard({ claudeBin: () => bin });
+
+  assert.deepEqual(await cli.logs('a1b2c3d4'), { ok: true, text: 'line one\nline two\n' }, 'logs reads a background session\'s output');
+  assert.deepEqual(await cli.logs('0000ffff'), { error: 'No background session matches 0000ffff' }, 'a failed logs says the first line of why');
+  for (const bad of ['a1b2c3d', 'A1B2C3D4', 'a1b2c3d4 ', '../a1b2c', 'a1b2c3d4;rm', '--all', '', null, 12345678, { id: 'a1b2c3d4' }]) {
+    assert.match((await cli.logs(bad)).error, /not a background session id/, `logs refuses ${JSON.stringify(bad)}`);
+    assert.match((await cli.stop(bad)).error, /not a background session id/, `stop refuses ${JSON.stringify(bad)}`);
+  }
+  assert.deepEqual(ran().map((a) => a.join(' ')), ['logs a1b2c3d4', 'logs 0000ffff'], 'nothing that is not an id reaches claude, and an id goes as one argument');
+
+  const before = await cli.outside();
+  assert.equal(before.list[0].state, 'blocked', 'the list before the stop');
+  // A list read that is still on its way when the stop lands is not the
+  // answer after it.
+  const inFlight = createBoard({ claudeBin: () => bin });
+  const early = inFlight.outside();
+  assert.deepEqual(await inFlight.stop('a1b2c3d4'), { ok: true }, 'stop answers ok');
+  await early;
+  assert.equal((await inFlight.outside()).list[0].state, 'stopped', 'a list read before a stop is not served after it');
+  assert.equal((await cli.outside()).list[0].state, 'blocked', 'another board keeps its own fresh answer');
+  assert.deepEqual(await cli.stop('a1b2c3d4'), { ok: true }, 'stop on this board');
+  assert.equal((await cli.outside()).list[0].state, 'stopped', 'and its own cached list is dropped by it');
+  assert.ok(ran().some((a) => a.join(' ') === 'stop a1b2c3d4'), 'stop ran claude stop <id>');
+  assert.ok(!ran().some((a) => a[0] === 'rm'), 'nothing ever runs claude rm');
+  assert.equal((await createBoard({ claudeBin: () => null }).stop('a1b2c3d4')).error, 'claude is not installed', 'no claude, no stop');
 }
 
 fs.rmSync(home, { recursive: true, force: true });

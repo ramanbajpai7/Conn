@@ -811,6 +811,7 @@ export function runCommand(name, arg) {
     case 'palette': return window.connPalette?.toggle();
     case 'usage': return window.connChat?.usage?.();
     case 'runPipeline': return window.connPipelines?.open();
+    case 'pipelines': return window.connChat?.pipelines?.(arg);
     case 'board':
       if (arg === true) return window.connChat?.board?.(true);
       if (arg === false) return window.connChat?.board?.(false);

@@ -139,6 +139,56 @@ export function watchNet(s, providers = new Map()) {
   return { stop: () => { clearInterval(timer); const all = [...seen.values()]; return { bad: all.filter((x) => x.bad), app: all.filter((x) => !x.bad) }; } };
 }
 
+/* A claude that knows only what the Board asks of it: `agents --json`,
+   `logs <id>` and `stop <id>`, answered from a sessions file it rewrites on a
+   stop. Every call is logged, one JSON line each. It replaces the real claude
+   linked onto PATH above, so call it before boot for a run that needs no real
+   Claude turn, then preferStub once the app is up. */
+export function stubClaude(sessions = []) {
+  const state = path.join(SHIMS, 'claude-sessions.json');
+  const calls = path.join(SHIMS, 'claude-calls.jsonl');
+  // How long `agents --json` takes to answer, in ms. The list is read when it
+  // is asked, so a slow answer says what was true when it started.
+  const delay = path.join(SHIMS, 'claude-delay');
+  const bin = path.join(SHIMS, 'stub-claude.js');
+  const J = JSON.stringify;
+  fs.writeFileSync(state, J(sessions));
+  fs.writeFileSync(calls, '');
+  fs.rmSync(delay, { force: true });
+  fs.writeFileSync(bin, `const fs = require('fs');
+const [cmd, ...rest] = process.argv.slice(2);
+fs.appendFileSync(${J(calls)}, JSON.stringify([cmd, ...rest]) + '\\n');
+const list = JSON.parse(fs.readFileSync(${J(state)}, 'utf8'));
+const one = () => list.find((x) => x.id && x.id === rest[0]);
+if (cmd === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0); }
+if (cmd === 'agents' && rest[0] === '--json') {
+  const out = JSON.stringify(list);
+  const ms = fs.existsSync(${J(delay)}) ? Number(fs.readFileSync(${J(delay)}, 'utf8')) || 0 : 0;
+  setTimeout(() => { console.log(out); process.exit(0); }, ms);
+  return;
+}
+if (cmd === 'logs' && one()) { process.stdout.write('\\x1b[32m> Hunting the flaky test\\x1b[0m\\nAttempt 1 of 50: pass\\nAttempt 2 of 50: FAIL in cart.test.js\\nWaiting for you to say which fix to keep\\n'); process.exit(0); }
+if (cmd === 'stop' && one()) { one().state = 'stopped'; fs.writeFileSync(${J(state)}, JSON.stringify(list)); console.log('Stopped ' + rest[0]); process.exit(0); }
+console.error('stub claude: no session ' + rest[0]); process.exit(1);
+`);
+  fs.rmSync(path.join(SHIMS, 'claude'), { force: true });
+  fs.writeFileSync(path.join(SHIMS, 'claude'), `#!/bin/sh\nexec ${J(nodeBin)} ${J(bin)} "$@"\n`, { mode: 0o755 });
+  const read = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return { bin, state, calls: read, slow: (ms) => fs.writeFileSync(delay, String(ms)) };
+}
+
+// Points a booted app at the stub, and refuses to go on if it would still run
+// any other claude.
+export async function preferStub(s, stub) {
+  const main = (e) => drive.evaluate(s, e, { main: true });
+  await main(`req('./driver').preferBinary(${JSON.stringify(stub.bin)})`);
+  const bin = await main("req('./driver').claudeBinary()");
+  if (bin !== stub.bin) throw new Error(`the app would run ${bin}, not the stub claude`);
+  // And with the preference gone, PATH finds the stub's shim, not a real install.
+  const onPath = await main("req('./driver').systemBinary()");
+  if (onPath !== path.join(SHIMS, 'claude')) throw new Error(`claude on the app's PATH is ${onPath}, not the stub`);
+}
+
 export function cleanupShims() {
   fs.rmSync(SHIMS, { recursive: true, force: true });
 }

@@ -8,8 +8,12 @@
    a card here opens its chat, a card in the other window asks that window,
    and a background session copies its attach command.
 
-   Needs a built renderer: `npx vite build` first. Screenshots go to
-   BOARD_SHOTS (default the temp dir). */
+   Booted through handoff-harness.mjs on Xvfb, with HOME and CONN_CWD in a
+   conn-verify-* folder. The claude on its PATH and the one the app is pointed
+   at are both a stub that answers `agents --json`, `logs` and `stop` from a
+   file, so no real Claude Code session can be listed or stopped. Needs a
+   built renderer: `npx vite build` first. Screenshots go to BOARD_SHOTS
+   (default the temp dir). */
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -48,11 +52,15 @@ function peerWindow(cards) {
 }
 
 async function main() {
-  const drive = await import(pathToFileURL(path.join(ROOT, '.claude/skills/verify/drive.mjs')).href);
-  const { boot, stop, evaluate, click, key, type, say, perm, shot } = drive;
+  const harness = await import(pathToFileURL(path.join(ROOT, 'scripts/handoff-harness.mjs')).href);
+  const { boot, stop, evaluate, click, key, type, say, perm, shot, drag, hover } = harness.drive;
+  const now = Date.now();
+  const claude = harness.stubClaude([
+    { id: 'a1b2c3d4', sessionId: 'out-1', name: 'Nightly flaky-test hunt', cwd: '/work/api', kind: 'background', state: 'blocked', startedAt: now - 120000 },
+    { pid: 9, sessionId: 'out-2', name: 'Terminal refactor', cwd: '/work/web', kind: 'interactive', status: 'busy', startedAt: now - 90000 },
+  ]);
   const s = await boot({ root: ROOT, xvfb: true });
 
-  const now = Date.now();
   const peer = await peerWindow([
     { id: 'peer-s1', key: 'peer-k1', session: 'peer-s1', title: 'Migrate the API', project: '/work/api/.claude/worktrees/migrate', provider: 'codex', at: now - 60000, waiting: true, activity: { state: 'waiting', line: 'Wants to run npm test' } },
     { id: 'peer-s2', key: 'peer-k2', session: 'peer-s2', title: 'Write release notes', project: '/work/site', provider: 'claude', at: now - 30000, busy: true, activity: { state: 'working', line: 'Editing notes.md' } },
@@ -80,6 +88,8 @@ async function main() {
     ])))()`);
 
     await click(s, 'Later').catch(() => {});
+    // Cards and lanes whose text runs out sideways.
+    const spill = () => js(`[...document.querySelectorAll('[data-slot="board-card"], [data-slot="board-lane"]')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.getAttribute('aria-label') || el.dataset.lane)`);
 
     // Another window, advertised where windows advertise themselves. The pid is
     // this script's, which is alive and is not the app's own.
@@ -87,13 +97,8 @@ async function main() {
     fs.mkdirSync(projects, { recursive: true });
     fs.writeFileSync(path.join(projects, 'peer-window.json'), J({ url: peer.url, token: peer.token, pid: process.pid, cwds: ['/work/api', '/work/site'], cwd: '/work/api' }));
 
-    // The CLI's own list, from a fake claude the app is pointed at.
-    const fake = path.join(s.dir, 'fake-claude.js');
-    fs.writeFileSync(fake, `console.log(JSON.stringify([
-      { id: 'bg42', sessionId: 'out-1', name: 'Nightly flaky-test hunt', cwd: '/work/api', kind: 'background', state: 'blocked', startedAt: ${now - 120000} },
-      { pid: 9, sessionId: 'out-2', name: 'Terminal refactor', cwd: '/work/web', kind: 'interactive', status: 'busy', startedAt: ${now - 90000} },
-    ]));`);
-    await evaluate(s, `req('./driver').preferBinary(${J(fake)})`, { main: true });
+    // The CLI's own list, from the stub the app is pointed at.
+    await harness.preferStub(s, claude);
 
     // Recent: a turn that ended while it was on screen.
     await say(s, 'All set.', { prompt: 'Tidy the README' });
@@ -140,7 +145,7 @@ async function main() {
       && got.needs.find((c) => c.title === 'Migrate the API').text.includes('other window'), J(got));
     check('a-worktree-card-names-repo-and-worktree', /api[\s\S]*migrate/.test(got.needs.find((c) => c.title === 'Migrate the API')?.text || ''), J(got.needs));
     check('outside-sessions-are-shown-and-marked', titles('needs', 'outside').includes('Nightly flaky-test hunt') && titles('working', 'outside').includes('Terminal refactor'), J(got));
-    check('a-background-session-shows-its-attach-command', /claude attach bg42/.test(got.needs.find((c) => c.title === 'Nightly flaky-test hunt')?.text || ''), J(got.needs));
+    check('a-background-session-shows-its-attach-command', /claude attach a1b2c3d4/.test(got.needs.find((c) => c.title === 'Nightly flaky-test hunt')?.text || ''), J(got.needs));
     check('the-header-says-what-it-covers', /1 other/.test(await js(`document.querySelector('[data-slot="board-page"]').innerText`)), 'header');
     await shot(s, path.join(SHOTS, 'board-lanes.png'));
 
@@ -150,30 +155,168 @@ async function main() {
     check('a-peer-card-asks-its-window-to-open-it', !!asked && asked[0].key === 'peer-k1' && asked[0].session === 'peer-s1', J(peer.opened));
     check('the-board-stays-open-after-a-peer-open', await js(`!!document.querySelector('[data-slot="board-page"]')`), 'board closed');
 
-    // A background session's card copies its attach command.
-    await click(s, 'css=[data-slot="board-card"][data-where="outside"][aria-label="Nightly flaky-test hunt"]');
-    const copied = await until(() => evaluate(s, `electron.clipboard.readText()`, { main: true }).then((t) => t === 'claude attach bg42' && t));
-    check('an-outside-background-card-copies-claude-attach', !!copied, 'clipboard did not get the command');
-
     // Closing it gives the chat its room back, right column and all.
     await key(s, 'Escape');
     check('escape-closes-the-board', !!(await until(() => js(`!document.querySelector('[data-slot="board-page"]')`))), 'still open');
     check('the-right-column-comes-back', !!(await until(rightOpen)), 'right column stayed closed');
 
-    // A card here opens its chat. The right column is per chat, so that one
-    // shows whatever its own chat had open, which is not checked here.
+    // ------------------------------------------------ a card here opens in the sheet
+
+    const sheet = () => js(`(() => {
+      const el = document.querySelector('[data-slot="board-sheet"]');
+      if (!el) return null;
+      return {
+        label: el.getAttribute('aria-label'),
+        width: Math.round(el.getBoundingClientRect().width),
+        log: el.querySelector('[role="log"]')?.innerText || '',
+        composer: !!el.querySelector('#composer [contenteditable="true"]'),
+        text: el.innerText,
+      };
+    })()`);
+    const boardUp = () => js(`!!document.querySelector('[data-slot="board-page"]')`);
+    const chatOutsideBoard = () => js(`!document.querySelector('[data-slot="board-page"]') && !!document.querySelector('#composer')`);
+
     await key(s, 'Ctrl+Shift+M');
     await until(() => js(`!!document.querySelector('[data-slot="board-card"][aria-label="Fix the coupon bug"]')`));
     await click(s, 'css=[data-slot="board-card"][data-where="here"][aria-label="Fix the coupon bug"]');
-    const back = await until(() => js(`!document.querySelector('[data-slot="board-page"]') && document.body.innerText.includes('Fixed: SAVE10 now applies once.')`));
-    check('a-card-here-opens-its-chat', !!back, 'chat not shown');
+    const opened = await until(async () => { const x = await sheet(); return x?.log.includes('Fixed: SAVE10 now applies once.') && x; });
+    check('a-card-here-opens-its-chat-in-a-sheet', !!opened && await boardUp(), J(await sheet()));
+    check('the-sheet-has-the-chats-composer', !!opened?.composer, J(opened));
+    check('the-sheet-says-the-chat-and-its-folder', /Fix the coupon bug/.test(opened?.text || '') && /shop/.test(opened?.text || '') && /Open as chat/.test(opened?.text || ''), J(opened?.text));
+    check('the-chat-column-is-not-drawn-twice', (await js(`document.querySelectorAll('#composer').length`)) === 1 && (await js(`document.querySelectorAll('[role="log"]').length`)) === 1, 'two composers or transcripts');
+    check('the-picked-card-reads-as-picked', await js(`document.querySelector('[data-slot="board-card"][aria-label="Fix the coupon bug"]').getAttribute('aria-current') === 'true'`), 'not marked');
+    const readInSheet = await until(async () => { const l = await lanes(); return (l.recent || []).some((c) => c.title === 'Fix the coupon bug') && l; });
+    check('a-chat-read-in-the-sheet-leaves-done', !!readInSheet && !(readInSheet.done || []).some((c) => c.title === 'Fix the coupon bug'), J(await lanes()));
+    check('the-lanes-make-room-for-the-sheet', (await js(`getComputedStyle(document.querySelector('[data-slot="board-lanes"]')).gridTemplateColumns.split(' ').length`)) <= 2, J(await js(`getComputedStyle(document.querySelector('[data-slot="board-lanes"]')).gridTemplateColumns`)));
+    check('nothing-spills-beside-the-sheet', (await spill()).length === 0, J(await spill()));
+    await shot(s, path.join(SHOTS, 'board-sheet-chat.png'));
 
-    // Opening a chat reads it, so it leaves Done.
+    // A reply from the sheet goes to that chat, and its answer lands there.
+    // The stand-in answers through the session it started last; from here on
+    // it answers through the one last sent to, which is how a real agent replies.
+    await evaluate(s, `(() => { const { AgentSession } = req('./agent'); const send = AgentSession.prototype.send; AgentSession.prototype.send = function sendAndAnswer(...a) { globalThis.__agent = this; return send.apply(this, a); }; return 1; })()`, { main: true });
+    await js('window.connChat.focusComposer()');
+    await until(() => js(`!!document.activeElement?.closest('[data-slot="board-sheet"]')`), 2000);
+    await type(s, 'Also cover SAVE20');
+    await key(s, 'Enter');
+    check('a-reply-from-the-sheet-is-sent', !!(await until(async () => (await sheet())?.log.includes('Also cover SAVE20'))), J((await sheet())?.log));
+    await say(s, 'SAVE20 is covered too.');
+    check('its-answer-lands-in-the-sheet', !!(await until(async () => (await sheet())?.log.includes('SAVE20 is covered too.'))), J((await sheet())?.log));
+    check('and-the-board-is-still-up', await boardUp(), 'board closed');
+
+    // The left edge drags it wider, and the width is kept.
+    const edge = await js(`(() => { const r = document.querySelector('[data-slot="board-sheet"] > [role="separator"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const before = (await sheet()).width;
+    await drag(s, edge.x, edge.y, edge.x - 120, edge.y);
+    const wider = await until(async () => { const w = (await sheet())?.width; return w >= before + 100 && w; });
+    check('the-sheet-drags-wider', !!wider, `${before} -> ${(await sheet())?.width}`);
+    check('and-keeps-its-width', Number(await js(`localStorage.getItem('conn.board.sheet.width')`)) === wider, J(await js(`localStorage.getItem('conn.board.sheet.width')`)));
+
+    // Escape closes the sheet, then the Board.
+    await js('document.activeElement?.blur()');
+    await key(s, 'Escape');
+    check('escape-closes-the-sheet-first', !!(await until(async () => !(await sheet()) && await boardUp())), 'sheet or board state wrong');
+    await key(s, 'Escape');
+    check('then-the-board', !!(await until(chatOutsideBoard)), 'board still up');
     await key(s, 'Ctrl+Shift+M');
-    const after = await until(async () => { const l = await lanes(); return l.done && l; });
-    check('a-read-chat-leaves-done', !(after.done || []).some((c) => c.title === 'Fix the coupon bug') && (after.recent || []).some((c) => c.title === 'Fix the coupon bug'), J(after));
+    await until(boardUp);
     await key(s, 'Ctrl+Shift+M');
-    check('ctrl-shift-m-toggles-it-closed', !!(await until(() => js(`!document.querySelector('[data-slot="board-page"]')`))), 'still open');
+    check('ctrl-shift-m-toggles-it-closed', !!(await until(chatOutsideBoard)), 'still open');
+
+    // Open as chat leaves the Board with that chat on screen.
+    await key(s, 'Ctrl+Shift+M');
+    await until(() => js(`!!document.querySelector('[data-slot="board-card"][aria-label="Refactor the cart"]')`));
+    await click(s, 'css=[data-slot="board-card"][data-where="here"][aria-label="Refactor the cart"]');
+    check('a-working-chat-opens-in-the-sheet', !!(await until(async () => (await sheet())?.log.includes('Working on it.'))), J(await sheet()));
+    await click(s, 'Open as chat');
+    check('open-as-chat-leaves-that-chat-on-screen', !!(await until(async () => await chatOutsideBoard() && (await js(`document.querySelector('[role="log"]')?.innerText || ''`)).includes('Working on it.'))),
+      J({ board: await boardUp(), log: await js(`document.querySelector('[role="log"]')?.innerText || ''`) }));
+
+    // ------------------------------------------------ putting a card away
+
+    await key(s, 'Ctrl+Shift+M');
+    await until(() => js(`!!document.querySelector('[data-slot="board-card"][aria-label="Tidy the README"]')`));
+    check('a-live-chat-offers-no-put-away', !(await js(`!!document.querySelector('[aria-label="Put away: Refactor the cart"]')`)), 'a working chat can be put away');
+    await hover(s, 'css=[data-slot="board-card"][aria-label="Tidy the README"]');
+    await click(s, 'css=[aria-label="Put away: Tidy the README"]');
+    const gone = await until(async () => !Object.values(await lanes()).flat().some((c) => c.title === 'Tidy the README'));
+    check('put-away-takes-the-card-off-the-board', !!gone, J(await lanes()));
+    check('and-does-not-open-it', !(await sheet()), 'the click opened the card too');
+    check('and-the-rail-files-it-as-completed', await js(`[...document.querySelectorAll('[data-sidebar="menu-button"]')].every((b) => !b.innerText.includes('Tidy the README')) || !!document.querySelector('[aria-label="Move back: Tidy the README"]')`), 'still in the open list');
+    await click(s, 'Undo');
+    check('undo-brings-it-back', !!(await until(async () => Object.values(await lanes()).flat().some((c) => c.title === 'Tidy the README'))), J(await lanes()));
+    // From the keyboard too: Tab from the card reaches its button.
+    await js(`document.querySelector('[data-slot="board-card"][aria-label="Tidy the README"]').focus()`);
+    await key(s, 'Tab');
+    await sleep(300);
+    check('the-cards-button-is-next-in-tab-order', (await js(`document.activeElement?.getAttribute('aria-label')`)) === 'Put away: Tidy the README', J(await js(`document.activeElement?.getAttribute('aria-label')`)));
+    check('and-shows-while-focused', (await js(`getComputedStyle(document.activeElement.parentElement).opacity`)) === '1', 'hidden while focused');
+
+    // ------------------------------------------------ outside sessions
+
+    await click(s, 'css=[data-slot="board-card"][data-where="outside"][aria-label="Nightly flaky-test hunt"]');
+    const out = await until(async () => { const x = await sheet(); return x?.label === 'Claude Code session' && /Attempt 2 of 50/.test(x.text) && x; });
+    check('an-outside-card-opens-a-read-only-sheet', !!out && !out.composer, J(await sheet()));
+    check('the-sheet-opens-at-the-width-it-was-left', out?.width === wider, `${out?.width} vs ${wider}`);
+    const field = (k) => js(`document.querySelector('[data-slot="outside-sheet"] [data-field="${k}"]')?.innerText || ''`);
+    check('it-names-the-session-and-folder', (await field('Session')) === 'out-1' && (await field('Id')) === 'a1b2c3d4' && (await field('Folder')) === '/work/api', J([await field('Session'), await field('Folder')]));
+    check('it-says-when-it-started-as-a-date', new RegExp(String(new Date(now - 120000).getFullYear())).test(await field('Started')), J(await field('Started')));
+    check('it-says-its-state', /Blocked in the background/.test(await field('State')), J(await field('State')));
+    const logText = await js(`document.querySelector('[data-slot="outside-logs"]')?.textContent || ''`);
+    check('it-shows-claude-logs-without-escapes', logText.includes('Attempt 2 of 50: FAIL in cart.test.js') && !/\x1b|\[32m/.test(logText), J(logText));
+    await click(s, 'css=[data-slot="board-sheet"] [aria-label="Refresh the output"]');
+    check('refresh-reads-the-logs-again', !!(await until(() => claude.calls().filter((c) => c[0] === 'logs').length >= 2)), J(claude.calls()));
+    await click(s, 'css=[data-slot="outside-sheet"] [data-action="copy"]');
+    const copied = await until(() => evaluate(s, `electron.clipboard.readText()`, { main: true }).then((t) => t === 'claude attach a1b2c3d4' && t));
+    check('the-sheet-copies-claude-attach', !!copied, 'clipboard did not get the command');
+    // Once it has slid in.
+    const toastSpot = () => js(`(() => {
+      const t = document.querySelector('[data-sonner-toast]');
+      const head = document.querySelector('[data-slot="board-sheet"] [data-slot="outside-sheet"]');
+      if (!t || !head) return null;
+      return { toast: t.getBoundingClientRect().top, below: head.getBoundingClientRect().top, clear: t.getBoundingClientRect().top >= head.getBoundingClientRect().top - 1 };
+    })()`);
+    const clear = await until(async () => (await toastSpot())?.clear, 3000);
+    check('a-toast-lands-below-the-sheets-header', !!clear, J(await toastSpot()));
+    await shot(s, path.join(SHOTS, 'board-sheet-outside.png'));
+
+    // A list already on its way when Stop is pressed still has the session
+    // running. With the CLI's list slowed, Stop is pressed while one is out:
+    // by the time Stop says it is done, the card is drawn from a list read
+    // after the stop.
+    claude.slow(2000);
+    const lists = () => claude.calls().filter((c) => c[0] === 'agents').length;
+    const listsBefore = lists();
+    const inFlight = await until(() => lists() > listsBefore, 12000);
+    await click(s, 'css=[data-slot="outside-sheet"] [data-action="stop"]');
+    const said = await until(() => js(`[...document.querySelectorAll('[data-sonner-toast]')].some((t) => /Stopped Nightly flaky-test hunt/.test(t.innerText))`), 12000);
+    const atToast = { state: await field('State'), stop: await js(`!!document.querySelector('[data-slot="outside-sheet"] [data-action="stop"]')`) };
+    check('stop-is-pressed-with-a-list-in-flight', !!inFlight, J(claude.calls()));
+    check('when-stop-says-so-the-card-is-already-stopped', !!said && /Stopped in the background/.test(atToast.state) && !atToast.stop, J({ said, ...atToast }));
+    claude.slow(0);
+    const stopped = await until(async () => { const l = await lanes(); return (l.recent || []).find((c) => c.title === 'Nightly flaky-test hunt'); }, 10000);
+    check('stop-runs-claude-stop-with-the-id', claude.calls().some((c) => c.join(' ') === 'stop a1b2c3d4'), J(claude.calls()));
+    check('the-stopped-session-moves-lanes', !!stopped && /Stopped in the background/.test(stopped.text), J(await lanes()));
+    check('the-sheet-follows-it-and-offers-no-stop', /Stopped in the background/.test(await field('State')) && !(await js(`!!document.querySelector('[data-slot="outside-sheet"] [data-action="stop"]')`)), J(await field('State')));
+    check('nothing-runs-claude-rm', !claude.calls().some((c) => c[0] === 'rm'), J(claude.calls()));
+
+    // Hiding a terminal session keeps it off until its state changes.
+    await hover(s, 'css=[data-slot="board-card"][aria-label="Terminal refactor"]');
+    await click(s, 'css=[aria-label="Hide: Terminal refactor"]');
+    check('hide-takes-an-outside-card-off', !!(await until(async () => !Object.values(await lanes()).flat().some((c) => c.title === 'Terminal refactor'))), J(await lanes()));
+    check('and-remembers-it-by-session-and-state', J(await js(`JSON.parse(localStorage.getItem('conn.board.hidden'))`)) === J(['out-2:busy']), J(await js(`localStorage.getItem('conn.board.hidden')`)));
+    await click(s, 'Refresh the board');
+    await sleep(800);
+    check('it-stays-hidden-across-a-refresh', !Object.values(await lanes()).flat().some((c) => c.title === 'Terminal refactor'), J(await lanes()));
+    const listed = JSON.parse(fs.readFileSync(claude.state, 'utf8'));
+    listed.find((x) => x.sessionId === 'out-2').status = 'waiting';
+    fs.writeFileSync(claude.state, J(listed));
+    await sleep(3200);
+    await click(s, 'Refresh the board');
+    check('a-new-state-brings-it-back', !!(await until(async () => (await lanes()).needs?.some((c) => c.title === 'Terminal refactor'), 10000)), J(await lanes()));
+    await key(s, 'Escape');
+    await key(s, 'Escape');
+    await until(() => js(`!document.querySelector('[data-slot="board-page"]')`));
 
     // The rail on the Board is yours to show or hide, and closing the Board
     // keeps what you chose.
@@ -244,7 +387,6 @@ async function main() {
     await say(s, 'ok', { open: true });
     await key(s, 'Ctrl+Shift+M');
     await until(() => js(`!!document.querySelector('[data-slot="board-page"]')`));
-    const spill = () => js(`[...document.querySelectorAll('[data-slot="board-card"], [data-slot="board-lane"]')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.getAttribute('aria-label') || el.dataset.lane)`);
     check('no-card-or-lane-spills-sideways', (await spill()).length === 0, J(await spill()));
     await click(s, 'css=button[aria-label="Project files"], button[title^="Project files"]').catch(() => key(s, 'Ctrl+Shift+D'));
     await until(rightOpen);
@@ -265,6 +407,7 @@ async function main() {
   } finally {
     peer.server.close();
     await stop(s);
+    harness.cleanupShims();
   }
 
   if (failures.length) {

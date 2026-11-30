@@ -66,7 +66,7 @@ const codexUsers = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim
   .map((r) => r.seen?.handed ?? ((r.body?.input || []).filter((m) => m.role === 'user').at(-1)?.content?.map((c) => c.text).join('\n') || ''));
 const conn = (f) => { try { return JSON.parse(fs.readFileSync(path.join(s.home, '.conn', f), 'utf8')); } catch { return {}; } };
 const stubStore = (name) => { try { return JSON.parse(fs.readFileSync(path.join(s.home, '.stub-acp', `${name}.json`), 'utf8')); } catch { return {}; } };
-const FIXED = ['New chat', 'Search', 'Board', 'Check for updates', 'Customize', 'Usage'];
+const FIXED = ['New chat', 'Search', 'Board', 'Pipelines', 'Check for updates', 'Customize', 'Usage'];
 const rows = async () => {
   await page('window.connRail?.refresh()');
   await sleep(2500);

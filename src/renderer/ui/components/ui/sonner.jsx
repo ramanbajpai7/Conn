@@ -10,24 +10,27 @@ import { Toaster as Sonner } from "sonner";
 import "./toaster.css";
 
 // The registry version reads next-themes, which is a Next.js package this app
-// does not have. The theme here is whatever app.js has put on <html>.
-function useDocumentTheme() {
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "light")
+// does not have. The theme here is whatever app.js has put on <html>, and the
+// corner whatever a page in the chat's place has.
+function useDocumentData(name, fallback) {
+  const read = () => document.documentElement.dataset[name] || fallback
+  const [value, setValue] = useState(read)
 
   useEffect(() => {
-    const observer = new MutationObserver(() =>
-      setTheme(document.documentElement.dataset.theme || "light"))
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+    const observer = new MutationObserver(() => setValue(read()))
+    const attr = `data-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: [attr] })
     return () => observer.disconnect()
   }, [])
 
-  return theme
+  return value
 }
 
 const Toaster = ({
   ...props
 }) => {
-  const theme = useDocumentTheme()
+  const theme = useDocumentData("theme", "light")
+  const corner = useDocumentData("toastCorner", "top-right")
 
   return (
     <Sonner
@@ -53,9 +56,14 @@ const Toaster = ({
       }
       {...props}
       // Below the title bar, on the right, whatever a caller asked for. With a
-      // preview open, app.js moves the right edge to clear it.
-      position="top-right"
-      offset={{ top: "var(--toast-top, 40px)", right: "var(--toast-right, 12px)" }}
+      // preview open, app.js moves the right edge to clear it. A page can ask
+      // for the bottom right of its own area instead, and its edge wins.
+      position={corner}
+      offset={{
+        top: "var(--toast-top, 40px)",
+        right: "var(--toast-page-right, var(--toast-right, 12px))",
+        bottom: "var(--toast-bottom, 36px)",
+      }}
       gap={8}
       visibleToasts={4} />
   );

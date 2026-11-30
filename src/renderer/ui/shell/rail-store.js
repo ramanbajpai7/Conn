@@ -132,6 +132,7 @@ export const relative = (ms) => {
 
 export const activeKey = () => state.activeKey;
 export const liveKeys = () => state.live.map((c) => c.key);
+export const liveChat = (key) => state.live.find((c) => c.key === key) || null;
 export const activeProject = () => state.activeProject;
 
 const folderName = (dir) => dir.split(/[/\\]/).filter(Boolean).pop() || dir;

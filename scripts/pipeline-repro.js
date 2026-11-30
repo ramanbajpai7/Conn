@@ -7,8 +7,13 @@
    in a new worktree and is stopped. Then the window reloads and the runs are
    still there. A file with a mistake is listed with its reason.
 
-   Needs a built renderer: `npx vite build` first. Screenshots go to
-   PIPELINE_SHOTS (default the temp dir). */
+   Runs live on the Pipelines page and the stage chats on the Board, so each
+   helper below puts up the page it reads before reading it.
+
+   Booted through handoff-harness.mjs on Xvfb, with claude a stub: the Board
+   lists Claude Code sessions, and no real one may be read. Needs a built
+   renderer: `npx vite build` first. Screenshots go to PIPELINE_SHOTS
+   (default the temp dir). */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -67,9 +72,11 @@ stages:
 `;
 
 async function main() {
-  const drive = await import(pathToFileURL(path.join(ROOT, '.claude/skills/verify/drive.mjs')).href);
-  const { boot, stop, evaluate, click, key, type, say, shot } = drive;
+  const harness = await import(pathToFileURL(path.join(ROOT, 'scripts/handoff-harness.mjs')).href);
+  const { boot, stop, evaluate, click, key, type, say, shot } = harness.drive;
+  const claude = harness.stubClaude([]);
   const s = await boot({ root: ROOT, xvfb: true });
+  await harness.preferStub(s, claude);
 
   try {
     const js = (code) => evaluate(s, code);
@@ -79,14 +86,19 @@ async function main() {
       while (Date.now() < end && !(got = await fn())) await sleep(150);
       return got;
     };
-    const runCard = (name) => js(`(() => {
+    const runOnPage = (name) => js(`(() => {
       const c = [...document.querySelectorAll('[data-slot="pipeline-run"]')].find((x) => x.getAttribute('aria-label') === ${J(`${name} run`)});
       return c && { status: c.dataset.status, text: c.innerText, stages: Object.fromEntries([...c.querySelectorAll('[data-slot="pipeline-stage"]')].map((b) => [b.dataset.stage, b.dataset.status])) };
     })()`);
-    const laneOf = (title) => js(`(() => {
-      const c = [...document.querySelectorAll('[data-slot="board-card"]')].find((x) => x.getAttribute('aria-label') === ${J(title)});
-      return c ? c.dataset.lane : null;
-    })()`);
+    const runCard = async (name) => { await js('window.connChat.pipelines(true), 1'); return runOnPage(name); };
+    const boardCard = async (title) => {
+      await js('window.connChat.board(true), 1');
+      return js(`(() => {
+        const c = [...document.querySelectorAll('[data-slot="board-card"]')].find((x) => x.getAttribute('aria-label') === ${J(title)});
+        return c ? { lane: c.dataset.lane, text: c.innerText } : null;
+      })()`);
+    };
+    const laneOf = async (title) => (await until(() => boardCard(title)))?.lane || null;
     const transcript = () => js(`document.querySelector('[role="log"]')?.innerText || ''`);
     const fail = () => evaluate(s, `globalThis.__agent.emit('message', { type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 10 })`, { main: true });
 
@@ -97,6 +109,15 @@ async function main() {
     fs.writeFileSync(path.join(dir, 'spike.yml'), SPIKE);
     fs.writeFileSync(path.join(dir, 'broken.yml'), BROKEN);
     fs.writeFileSync(path.join(dir, 'gatekeep.yml'), GATEKEEP);
+
+    // ---------------------------------------------------------- the page, empty
+
+    await click(s, 'Pipelines');
+    const emptyPage = await until(() => js(`document.querySelector('[data-slot="pipelines-page"]')?.innerText || ''`).then((t) => /No pipeline runs yet/.test(t) && t));
+    check('the-rail-row-opens-an-empty-pipelines-page', !!emptyPage, J(await js(`document.body.innerText.slice(0, 300)`)));
+    check('it-says-where-saved-pipelines-live', (emptyPage || '').includes('.conn/pipelines/') && (emptyPage || '').includes(dir), J(emptyPage));
+    await key(s, 'Escape');
+    check('escape-closes-it', !!(await until(() => js(`!document.querySelector('[data-slot="pipelines-page"]')`))), 'still open');
 
     // ---------------------------------------------------------- launching
 
@@ -117,8 +138,10 @@ async function main() {
     await shot(s, path.join(SHOTS, 'pipeline-dialog.png'));
     await click(s, 'Start');
 
-    const started = await until(async () => { const r = await runCard('Feature'); return r?.stages.plan === 'running' && r; });
-    check('start-opens-the-board-with-the-run', !!started && await js(`!!document.querySelector('[data-slot="board-page"]')`), J(started));
+    const started = await until(async () => { const r = await runOnPage('Feature'); return r?.stages.plan === 'running' && r; });
+    check('start-opens-pipelines-with-the-run', !!started && await js(`!!document.querySelector('[data-slot="pipelines-page"]')`), J(started));
+    check('the-rail-counts-the-run-going', (await until(() => js(`document.querySelector('[data-slot="pipelines-going"]')?.innerText`))) === '1', 'no count on the Pipelines row');
+    check('the-board-has-no-pipelines-on-it', await until(async () => { await js('window.connChat.board(true), 1'); return js(`!!document.querySelector('[data-slot="board-lanes"]') && !document.querySelector('[data-slot="board-page"] [data-slot="pipeline-run"]')`); }), 'runs on the Board');
     check('the-first-stage-runs-in-its-own-chat', (await laneOf('Feature · Plan')) === 'working', J(await laneOf('Feature · Plan')));
     check('the-stage-chat-is-in-the-rail-by-name', await js(`[...document.querySelectorAll('[data-sidebar="menu-button"]')].some((b) => b.innerText.includes('Feature · Plan'))`), 'not in rail');
 
@@ -132,6 +155,7 @@ async function main() {
     await shot(s, path.join(SHOTS, 'pipeline-gate.png'));
 
     // Talk the plan over before letting it go on.
+    await until(() => runCard('Feature'));
     await click(s, 'css=[data-slot="pipeline-stage"][data-stage="plan"]');
     await until(async () => (await transcript()).includes('Add a stack flag'));
     await js('window.connChat.focusComposer()');
@@ -182,7 +206,8 @@ async function main() {
     check('a-worktree-pipeline-starts', !!spike, J(await runCard('Spike')));
     const trees = fs.existsSync(path.join(s.project, '.claude', 'worktrees')) ? fs.readdirSync(path.join(s.project, '.claude', 'worktrees')) : [];
     check('it-runs-in-a-new-worktree', trees.length === 1 && /^spike-[a-z0-9]{4}$/.test(trees[0]), J(trees));
-    check('its-card-names-the-worktree', (await js(`[...document.querySelectorAll('[data-slot="board-card"]')].find((c) => c.getAttribute('aria-label') === 'Spike · Try')?.innerText || ''`)).includes(trees[0] || '?'), 'no worktree on the card');
+    check('its-card-names-the-worktree', ((await until(() => boardCard('Spike · Try')))?.text || '').includes(trees[0] || '?'), 'no worktree on the card');
+    await until(async () => (await runCard('Spike'))?.status === 'running');
     await click(s, 'css=[data-slot="pipeline-run"][data-status="running"] [data-action="stop"]');
     const stopped = await until(async () => { const r = await runCard('Spike'); return r?.status === 'stopped' && r; });
     check('stop-stops-the-run', !!stopped && /Retry/.test(stopped.text), J(await runCard('Spike')));
@@ -226,7 +251,7 @@ async function main() {
     await click(s, 'css=[data-slot="pipeline-run"][aria-label="Gatekeep run"] [data-action="continue"]');
     await until(async () => (await runCard('Gatekeep'))?.stages.ship === 'running');
     await key(s, 'Escape');
-    await until(() => js(`!document.querySelector('[data-slot="board-page"]')`));
+    await until(() => js(`!document.querySelector('[data-slot="pipelines-page"]')`));
     const menu = await js(`(() => {
       const row = [...document.querySelectorAll('[data-sidebar="menu-button"]')].find((b) => b.innerText.includes('Gatekeep · Ship'));
       if (!row) return false;
@@ -261,13 +286,14 @@ async function main() {
     }, 10000);
     check('runs-survive-a-reload', !!after && after.f.status === 'done' && after.k.status === 'stopped', J(after));
     check('bad-run-files-are-skipped-not-fatal', (await js(`document.querySelectorAll('[data-slot="pipeline-run"]').length`)) === 3
-      && await js(`!!document.querySelector('[data-slot="board-lanes"]')`), J(await js(`document.querySelectorAll('[data-slot="pipeline-run"]').length`)));
+      && await js(`!!document.querySelector('[data-slot="pipelines-page"]')`), J(await js(`document.querySelectorAll('[data-slot="pipeline-run"]').length`)));
     await click(s, 'css=[aria-label="Put away the Feature run"]');
     const featureFile = onDisk[0].id;
     check('a-finished-run-can-be-put-away', !!(await until(async () => !(await runCard('Feature'))))
       && !fs.existsSync(path.join(runsDir, `${featureFile}.json`)), J(fs.readdirSync(runsDir)));
   } finally {
     await stop(s);
+    harness.cleanupShims();
   }
 
   if (failures.length) {
