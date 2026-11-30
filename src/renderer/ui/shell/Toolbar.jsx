@@ -312,6 +312,8 @@ const PEEK_OPEN_MS = 150;
 const PEEK_CLOSE_MS = 250;
 const NESTED = '[data-state="open"]:is([data-slot$="menu-content"], [data-slot="dialog-content"])';
 
+const TABBABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 const within = (el, { x, y }) => {
   const r = el?.getBoundingClientRect();
   return !!r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
@@ -338,6 +340,10 @@ export function SidebarButton() {
   const panel = useRef(null);
   const pointer = useRef({ x: -1, y: -1 });
   const timer = useRef(0);
+  // Focus handed back to the button by a keyboard close, which must not read
+  // as Tab arriving and open the peek again.
+  const quiet = useRef(false);
+  const backToButton = useRef(false);
 
   // Docking hides the peek on the spot, and undocking must not bring it back.
   useEffect(() => {
@@ -407,7 +413,10 @@ export function SidebarButton() {
         onPointerEnter={open}
         // Off the timer, not in the focus event: a peek mounted inside it
         // hears that same focus as one outside it, and closes.
-        onFocus={(e) => !railOpen && e.currentTarget.matches(':focus-visible') && later(() => setPeek(true), PEEK_OPEN_MS)}
+        onFocus={(e) => {
+          if (quiet.current) { quiet.current = false; return; }
+          if (!railOpen && e.currentTarget.matches(':focus-visible')) later(() => setPeek(true), PEEK_OPEN_MS);
+        }}
         onBlur={close}
         onKeyDown={(e) => {
           if (e.key !== 'Tab' || e.shiftKey || !peek) return;
@@ -425,6 +434,33 @@ export function SidebarButton() {
         className="h-(--radix-popover-trigger-height) w-[262px] overflow-hidden rounded-none rounded-r-lg border-l-0 p-0 shadow-lg"
         // Hovering must not take the keyboard from the composer.
         onOpenAutoFocus={(e) => e.preventDefault()}
+        // A keyboard that leaves gets the button back, so the next Tab moves on
+        // past it. Anything else keeps focus where the app put it.
+        // A peek opened by hover over a composer you are typing in leaves the
+        // keyboard there.
+        onEscapeKeyDown={() => {
+          const at = document.activeElement;
+          backToButton.current = !at || at === document.body || !!panel.current?.contains(at);
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          if (!backToButton.current) return;
+          backToButton.current = false;
+          quiet.current = document.activeElement !== button.current;
+          button.current?.focus();
+        }}
+        // Tab off either end leaves the peek instead of wrapping inside it. The
+        // button takes focus first and the Tab carries on from there, so it
+        // lands on what follows the button, or Shift+Tab on what precedes it.
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab') return;
+          const stops = [...panel.current.querySelectorAll(TABBABLE)].filter((el) => el.checkVisibility());
+          const edge = e.shiftKey ? stops[0] : stops.at(-1);
+          if (document.activeElement !== edge) return;
+          quiet.current = document.activeElement !== button.current;
+          button.current?.focus();
+          setPeek(false);
+        }}
         // Picking a chat is what the peek was for.
         onClick={(e) => e.target.closest?.('[data-activity]') && setPeek(false)}>
         <SidebarProvider className="h-full min-h-0">
