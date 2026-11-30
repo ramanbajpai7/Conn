@@ -41,6 +41,8 @@ const conn = () => window.conn;
 const chats = () => window.connChat;
 // What a run is called on screen. Older run files have no label.
 export const nameOf = (run) => run.label || run.name;
+// A run that is still going: running a stage, or stopped at a gate for you.
+export const isGoing = (run) => run.status === 'running' || run.status === 'waiting';
 const runOf = (id) => state.runs.find((r) => r.id === id) || null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -53,7 +55,7 @@ const runId = () => `run-${Date.now().toString(36)}-${Math.random().toString(36)
    with a chat working in it, so a run's worktree is not closed under it. */
 let held = '';
 function holdFolders() {
-  const dirs = [...new Set(state.runs.filter((r) => r.status === 'running' || r.status === 'waiting').map((r) => r.project))].sort();
+  const dirs = [...new Set(state.runs.filter(isGoing).map((r) => r.project))].sort();
   const key = JSON.stringify(dirs);
   if (key === held) return;
   held = key;
@@ -258,10 +260,10 @@ function announce(run, index) {
   const stage = run.stages[index];
   const note = (body) => conn().agent.notify({ chat: stage.chat, title: nameOf(run), body });
   if (run.status === 'waiting') {
-    gateToasts.set(run.id, toast(`${nameOf(run)}: ${stage.title} is ready`, 'Read it, reply if it needs changes, then Continue on the Board.'));
+    gateToasts.set(run.id, toast(`${nameOf(run)}: ${stage.title} is ready`, 'Read it, reply if it needs changes, then Continue on the Pipelines page.'));
     note(`${stage.title} is ready for you`);
   } else if (run.status === 'failed') {
-    toast(`${nameOf(run)}: ${stage.title} failed`, stage.error || 'Retry on the Board sends it again.');
+    toast(`${nameOf(run)}: ${stage.title} failed`, stage.error || 'Retry on the Pipelines page sends it again.');
     note(`${stage.title} failed`);
   } else if (run.status === 'done') {
     note('Finished');
@@ -305,7 +307,7 @@ export function retryRun(id) {
 
 export async function removeRun(id) {
   const run = runOf(id);
-  if (!run || run.status === 'running' || run.status === 'waiting') return;
+  if (!run || isGoing(run)) return;
   state.runs = state.runs.filter((r) => r.id !== id);
   changed();
   await conn().pipelines.removeRun(id).catch(() => {});

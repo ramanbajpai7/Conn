@@ -44,6 +44,7 @@ const COMMANDS = [
   { name: 'files', bind: 'files', label: 'Project files', icon: FolderTreeIcon },
   { name: 'changes', bind: 'changes', label: 'Uncommitted changes', icon: GitCompareIcon },
   { name: 'board', bind: 'board', label: 'Board', icon: LayoutDashboardIcon },
+  { name: 'pipelines', label: 'Pipelines', icon: WorkflowIcon },
   { name: 'runPipeline', label: 'Run pipeline', icon: WorkflowIcon },
   { name: 'worktrees', label: 'Worktrees', icon: GitForkIcon },
   { name: 'terminal', bind: 'terminal', label: 'Terminal', icon: TerminalIcon },

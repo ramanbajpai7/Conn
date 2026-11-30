@@ -10,7 +10,7 @@ import { RENAME_MAX } from '../../../shared/chat-title';
 import { useCommandState } from 'cmdk';
 import {
   BlocksIcon, CheckCheckIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, DownloadIcon, EllipsisIcon, FolderIcon, FolderMinusIcon, GitForkIcon,
-  FolderOpenIcon, FolderPlusIcon, GaugeIcon, LayoutDashboardIcon, LoaderCircleIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SearchIcon, SquarePenIcon, Trash2Icon,
+  FolderOpenIcon, FolderPlusIcon, GaugeIcon, LayoutDashboardIcon, LoaderCircleIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SearchIcon, SquarePenIcon, Trash2Icon, WorkflowIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -55,6 +55,7 @@ import {
 } from './rail-store';
 import { toast } from './toast';
 import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-store';
+import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
 import { useUpdates } from '../useSettings';
 
 /* The box is a contenteditable, not the textarea this used to reach for, so
@@ -708,6 +709,8 @@ export default function Rail() {
   // Chats in this window waiting on you. Counted from the rail's own rows, so
   // it moves with them and needs nothing polled.
   const needs = needsHere();
+  useSyncExternalStore(subscribeRuns, getRunsVersion, getRunsVersion);
+  const going = runsState().runs.filter(isGoing).length;
   const updates = useUpdates();
   const [doomed, setDoomed] = useState(null);
   const [naming, setNaming] = useState(null);
@@ -824,6 +827,26 @@ export default function Rail() {
                   title={`${needs} ${needs === 1 ? 'chat needs' : 'chats need'} you`}
                   className="ml-auto rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 tabular-nums dark:text-amber-400">
                   {needs}
+                </span>
+              )}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            {/* Runs that go through several agents in stages. The count is the
+                runs still going, gates waiting on you included. */}
+            <SidebarMenuButton
+              className={NAV}
+              isActive={page === 'pipelines'}
+              title="Pipeline runs, and starting one"
+              onClick={() => window.connChat?.pipelines()}>
+              <WorkflowIcon />
+              <span>Pipelines</span>
+              {going > 0 && (
+                <span
+                  data-slot="pipelines-going"
+                  title={`${going} ${going === 1 ? 'run' : 'runs'} going`}
+                  className="ml-auto rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+                  {going}
                 </span>
               )}
             </SidebarMenuButton>

@@ -5,7 +5,7 @@
    Four lanes, decided in lib/board: Needs you, Working, Done and Recent. A card
    opens its chat, in this window or in whichever window holds it. Claude Code
    sessions running outside Conn are shown for what they are, read only. */
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { CopyIcon, GitForkIcon, LayoutDashboardIcon, LoaderCircleIcon, RefreshCwIcon, SquareTerminalIcon, WorkflowIcon, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -14,11 +14,33 @@ import { LANES, lineOf, placeOf, RECENT_SHOWN } from '@/lib/board';
 import { cn } from '@/lib/utils';
 import { getRailVersion, relative, subscribeRail } from '../shell/rail-store';
 import { boardState, getBoardVersion, lanesNow, openCard, refreshBoard, setPage, subscribeBoard } from '../shell/board-store';
+import { toast } from '../shell/toast';
 
 const closeBoard = () => setPage(null);
-import { toast } from '../shell/toast';
-import { PipelineRuns } from '@/components/pipeline-runs';
-import { openRunDialog } from '../shell/pipeline-store';
+
+/* What a page in the chat's place shares: toasts land below its header
+   rather than on its buttons, and Escape is the page's unless focus is in a
+   field, a dialog or a menu, which have their own. */
+export function usePageEscape(onEscape) {
+  const latest = useRef(onEscape);
+  latest.current = onEscape;
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--toast-top', '84px');
+    return () => root.removeProperty('--toast-top');
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof Element && t.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
+      e.preventDefault();
+      latest.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
 
 const DOT = {
   needs: 'bg-amber-500',
@@ -140,24 +162,7 @@ export function BoardPage() {
   const st = boardState();
   const lanes = useMemo(() => lanesNow(), [railVersion, boardVersion]);
 
-  // Toasts land below the Board's header rather than on its buttons.
-  useEffect(() => {
-    const root = document.documentElement.style;
-    root.setProperty('--toast-top', '84px');
-    return () => root.removeProperty('--toast-top');
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      const t = e.target;
-      if (t instanceof Element && t.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
-      e.preventDefault();
-      closeBoard();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  usePageEscape(closeBoard);
 
   const windows = st.peers.length;
   const outsideNote = st.outside && !st.outside.ok && !st.outside.unsupported ? st.outside.error : null;
@@ -169,10 +174,6 @@ export function BoardPage() {
         <span className="font-medium">Board</span>
         {/* The actions sit by the title, not at the far right, where a toast
             lands on top of them. Esc closes it wherever a toast is. */}
-        <Button variant="outline" size="xs" title="Start a saved pipeline" onClick={openRunDialog}>
-          <WorkflowIcon />
-          Run pipeline
-        </Button>
         <Button variant="ghost" size="icon-xs" aria-label="Refresh the board" title="Ask the other windows and Claude Code again" onClick={() => refreshBoard()}>
           <RefreshCwIcon />
         </Button>
@@ -184,7 +185,6 @@ export function BoardPage() {
           <XIcon />
         </Button>
       </div>
-      <PipelineRuns />
       {/* Columns follow the Board's own width, which the window's does not say:
           the right column can still be opened beside it. minmax(0, 1fr) lets a
           lane be narrower than its longest title, which then truncates. */}

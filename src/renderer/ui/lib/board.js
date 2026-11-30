@@ -57,7 +57,7 @@ export function laneOf(card, now = Date.now()) {
    beyond when it moved, and the card shows that already. */
 export function lineOf(card) {
   const a = card.activity;
-  if (card.gate && !card.busy && a?.state !== 'waiting') return 'Ready for you: read it, then Continue';
+  if (card.gate && !card.busy && a?.state !== 'waiting') return 'Ready for you: read it, then Continue in Pipelines';
   if (a && a.state !== 'idle' && a.line) return a.line;
   if (card.waiting) return 'Waiting for your answer';
   if (card.agents) return `${card.agents} ${card.agents === 1 ? 'agent' : 'agents'} running`;

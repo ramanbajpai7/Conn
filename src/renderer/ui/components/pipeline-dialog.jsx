@@ -69,8 +69,8 @@ export function PipelineDialog() {
     if (res?.error) { setError(res.error); return; }
     setInput('');
     closeRunDialog();
-    window.connChat?.board?.(true);
-    toast(`${pick.pipeline.name} started`, pick.pipeline.worktree ? 'It runs in a new worktree. Follow it on the Board.' : 'Follow it on the Board.');
+    window.connChat?.pipelines?.(true);
+    toast(`${pick.pipeline.name} started`, pick.pipeline.worktree ? 'It runs in a new worktree. Follow it here.' : 'Follow it here.');
   };
 
   const example = async () => {

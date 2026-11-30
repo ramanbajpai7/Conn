@@ -60,6 +60,7 @@ import { useProject } from './useProject';
 import { useSettings, useUpdates } from './useSettings';
 import { enterFullPage, leaveFullPage, runCommand, toast } from '../app.js';
 import { BoardPage } from '@/components/board-page';
+import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
 import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
@@ -501,6 +502,7 @@ export default function App() {
       sendTo: agent.sendTo,
       chatOf: agent.chatOf,
       board: (show) => showPage('board', show),
+      pipelines: (show) => showPage('pipelines', show),
       exportChat,
       copyLastReply,
       dictate: dictation.toggle,
@@ -733,14 +735,14 @@ export default function App() {
     );
   }
 
-  if (page === 'board') {
+  if (page) {
     return (
       <>
         <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
         <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
         <UsagePage providers={agent.providers} open={usageOpen} onClose={closeUsage} />
         <PipelineDialog />
-        <BoardPage />
+        {page === 'board' ? <BoardPage /> : <PipelinesPage />}
       </>
     );
   }
