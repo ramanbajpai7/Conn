@@ -1,0 +1,95 @@
+'use strict';
+/* The chat open in the Board's sheet, deleted from the rail. The card goes,
+   so the sheet should go with it, not stay up on whichever chat became active.
+   And a turn that ends in the chat open in the sheet is read there, so no
+   "is done" toast is raised for it.
+
+   Booted through handoff-harness.mjs on Xvfb, with HOME and CONN_CWD in a
+   conn-verify-* folder and the stub claude in place of the real one. Needs a
+   built renderer: `npx vite build` first. */
+const path = require('path');
+const os = require('os');
+const { pathToFileURL } = require('url');
+
+const ROOT = process.env.CONN_ROOT || path.join(__dirname, '..');
+const SHOTS = process.env.BOARD_SHOTS || os.tmpdir();
+const J = JSON.stringify;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const failures = [];
+const check = (name, ok, detail) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `: ${detail}`}`);
+  if (!ok) failures.push(name);
+};
+
+async function main() {
+  const harness = await import(pathToFileURL(path.join(ROOT, 'scripts/handoff-harness.mjs')).href);
+  const { boot, stop, evaluate, click, key, type, say, shot, hover } = harness.drive;
+  const claude = harness.stubClaude([]);
+  const s = await boot({ root: ROOT, xvfb: true });
+  try {
+    const js = (code) => evaluate(s, code);
+    const until = async (fn, ms = 6000) => {
+      const end = Date.now() + ms;
+      let got;
+      while (Date.now() < end && !(got = await fn())) await sleep(150);
+      return got;
+    };
+    await click(s, 'Later').catch(() => {});
+    await harness.preferStub(s, claude);
+    // Each chat on a session of its own, as real ones are.
+    await evaluate(s, `(() => { const { AgentSession } = req('./agent'); const st = AgentSession.prototype.start; let n = 0;
+      AgentSession.prototype.start = function (...a) { const r = st.apply(this, a); n += 1; this.sessionId = '7a7a7a7a-0000-4000-8000-00000000000' + n; (globalThis.__all ||= []).push(this); return r; }; return 1; })()`, { main: true });
+    const newChat = async (prompt) => {
+      await click(s, 'Start a chat in this folder');
+      await js('window.connChat.focusComposer()');
+      await until(() => js(`!!document.activeElement?.matches('#composer [contenteditable="true"]')`), 2000);
+      await type(s, prompt);
+      await key(s, 'Enter');
+      await sleep(400);
+    };
+    const sheet = () => js(`(() => { const el = document.querySelector('[data-slot="board-sheet"]'); return el ? { head: el.firstElementChild.nextElementSibling?.innerText.split('\\n')[0] || el.innerText.split('\\n')[0], log: el.querySelector('[role="log"]')?.innerText || '' } : null; })()`);
+    const pick = async (title) => {
+      await js('window.connChat.board(true), 1');
+      await until(() => js(`!!document.querySelector('[data-slot="board-card"][aria-label=${J(title)}]')`));
+      // What a real click at the card's centre lands on: a toast over the
+      // lanes would take it instead.
+      const hit = await js(`(() => { const c = document.querySelector('[data-slot="board-card"][aria-label=${J(title)}]'); const r = c.getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { onCard: c.contains(el), el: el?.closest('[data-sonner-toast]') ? 'toast: ' + el.closest('[data-sonner-toast]').innerText.replace(/\\s+/g, ' ') : el?.tagName }; })()`);
+      if (!hit.onCard) console.log(`  the click on ${title} lands on ${hit.el}`);
+      await click(s, `css=[data-slot="board-card"][data-where="here"][aria-label=${J(title)}]`);
+      return until(async () => { const x = await sheet(); return x?.log.includes(title) && x; });
+    };
+    const toasts = () => js(`[...document.querySelectorAll('[data-sonner-toast]')].map((t) => t.innerText.replace(/\\s+/g, ' '))`);
+
+    await say(s, 'Kept reply.', { prompt: 'Keep this chat' });
+    await newChat('Delete this chat');
+    await say(s, 'Doomed reply.');
+
+    // ------------------------------------------------ a turn ending in the open sheet
+    check('the-chat-opens-in-the-sheet', !!(await pick('Delete this chat')), J(await sheet()));
+    await until(async () => (await toasts()).length === 0, 12000);
+    await say(s, 'One more thing.', { open: true });
+    await evaluate(s, `globalThis.__all.at(-1).emit('message', { type: 'result', subtype: 'success', duration_ms: 500 })`, { main: true });
+    await sleep(1200);
+    const raised = (await toasts()).filter((t) => /Delete this chat/.test(t));
+    check('a-turn-ending-in-the-sheet-raises-no-done-toast', raised.length === 0, J(raised));
+
+    // ------------------------------------------------ deleting the chat in the sheet
+    await hover(s, 'css=[data-sidebar="menu-button"][title="Delete this chat"]');
+    await click(s, 'css=[aria-label="Delete Delete this chat"]');
+    await until(() => js(`!!document.querySelector('[role="dialog"]')`), 3000);
+    await click(s, 'css=[role="dialog"] button:not([disabled]):last-of-type');
+    await until(() => js(`![...document.querySelectorAll('[data-sidebar="menu-button"]')].some((b) => b.title === 'Delete this chat')`));
+    await sleep(800);
+    const after = await sheet();
+    const picked = await js(`document.querySelector('[data-slot="board-card"][aria-current="true"]')?.getAttribute('aria-label') || null`);
+    await shot(s, path.join(SHOTS, 'board-sheet-after-delete.png'));
+    check('the-deleted-chats-card-is-gone', !(await js(`!!document.querySelector('[data-slot="board-card"][aria-label="Delete this chat"]')`)), 'still on the board');
+    check('the-sheet-does-not-show-another-chat', !after, J({ sheet: after, picked }));
+  } finally {
+    await stop(s);
+    harness.cleanupShims();
+  }
+  console.log(failures.length ? `\nfailed: ${failures.join(', ')}` : '\nall passed');
+  process.exit(failures.length ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });
