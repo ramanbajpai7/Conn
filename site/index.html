@@ -102,6 +102,8 @@
       <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
       <symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M8.5 10c1.5 0 3.5 1 3.5 3M15.5 10c-1.5 0-3.5 1-3.5 3"/></symbol>
       <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-11.5 7.5"/></symbol>
+      <symbol id="i-board" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+      <symbol id="i-workflow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/></symbol>
     </svg>
     <a class="skip" href="#main">Skip to content</a>
 
@@ -141,7 +143,7 @@
         <div class="wrap hero-copy">
           <a class="pill" href="https://github.com/umarbashirr/Conn/releases/latest" data-hero>
             <span class="pill-tag">New</span>
-            <span>v<span data-version>0.22.0</span> is out</span>
+            <span>v<span data-version>0.24.0</span> is out</span>
             <svg width="12" height="12" aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
           </a>
           <h1 id="hero-title" data-hero-title>Your agent can finally <span class="grad">see the page.</span></h1>
@@ -429,6 +431,16 @@
               <h3>Eight projects, one window</h3>
               <p>Each keeps its own chats, shells and tabs. Pin the ones you use most.</p>
             </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-board" /></svg>
+              <h3>Every agent on one Board</h3>
+              <p>See what needs you, and answer any chat from a sheet beside the lanes.</p>
+            </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-workflow" /></svg>
+              <h3>Pipelines</h3>
+              <p>Chain agent stages from a YAML file, with gates that wait for your go-ahead.</p>
+            </li>
               </ul>
             </article>
           </div>
@@ -475,7 +487,7 @@
           <div class="section-head" data-reveal>
             <p class="eyebrow"><span class="dot"></span>Download</p>
             <h2 id="download-title">Get Conn.</h2>
-            <p>Version <span data-version>0.22.0</span> for 64-bit Linux and Windows, plus a phone companion for Android. No macOS build yet.</p>
+            <p>Version <span data-version>0.24.0</span> for 64-bit Linux and Windows, plus a phone companion for Android. No macOS build yet.</p>
           </div>
           <ul class="downloads">
             <li class="dl-card card" data-platform="linux" data-card>
@@ -483,7 +495,7 @@
               <svg class="dl-card-logo" width="26" height="26" aria-hidden="true" focusable="false"><use href="#logo-linux" /></svg>
               <h3>Linux</h3>
               <p>Debian and Ubuntu</p>
-              <code class="dl-file" data-file-name="deb">conn-0.22.0-amd64.deb</code>
+              <code class="dl-file" data-file-name="deb">conn-0.24.0-amd64.deb</code>
               <a class="dl-card-button" data-file="deb" href="https://github.com/umarbashirr/Conn/releases/latest">
                 <svg width="15" height="15" aria-hidden="true" focusable="false"><use href="#i-download" /></svg>
                 <span><span data-absent-label="Not in this release">Download</span><span class="size" data-file-size="deb"></span></span>
@@ -493,7 +505,7 @@
               <svg class="dl-card-logo" width="26" height="26" aria-hidden="true" focusable="false"><use href="#logo-linux" /></svg>
               <h3>AppImage</h3>
               <p>Any other distro</p>
-              <code class="dl-file" data-file-name="appimage">conn-0.22.0-x86_64.AppImage</code>
+              <code class="dl-file" data-file-name="appimage">conn-0.24.0-x86_64.AppImage</code>
               <a class="dl-card-button" data-file="appimage" href="https://github.com/umarbashirr/Conn/releases/latest">
                 <svg width="15" height="15" aria-hidden="true" focusable="false"><use href="#i-download" /></svg>
                 <span><span data-absent-label="Not in this release">Download</span><span class="size" data-file-size="appimage"></span></span>
@@ -504,7 +516,7 @@
               <svg class="dl-card-logo" width="24" height="24" aria-hidden="true" focusable="false"><use href="#logo-windows" /></svg>
               <h3>Windows</h3>
               <p>10 and 11</p>
-              <code class="dl-file" data-file-name="exe">conn-0.22.0-x64.exe</code>
+              <code class="dl-file" data-file-name="exe">conn-0.24.0-x64.exe</code>
               <a class="dl-card-button" data-file="exe" href="https://github.com/umarbashirr/Conn/releases/latest">
                 <svg width="15" height="15" aria-hidden="true" focusable="false"><use href="#i-download" /></svg>
                 <span><span data-absent-label="Not in this release">Download</span><span class="size" data-file-size="exe"></span></span>
