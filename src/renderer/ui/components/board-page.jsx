@@ -420,7 +420,9 @@ function Lane({ lane, cards, selected }) {
         <span className="text-[12px] font-medium">{lane.label}</span>
         <span data-slot="board-count" className="rounded-full bg-background px-1.5 text-[11px] text-muted-foreground tabular-nums">{cards.length}</span>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+      {/* While a toast is up in the lanes' bottom right corner, the list has
+          room past its last card, so a long lane scrolls that card clear. */}
+      <div data-slot="board-lane-list" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto [html:has([data-sonner-toast])_&]:pb-30">
         {shown.map((c) => <Card key={`${c.where}:${c.pid || ''}:${c.key || c.id}`} card={c} lane={lane.id} selected={c === selected} />)}
         {!cards.length && <p className="px-1 py-2 text-[12px] text-muted-foreground">{lane.empty}</p>}
         {capped && <p className="px-1 py-1 text-[11px] text-muted-foreground">{cards.length - RECENT_SHOWN} more, older</p>}
