@@ -8,8 +8,12 @@
    a card here opens its chat, a card in the other window asks that window,
    and a background session copies its attach command.
 
-   Needs a built renderer: `npx vite build` first. Screenshots go to
-   BOARD_SHOTS (default the temp dir). */
+   Booted through handoff-harness.mjs on Xvfb, with HOME and CONN_CWD in a
+   conn-verify-* folder. The claude on its PATH and the one the app is pointed
+   at are both a stub that answers `agents --json`, `logs` and `stop` from a
+   file, so no real Claude Code session can be listed or stopped. Needs a
+   built renderer: `npx vite build` first. Screenshots go to BOARD_SHOTS
+   (default the temp dir). */
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -47,12 +51,43 @@ function peerWindow(cards) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, token, opened, url: `http://127.0.0.1:${server.address().port}` })));
 }
 
+/* A claude that knows only what the Board asks it, reading and writing the
+   sessions in `sessions`. Every call is logged to `calls`, one JSON line each. */
+function stubClaude(dir, sessions) {
+  const state = path.join(dir, 'claude-sessions.json');
+  const calls = path.join(dir, 'claude-calls.jsonl');
+  const bin = path.join(dir, 'stub-claude.js');
+  fs.writeFileSync(state, J(sessions));
+  fs.writeFileSync(calls, '');
+  fs.writeFileSync(bin, `const fs = require('fs');
+const [cmd, ...rest] = process.argv.slice(2);
+fs.appendFileSync(${J(calls)}, JSON.stringify([cmd, ...rest]) + '\\n');
+const list = JSON.parse(fs.readFileSync(${J(state)}, 'utf8'));
+const one = () => list.find((x) => x.id && x.id === rest[0]);
+if (cmd === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0); }
+if (cmd === 'agents' && rest[0] === '--json') { console.log(JSON.stringify(list)); process.exit(0); }
+if (cmd === 'logs' && one()) { process.stdout.write('\\x1b[32m> Hunting the flaky test\\x1b[0m\\nAttempt 1 of 50: pass\\nAttempt 2 of 50: FAIL in cart.test.js\\nWaiting for you to say which fix to keep\\n'); process.exit(0); }
+if (cmd === 'stop' && one()) { one().state = 'stopped'; fs.writeFileSync(${J(state)}, JSON.stringify(list)); console.log('Stopped ' + rest[0]); process.exit(0); }
+console.error('stub claude: no session ' + rest[0]); process.exit(1);
+`);
+  const read = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return { bin, state, calls: read };
+}
+
 async function main() {
-  const drive = await import(pathToFileURL(path.join(ROOT, '.claude/skills/verify/drive.mjs')).href);
-  const { boot, stop, evaluate, click, key, type, say, perm, shot } = drive;
+  const harness = await import(pathToFileURL(path.join(ROOT, 'scripts/handoff-harness.mjs')).href);
+  const { boot, stop, evaluate, click, key, type, say, perm, shot } = harness.drive;
+  const now = Date.now();
+  // The harness links the real claude onto PATH. Here it is the stub, from
+  // before the app starts, so nothing the app spawns can reach a real session.
+  const claude = stubClaude(harness.SHIMS, [
+    { id: 'a1b2c3d4', sessionId: 'out-1', name: 'Nightly flaky-test hunt', cwd: '/work/api', kind: 'background', state: 'blocked', startedAt: now - 120000 },
+    { pid: 9, sessionId: 'out-2', name: 'Terminal refactor', cwd: '/work/web', kind: 'interactive', status: 'busy', startedAt: now - 90000 },
+  ]);
+  fs.rmSync(path.join(harness.SHIMS, 'claude'));
+  fs.writeFileSync(path.join(harness.SHIMS, 'claude'), `#!/bin/sh\nexec ${J(process.execPath)} ${J(claude.bin)} "$@"\n`, { mode: 0o755 });
   const s = await boot({ root: ROOT, xvfb: true });
 
-  const now = Date.now();
   const peer = await peerWindow([
     { id: 'peer-s1', key: 'peer-k1', session: 'peer-s1', title: 'Migrate the API', project: '/work/api/.claude/worktrees/migrate', provider: 'codex', at: now - 60000, waiting: true, activity: { state: 'waiting', line: 'Wants to run npm test' } },
     { id: 'peer-s2', key: 'peer-k2', session: 'peer-s2', title: 'Write release notes', project: '/work/site', provider: 'claude', at: now - 30000, busy: true, activity: { state: 'working', line: 'Editing notes.md' } },
@@ -87,13 +122,11 @@ async function main() {
     fs.mkdirSync(projects, { recursive: true });
     fs.writeFileSync(path.join(projects, 'peer-window.json'), J({ url: peer.url, token: peer.token, pid: process.pid, cwds: ['/work/api', '/work/site'], cwd: '/work/api' }));
 
-    // The CLI's own list, from a fake claude the app is pointed at.
-    const fake = path.join(s.dir, 'fake-claude.js');
-    fs.writeFileSync(fake, `console.log(JSON.stringify([
-      { id: 'bg42', sessionId: 'out-1', name: 'Nightly flaky-test hunt', cwd: '/work/api', kind: 'background', state: 'blocked', startedAt: ${now - 120000} },
-      { pid: 9, sessionId: 'out-2', name: 'Terminal refactor', cwd: '/work/web', kind: 'interactive', status: 'busy', startedAt: ${now - 90000} },
-    ]));`);
-    await evaluate(s, `req('./driver').preferBinary(${J(fake)})`, { main: true });
+    // The CLI's own list, from the stub the app is pointed at. Nothing goes
+    // on unless that is the claude the app would run.
+    await evaluate(s, `req('./driver').preferBinary(${J(claude.bin)})`, { main: true });
+    const bin = await evaluate(s, `req('./driver').claudeBinary()`, { main: true });
+    if (bin !== claude.bin) throw new Error(`the app would run ${bin}, not the stub claude`);
 
     // Recent: a turn that ended while it was on screen.
     await say(s, 'All set.', { prompt: 'Tidy the README' });
@@ -140,7 +173,7 @@ async function main() {
       && got.needs.find((c) => c.title === 'Migrate the API').text.includes('other window'), J(got));
     check('a-worktree-card-names-repo-and-worktree', /api[\s\S]*migrate/.test(got.needs.find((c) => c.title === 'Migrate the API')?.text || ''), J(got.needs));
     check('outside-sessions-are-shown-and-marked', titles('needs', 'outside').includes('Nightly flaky-test hunt') && titles('working', 'outside').includes('Terminal refactor'), J(got));
-    check('a-background-session-shows-its-attach-command', /claude attach bg42/.test(got.needs.find((c) => c.title === 'Nightly flaky-test hunt')?.text || ''), J(got.needs));
+    check('a-background-session-shows-its-attach-command', /claude attach a1b2c3d4/.test(got.needs.find((c) => c.title === 'Nightly flaky-test hunt')?.text || ''), J(got.needs));
     check('the-header-says-what-it-covers', /1 other/.test(await js(`document.querySelector('[data-slot="board-page"]').innerText`)), 'header');
     await shot(s, path.join(SHOTS, 'board-lanes.png'));
 
@@ -152,7 +185,7 @@ async function main() {
 
     // A background session's card copies its attach command.
     await click(s, 'css=[data-slot="board-card"][data-where="outside"][aria-label="Nightly flaky-test hunt"]');
-    const copied = await until(() => evaluate(s, `electron.clipboard.readText()`, { main: true }).then((t) => t === 'claude attach bg42' && t));
+    const copied = await until(() => evaluate(s, `electron.clipboard.readText()`, { main: true }).then((t) => t === 'claude attach a1b2c3d4' && t));
     check('an-outside-background-card-copies-claude-attach', !!copied, 'clipboard did not get the command');
 
     // Closing it gives the chat its room back, right column and all.
@@ -265,6 +298,7 @@ async function main() {
   } finally {
     peer.server.close();
     await stop(s);
+    harness.cleanupShims();
   }
 
   if (failures.length) {
