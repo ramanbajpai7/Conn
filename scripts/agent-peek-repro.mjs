@@ -3,7 +3,11 @@
    streams thinking, tools, a subagent and a background shell; the transcript
    follows the stream; the top edge drags the peek taller and shorter and the
    height survives a close and reopen; closed, the page under it takes clicks
-   again; and back in the chat the transcript is whole.
+   again; and back in the chat the transcript is whole. Along the way: the
+   toggle hands the keyboard back to the box, an empty chat sits in the middle
+   of the peek, permission cards in the peek take and pass on focus the way
+   they do in the chat, Escape in the peek's transcript stops the turn, and the
+   toggle's dot is lit by the agent or a subagent at work, not by a shell.
 
    Booted through handoff-harness.mjs on Xvfb: HOME and CONN_CWD in a
    conn-verify-* folder, copilot, cursor-agent, grok and opencode as
@@ -59,7 +63,7 @@ childProcess.spawn = function withCodexConfig(cmd, args, opts) {
 };
 syncBuiltinESMExports();
 
-const { boot, stop, evaluate, click, key, type, shot, say } = drive;
+const { boot, stop, evaluate, click, key, type, shot, say, perm, decided } = drive;
 const s = await boot({ root: ROOT, xvfb: true });
 const net = watchNet(s, await providerAddresses());
 const snap = async (name) => { await later(); return shot(s, path.join(OUT, `${name}.png`)); };
@@ -84,6 +88,41 @@ const fullWidth = async (label) => { await later(); await click(s, PANE_MENU); a
 const peekRect = () => inFloat(`(() => { const r = document.querySelector('[data-slot=agent-peek]')?.getBoundingClientRect(); return r ? { top: r.top, height: Math.round(r.height) } : null; })()`);
 const stored = () => evaluate(s, `Number(localStorage.getItem('conn.peek.height'))`);
 // How far the peek's transcript is from its end.
+const pulsing = () => inFloat(`!!document.querySelector('[aria-label$="the chat"] .animate-pulse')`);
+// The element with focus, in the float or the chat, and whether the keyboard
+// is in the float.
+const focusIn = async (inDoc) => ({
+  float: await inMain('globalThis.__floatFocused()'),
+  at: await inDoc(`(() => { const a = document.activeElement; return a?.dataset.permAllow ? 'allow:' + a.dataset.permAllow : a?.matches('#composer [contenteditable="true"]') ? 'composer' : a?.tagName; })()`),
+});
+const composerText = () => inFloat(`document.querySelector('#composer [contenteditable="true"]').innerText.trim()`);
+
+/* Two cards arrive over an empty composer. The first takes focus, Allow on it
+   passes focus to the second, its y key answers that one, and focus goes back
+   to the composer. (The driver's Enter carries no text, so it never presses a
+   button, in the chat or the peek.) `scope` is where the cards are drawn, `inDoc` reads that
+   document, and `float` is whether the keyboard should be in the float. */
+async function cardFlow(tag, scope, inDoc, float) {
+  const want = (at) => ({ float, at });
+  const same = (a, b) => J(a) === J(b);
+  await click(s, 'css=#composer [contenteditable="true"]');
+  await perm(s, { tool: 'Edit', id: `${tag}1` });
+  const first = await until(async () => { const f = await focusIn(inDoc); return same(f, want(`allow:${tag}1`)) && f; }, 2000) || await focusIn(inDoc);
+  check(`${tag}: a card over an empty composer takes focus`, same(first, want(`allow:${tag}1`)), J(first));
+  await perm(s, { tool: 'Bash', id: `${tag}2` });
+  // The second card scrolls the transcript, and a click mid-scroll misses.
+  const at = () => inDoc(`JSON.stringify(document.querySelector('${scope} [data-perm-allow="${tag}1"]')?.getBoundingClientRect())`);
+  let was = null;
+  await until(async () => { await sleep(250); const now = await at(); const still = now === was; was = now; return still; }, 4000);
+  await click(s, `css=${scope} [data-perm-allow="${tag}1"]`);
+  const second = await until(async () => { const f = await focusIn(inDoc); return same(f, want(`allow:${tag}2`)) && f; }, 2000) || await focusIn(inDoc);
+  check(`${tag}: Allow passes focus to the next card`, same(second, want(`allow:${tag}2`)), J(second));
+  await key(s, 'y');
+  check(`${tag}: y answers the focused card`, (await decided(s, `${tag}2`)) === 'allow', J(await decided(s)));
+  const back = await until(async () => { const f = await focusIn(inDoc); return same(f, want('composer')) && f; }, 2000) || await focusIn(inDoc);
+  check(`${tag}: after the last card, focus is back in the composer`, same(back, want('composer')), J(back));
+}
+
 const fromEnd = () => inFloat(`(() => { const log = document.querySelector('[data-slot=agent-peek] [role=log]'); const el = [...log.querySelectorAll('*')].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)); return el ? Math.round(el.scrollHeight - el.scrollTop - el.clientHeight - (parseFloat(el.style.paddingBottom) || 0)) : null; })()`);
 
 // A real press, move and release through the X server, from one point in the
@@ -120,12 +159,11 @@ try {
   await key(s, 'Ctrl+Shift+T');
   await type(s, 'node server.mjs', { enter: true });
   const url = await until(async () => /http:\/\/localhost:\d+\//.exec(await evaluate(s, `document.querySelector('#terms .xterm-rows')?.innerText || ''`))?.[0], 10000);
-  await say(s, 'Ready when you are.');
   await key(s, 'Ctrl+Shift+B');
   await click(s, 'css=input[placeholder="Search Google or enter URL"]');
   await type(s, url.replace('http://', ''), { enter: true });
   await until(() => inMain(`!!${PAGE} && !${PAGE}.isLoading()`), 8000);
-  if (await until(() => evaluate(s, `!!document.querySelector('[data-sonner-toast]')`), 5000)) await click(s, 'Ignore');
+  if (await until(() => evaluate(s, `[...document.querySelectorAll('[data-sonner-toast] button')].some((b) => b.textContent === 'Ignore')`), 5000)) await click(s, 'Ignore');
   await sleep(3000);
   await fullWidth('Preview at full width');
   await until(() => inMain('globalThis.__floatBox()'));
@@ -135,6 +173,23 @@ try {
   check('the toggle is on the floating box', await inFloat(`!!document.querySelector('[aria-label="Show the chat"]')`), 'no toggle');
   check('the peek starts closed', !(await peekRect()), 'a peek is open');
   await snap('a-full-width-peek-closed');
+
+  // The toggle hands the keyboard back to the box, open and closed, and an
+  // empty chat sits in the middle of the peek.
+  await click(s, 'Show the chat');
+  await until(peekRect);
+  check('opening the peek leaves focus in the composer', J(await focusIn(inFloat)) === J({ float: true, at: 'composer' }), J(await focusIn(inFloat)));
+  const empty = await inFloat(`(() => { const p = document.querySelector('[data-slot=agent-peek]').getBoundingClientRect(); const h = document.querySelector('[data-slot=agent-peek] h1'); const c = h.parentElement.getBoundingClientRect(); return { above: Math.round(c.top - p.top), below: Math.round(p.bottom - c.bottom), text: h.innerText }; })()`);
+  console.log(`  empty chat in the peek: ${J(empty)}`);
+  check('an empty chat sits in the middle of the peek', Math.abs(empty.above - empty.below) <= 24, J(empty));
+  await snap('a1-peek-empty-chat');
+  await type(s, 'x');
+  check('typing after the toggle lands in the composer', (await composerText()) === 'x', J(await composerText()));
+  await click(s, 'Hide the chat');
+  check('closing the peek leaves focus in the composer', J(await focusIn(inFloat)) === J({ float: true, at: 'composer' }), J(await focusIn(inFloat)));
+  await key(s, 'Backspace');
+  check('typing after closing lands in the composer', (await composerText()) === '', J(await composerText()));
+  await say(s, 'Ready when you are.');
 
   // (b) A turn running: a thought, two tools, a subagent and a background shell.
   await click(s, 'css=#composer [contenteditable="true"]');
@@ -206,6 +261,27 @@ try {
   await sleep(700);
   await snap('b4-thinking-line-in-peek');
 
+  // Permission cards in the peek take and pass on focus as in the chat.
+  await cardFlow('pk', '[data-slot=agent-peek]', inFloat, true);
+  await snap('b5-peek-cards-answered');
+  // A card that arrives over a draft leaves it alone. The jump shortcut,
+  // pressed in the window (the box hears no app chords), takes the keyboard
+  // to it in the peek.
+  await type(s, 'a draft');
+  await perm(s, { tool: 'Bash', id: 'pk3' });
+  await sleep(300);
+  check('a card over a draft leaves focus in the composer', (await focusIn(inFloat)).at === 'composer', J(await focusIn(inFloat)));
+  await inMain('globalThis.__focusView(false)');
+  await key(s, 'Ctrl+Shift+A');
+  const jumped = await until(async () => { const f = await focusIn(inFloat); return f.float && f.at === 'allow:pk3'; }, 2000);
+  check('the jump shortcut takes the keyboard to the card in the peek', !!jumped, J(await focusIn(inFloat)));
+  await key(s, 'y');
+  check('y answers the card jumped to', (await decided(s, 'pk3')) === 'allow', J(await decided(s)));
+  await until(async () => (await focusIn(inFloat)).at === 'composer', 2000);
+  check('the draft is kept', (await composerText()) === 'a draft', J(await composerText()));
+  await key(s, 'Ctrl+a');
+  await key(s, 'Backspace');
+
   // (c) The top edge drags it taller and shorter, and the height is kept.
   const h0 = (await peekRect()).height;
   await nativeDrag('[data-slot=agent-peek] [role=separator]', -150);
@@ -245,6 +321,36 @@ try {
   await click(s, 'css=[aria-label*="reset to 100%"]');
   await sleep(500);
 
+  // Escape with focus in the peek's transcript stops the turn.
+  await inMain(`(() => { const a = globalThis.__agent; const run = a.interrupt; globalThis.__interrupts = 0; a.interrupt = function counted() { globalThis.__interrupts += 1; return run.call(this); }; return true; })()`);
+  check('the turn is still running', await pulsing(), 'no live dot');
+  await click(s, 'css=[data-slot=agent-peek] [role=log] [data-turn]');
+  const inLog = await inFloat(`!!document.activeElement.closest('[role=log]') || document.activeElement === document.body`);
+  await key(s, 'Escape');
+  const stops = await until(() => inMain('globalThis.__interrupts'), 2000);
+  check('Escape in the peek transcript stops the turn', inLog && stops === 1, J({ inLog, stops }));
+
+  // Idle, with only the shell still going, the dot is out.
+  await sleep(300);
+  const shellOnly = await inFloat(`/in the background/.test(document.querySelector('[data-slot=agent-peek]').innerText)`);
+  check('idle with a shell running, the dot is out', shellOnly && !(await pulsing()), J({ shellOnly, pulsing: await pulsing() }));
+  await snap('c5-idle-shell-no-dot');
+  // A subagent left working in the background lights it, and its end puts it out.
+  await click(s, 'css=#composer [contenteditable="true"]');
+  await type(s, 'Check the tests in the background', { enter: true });
+  await emit([
+    A([{ type: 'tool_use', id: 'toolu_agent2', name: 'Agent', input: { description: 'Run the tests', prompt: 'npm test', subagent_type: 'general-purpose', run_in_background: true } }]),
+    { type: 'system', subtype: 'task_started', task_id: 'task_a2', tool_use_id: 'toolu_agent2', description: 'Run the tests', is_backgrounded: true },
+    { type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_agent2', content: [{ type: 'text', text: 'launched' }] }] }, tool_use_result: { status: 'async_launched' } },
+    { type: 'result', subtype: 'success', duration_ms: 900 },
+  ]);
+  await sleep(500);
+  const idle = await inFloat(`!document.querySelector('#composer button:has(svg.lucide-square)')`);
+  check('idle with a subagent working, the dot is lit', idle && (await pulsing()), J({ idle, pulsing: await pulsing() }));
+  await snap('c6-idle-subagent-dot');
+  await emit([{ type: 'system', subtype: 'task_notification', task_id: 'task_a2', status: 'completed' }]);
+  check('the subagent done, the dot goes out', !!(await until(async () => !(await pulsing()), 2000)), 'still lit');
+
   // A click on the page beside the peek still reaches the page.
   await inPage('window.__downs = []; addEventListener("mousedown", (e) => window.__downs.push([e.clientX, e.clientY])); true');
   await click(s, `xy=${Math.round(slot.x + 40)},${Math.round(slot.y + 200)}`, { native: true });
@@ -267,6 +373,10 @@ try {
   const back = await evaluate(s, `(() => { const log = document.querySelector('#agent-root [role=log]'); return { rows: ['toolu_read1', 'toolu_agent1', 'toolu_dev'].every((id) => log.querySelector('#row-' + id)), text: /Line 60 of the plan/.test(log.innerText) }; })()`);
   check('back in the chat, the transcript is whole', back.rows && back.text, J(back));
   await snap('e-back-in-the-chat');
+
+  // In the chat, the cards' focus flow is as it was.
+  await cardFlow('nc', '#agent-root', (expr) => evaluate(s, expr, { awaitPromise: true }), false);
+  await snap('e1-chat-cards-answered');
 } finally {
   const traffic = net.stop();
   check('no agent process reached past the machine', traffic.bad.length === 0, J(traffic.bad));
