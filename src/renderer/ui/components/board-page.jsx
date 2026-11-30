@@ -9,7 +9,7 @@
    open it. A Claude Code session running outside Conn opens a read-only sheet
    with what the CLI says about it. A card can be put away, stopped or hidden
    from the lane it is in. */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckIcon, CopyIcon, EyeOffIcon, GitForkIcon, LayoutDashboardIcon, LoaderCircleIcon, Maximize2Icon, RefreshCwIcon, SquareIcon,
   SquareTerminalIcon, WorkflowIcon, XIcon,
@@ -31,13 +31,14 @@ import { toast } from '../shell/toast';
 const closeBoard = () => setPage(null);
 
 /* What a page in the chat's place shares: toasts land below its header
-   rather than on its buttons (or below a sheet's header too, when one is
-   open), and Escape is the page's unless focus is in a field, a dialog or a
-   menu, which have their own. */
+   rather than on its buttons, unless it places them itself (null), and Escape
+   is the page's unless focus is in a field, a dialog or a menu, which have
+   their own. */
 export function usePageEscape(onEscape, toastTop = '84px') {
   const latest = useRef(onEscape);
   latest.current = onEscape;
   useEffect(() => {
+    if (!toastTop) return undefined;
     const root = document.documentElement.style;
     root.setProperty('--toast-top', toastTop);
     return () => root.removeProperty('--toast-top');
@@ -53,6 +54,34 @@ export function usePageEscape(onEscape, toastTop = '84px') {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+}
+
+/* Toasts on the Board go to the bottom right of the lanes, left of the sheet
+   when one is open. At the top right they sat on the right lane's first card
+   or the sheet's header, and an update toast stays until it is answered. */
+function useToastsInCorner(ref) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const root = document.documentElement;
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      root.style.setProperty('--toast-page-right', `${window.innerWidth - r.right + 12}px`);
+      root.style.setProperty('--toast-bottom', `${window.innerHeight - r.bottom + 12}px`);
+    };
+    place();
+    root.dataset.toastCorner = 'bottom-right';
+    // The sheet opening, closing or being dragged resizes the lanes.
+    const resized = new ResizeObserver(place);
+    resized.observe(el);
+    window.addEventListener('resize', place);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener('resize', place);
+      delete root.dataset.toastCorner;
+      root.style.removeProperty('--toast-page-right');
+      root.style.removeProperty('--toast-bottom');
+    };
+  }, [ref]);
 }
 
 const attachOf = (card) => (card?.kind === 'background' && card.short ? `claude attach ${card.short}` : null);
@@ -269,7 +298,7 @@ function Sheet({ label, children }) {
 
 function SheetHead({ title, place, children }) {
   return (
-    <div className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-3 text-sm">
+    <div data-slot="board-sheet-head" className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-3 text-sm">
       <span className="min-w-0 truncate font-medium" title={title}>{title}</span>
       {place && <span className="min-w-0 shrink truncate text-[12px] text-muted-foreground">{place}</span>}
       <span className="ml-auto" />
@@ -412,9 +441,10 @@ export function BoardPage({ chat = null }) {
   const picked = st.selected;
   const card = findSelected(lanes, picked);
 
-  // The sheet goes first, then the Board. A toast lands below the sheet's
-  // header, where its buttons are.
-  usePageEscape(() => (boardState().selected ? clearSelection() : closeBoard()), picked ? '122px' : '84px');
+  // The sheet goes first, then the Board.
+  usePageEscape(() => (boardState().selected ? clearSelection() : closeBoard()), null);
+  const lanesBox = useRef(null);
+  useToastsInCorner(lanesBox);
 
   const windows = st.peers.length;
   const outsideNote = st.outside && !st.outside.ok && !st.outside.unsupported ? st.outside.error : null;
@@ -424,8 +454,7 @@ export function BoardPage({ chat = null }) {
       <div className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
         <LayoutDashboardIcon className="size-4 text-muted-foreground" />
         <span className="font-medium">Board</span>
-        {/* The actions sit by the title, not at the far right, where a toast
-            lands on top of them. Esc closes it wherever a toast is. */}
+        {/* The actions sit by the title. Esc closes it too. */}
         <Button variant="ghost" size="icon-xs" aria-label="Refresh the board" title="Ask the other windows and Claude Code again" onClick={() => refreshBoard()}>
           <RefreshCwIcon />
         </Button>
@@ -444,6 +473,7 @@ export function BoardPage({ chat = null }) {
             which then truncates. */}
         <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
           <div
+            ref={lanesBox}
             data-slot="board-lanes"
             className="grid min-h-0 flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-2 p-3 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
             {LANES.map((lane) => <Lane key={lane.id} lane={lane} cards={lanes[lane.id]} selected={card} />)}

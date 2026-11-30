@@ -56,10 +56,19 @@ async function main() {
       // What a real click at the card's centre lands on: a toast over the
       // lanes would take it instead.
       const hit = await js(`(() => { const c = document.querySelector('[data-slot="board-card"][aria-label=${J(title)}]'); const r = c.getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { onCard: c.contains(el), el: el?.closest('[data-sonner-toast]') ? 'toast: ' + el.closest('[data-sonner-toast]').innerText.replace(/\\s+/g, ' ') : el?.tagName }; })()`);
-      if (!hit.onCard) console.log(`  the click on ${title} lands on ${hit.el}`);
+      check(`the-click-on-${title.toLowerCase().replace(/\W+/g, '-')}-lands-on-the-card`, hit.onCard, `it lands on ${hit.el}`);
       await click(s, `css=[data-slot="board-card"][data-where="here"][aria-label=${J(title)}]`);
       return until(async () => { const x = await sheet(); return x?.log.includes(title) && x; });
     };
+    // Every toast up, against every card and the sheet's header: none may sit on one.
+    const toastsClear = () => js(`(() => {
+      const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const up = [...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].map((t) => ({ what: t.innerText.replace(/\\s+/g, ' '), r: t.getBoundingClientRect() }));
+      const under = [...document.querySelectorAll('[data-slot="board-card"]')].map((c) => ({ what: 'card ' + c.getAttribute('aria-label'), r: c.parentElement.getBoundingClientRect() }))
+        .concat([...document.querySelectorAll('[data-slot="board-sheet-head"]')].map((h) => ({ what: 'sheet header', r: h.getBoundingClientRect() })));
+      const over = up.flatMap((t) => under.filter((u) => hit(t.r, u.r)).map((u) => t.what + ' on ' + u.what));
+      return { up: up.length, over };
+    })()`);
     const toasts = () => js(`[...document.querySelectorAll('[data-sonner-toast]')].map((t) => t.innerText.replace(/\\s+/g, ' '))`);
 
     await say(s, 'Kept reply.', { prompt: 'Keep this chat' });
@@ -143,6 +152,18 @@ async function main() {
     await putAwayOn('Keep this chat');
     await until(async () => !(await sheet()), 3000);
     check('putting-away-the-selected-card-closes-the-sheet', !(await sheet()), J(await sheet()));
+    await sleep(600);
+    const bare = await toastsClear();
+    check('a-toast-on-the-board-covers-no-card', bare.up > 0 && bare.over.length === 0, J(bare));
+    await shot(s, path.join(SHOTS, 'fix-toast-board.png'));
+
+    check('bystander-opens-in-the-sheet', !!(await pick('Bystander chat')), J(await sheet()));
+    await putAwayOn('Spare chat');
+    await sleep(800);
+    check('putting-away-another-card-keeps-the-sheet', (await sheet())?.log.includes('Bystander chat'), J(await sheet()));
+    const beside = await toastsClear();
+    check('a-toast-beside-the-sheet-covers-no-card-and-not-its-header', beside.up > 0 && beside.over.length === 0, J(beside));
+    await shot(s, path.join(SHOTS, 'fix-toast-sheet.png'));
 
     // Two days on, Old chat is only on the Board because it is done and unread.
     // Reading it in the sheet takes it off the Board, and the sheet stays.

@@ -10,12 +10,14 @@
 
    sonner draws one action and one cancel, which covers most of these. Anything
    with more choices than that is rendered whole, because dropping a button
-   would drop a decision somebody has to make. */
+   would drop a decision somebody has to make.
+
+   Every toast goes where the Toaster is, which is top right unless a page
+   asks for another corner. A caller passing a corner is ignored, and none is
+   pinned on the toast, so one already up moves with the Toaster. */
 import { toast as sonner } from 'sonner';
 import { Button } from '@/components/ui/button';
 
-// Every toast is the top-right one. A caller passing a corner is ignored.
-const PLACE = { position: 'top-right' };
 
 // The title is the only hint most call sites give about what kind of news this
 // is, and a check or a cross is what makes two stacked toasts distinguishable.
@@ -62,7 +64,7 @@ export function toast(title, description, actions = [], options = {}) {
   const gone = () => options.onDismiss?.();
   const show = say(title);
 
-  if (real.length === 0) return show(title, { description, ...rest, ...PLACE });
+  if (real.length === 0) return show(title, { description, ...rest });
 
   if (real.length === 1) {
     const [only] = real;
@@ -70,7 +72,6 @@ export function toast(title, description, actions = [], options = {}) {
     return show(title, {
       description,
       ...rest,
-      ...PLACE,
       action: { label: only.label, onClick: () => { only.run(); gone(); } },
       ...(cancel ? { cancel: { label: cancel.label, onClick: gone } } : {}),
     });
@@ -78,6 +79,6 @@ export function toast(title, description, actions = [], options = {}) {
 
   return sonner.custom(
     (id) => <Card id={id} title={title} description={description} actions={actions} />,
-    { duration: 15000, ...rest, ...PLACE },
+    { duration: 15000, ...rest },
   );
 }
