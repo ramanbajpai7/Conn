@@ -6,7 +6,7 @@
    preview is a native view the window paints on top of this document, so a
    tooltip opening over the right column opens behind the page; a native tooltip
    is drawn by the desktop and lands on top. */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckIcon,
   CodeXmlIcon,
@@ -29,7 +29,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { useTheme } from '@/hooks/use-theme';
 import { runCommand, toggleTheme } from '../../app.js';
 import { onProject, project } from '../../project.js';
@@ -41,6 +43,9 @@ import {
   openEditor,
   subscribeEditors,
 } from './editors-store';
+import { layout } from './layout-store';
+import { warmPane } from './pane-cover';
+import Rail from './Rail';
 import { useFocusedDir, useLayout, usePaneCover, VIEW_KINDS } from './Shell';
 import { activeTab, getTabsVersion, KINDS, subscribeTabs } from './tabs-store';
 import { formatChord, keyOf } from '@/lib/keys';
@@ -294,18 +299,175 @@ function OpenIn({ folder }) {
 
 // -------------------------------------------------------------------- strip
 
+/* With the rail put away, resting on its button floats the rail over the
+   layout, so a chat in another folder is a hover away and nothing moves to make
+   room. The click still docks it.
+
+   The rail's menus and dialogs portal out of the panel, so the pointer is
+   checked against where it is rather than which element it is over: a menu
+   that opens over the panel takes the panel's pointer events away, and React
+   counts a dialog as inside the panel, so leaving through one fires no leave,
+   while it is up or after it goes. */
+const PEEK_OPEN_MS = 150;
+const PEEK_CLOSE_MS = 250;
+const NESTED = '[data-state="open"]:is([data-slot$="menu-content"], [data-slot="dialog-content"])';
+
+const TABBABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const within = (el, { x, y }) => {
+  const r = el?.getBoundingClientRect();
+  return !!r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+};
+
+// Where the docked rail would be: the left edge, from under the title bar down
+// to the status bar.
+const RAIL_SLOT = {
+  current: {
+    getBoundingClientRect() {
+      const top = document.querySelector('#titlebar')?.getBoundingClientRect().bottom ?? 0;
+      const bottom = document.querySelector('#status')?.getBoundingClientRect().top ?? innerHeight;
+      return new DOMRect(0, top, 0, bottom - top);
+    },
+  },
+};
+
 export function SidebarButton() {
   const { settings } = useSettings();
+  const { railOpen } = useLayout();
   const chord = formatChord(keyOf(settings?.keybindings, 'rail'));
+  const [peek, setPeek] = useState(false);
+  const button = useRef(null);
+  const panel = useRef(null);
+  const pointer = useRef({ x: -1, y: -1 });
+  const timer = useRef(0);
+  // Focus handed back to the button by a keyboard close, which must not read
+  // as Tab arriving and open the peek again.
+  const quiet = useRef(false);
+  const backToButton = useRef(false);
+
+  // Docking hides the peek on the spot, and undocking must not bring it back.
+  useEffect(() => {
+    setPeek(false);
+  }, [railOpen]);
+
+  const later = (fn, ms) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = 0;
+      fn();
+    }, ms);
+  };
+  const cancel = () => {
+    clearTimeout(timer.current);
+    timer.current = 0;
+  };
+
+  // Off both the button and the panel starts the grace, and back on ends it.
+  useEffect(() => {
+    if (railOpen) return;
+    const track = (e) => {
+      // Out of the window, or onto the native page view, is off both.
+      pointer.current = e.type === 'pointerout' ? { x: -1, y: -1 } : { x: e.clientX, y: e.clientY };
+      if (!peek) return;
+      if (within(button.current, pointer.current) || within(panel.current, pointer.current)) cancel();
+      else if (!timer.current) close();
+    };
+    const gone = (e) => !e.relatedTarget && track(e);
+    document.addEventListener('pointermove', track, true);
+    document.addEventListener('pointerout', gone, true);
+    return () => {
+      document.removeEventListener('pointermove', track, true);
+      document.removeEventListener('pointerout', gone, true);
+      cancel();
+    };
+  }, [railOpen, peek]);
+
+  const open = (e) => {
+    if (layout.railOpen) return;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    // The page under a full-width preview has to be photographed before the
+    // panel can cover it, and the open delay is time to do that in.
+    if (document.querySelector('#paneslot')?.offsetWidth) warmPane();
+    later(() => within(button.current, pointer.current) && setPeek(true), PEEK_OPEN_MS);
+  };
+
+  // A menu or dialog the rail opened, or focus a keyboard put in it, holds the
+  // peek until it lets go, then the pointer decides.
+  const close = () => later(function settle() {
+    if (within(button.current, pointer.current) || within(panel.current, pointer.current)) return;
+    const keyed = panel.current?.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
+    if (keyed || document.querySelector(NESTED)) return later(settle, PEEK_CLOSE_MS);
+    setPeek(false);
+  }, PEEK_CLOSE_MS);
+
   return (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      className={ICON_BUTTON}
-      title={chord ? `Sessions (${chord})` : 'Sessions'}
-      onClick={() => runCommand('rail')}>
-      <PanelLeftIcon />
-    </Button>
+    <Popover open={peek && !railOpen} onOpenChange={setPeek}>
+      <PopoverAnchor virtualRef={RAIL_SLOT} />
+      <Button
+        ref={button}
+        variant="ghost"
+        size="icon-xs"
+        className={ICON_BUTTON}
+        title={chord ? `Sessions (${chord})` : 'Sessions'}
+        onClick={() => runCommand('rail')}
+        onPointerEnter={open}
+        // Off the timer, not in the focus event: a peek mounted inside it
+        // hears that same focus as one outside it, and closes.
+        onFocus={(e) => {
+          if (quiet.current) { quiet.current = false; return; }
+          if (!railOpen && e.currentTarget.matches(':focus-visible')) later(() => setPeek(true), PEEK_OPEN_MS);
+        }}
+        onBlur={close}
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab' || e.shiftKey || !peek) return;
+          e.preventDefault();
+          panel.current?.querySelector('button, a, input')?.focus();
+        }}>
+        <PanelLeftIcon />
+      </Button>
+      <PopoverContent
+        ref={panel}
+        side="right"
+        align="start"
+        sideOffset={0}
+        avoidCollisions={false}
+        className="h-(--radix-popover-trigger-height) w-[262px] overflow-hidden rounded-none rounded-r-lg border-l-0 p-0 shadow-lg"
+        // Hovering must not take the keyboard from the composer.
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        // A keyboard that leaves gets the button back, so the next Tab moves on
+        // past it. Anything else keeps focus where the app put it.
+        // A peek opened by hover over a composer you are typing in leaves the
+        // keyboard there.
+        onEscapeKeyDown={() => {
+          const at = document.activeElement;
+          backToButton.current = !at || at === document.body || !!panel.current?.contains(at);
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          if (!backToButton.current) return;
+          backToButton.current = false;
+          quiet.current = document.activeElement !== button.current;
+          button.current?.focus();
+        }}
+        // Tab off either end leaves the peek instead of wrapping inside it. The
+        // button takes focus first and the Tab carries on from there, so it
+        // lands on what follows the button, or Shift+Tab on what precedes it.
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab') return;
+          const stops = [...panel.current.querySelectorAll(TABBABLE)].filter((el) => el.checkVisibility());
+          const edge = e.shiftKey ? stops[0] : stops.at(-1);
+          if (document.activeElement !== edge) return;
+          quiet.current = document.activeElement !== button.current;
+          button.current?.focus();
+          setPeek(false);
+        }}
+        // Picking a chat is what the peek was for.
+        onClick={(e) => e.target.closest?.('[data-activity]') && setPeek(false)}>
+        <SidebarProvider className="h-full min-h-0">
+          <Rail />
+        </SidebarProvider>
+      </PopoverContent>
+    </Popover>
   );
 }
 

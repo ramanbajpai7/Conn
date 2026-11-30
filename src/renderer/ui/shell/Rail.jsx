@@ -716,10 +716,13 @@ export default function Rail() {
 
   // Without a folder the chat has nowhere to run, so the picker opens instead.
   // Everywhere else New chat goes straight to a composer in the current folder.
-  // The palette and the menu reach this through runCommand.
+  // The palette and the menu reach this through runCommand. The peek mounts a
+  // second rail over the docked one, and closing it hands the docked one back.
   useEffect(() => {
-    window.connRail.newChat = () => (needsFolder() ? setStarting(true) : startChatIn(hereDir()));
-    return () => { window.connRail.newChat = null; };
+    const before = window.connRail.newChat;
+    const mine = () => (needsFolder() ? setStarting(true) : startChatIn(hereDir()));
+    window.connRail.newChat = mine;
+    return () => { if (window.connRail.newChat === mine) window.connRail.newChat = before; };
   }, []);
 
   const all = grouped();
