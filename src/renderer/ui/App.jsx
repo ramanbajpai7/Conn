@@ -59,7 +59,7 @@ import { useCatalog } from './useCatalog';
 import { useProject } from './useProject';
 import { useSettings, useUpdates } from './useSettings';
 import { enterFullPage, leaveFullPage, runCommand, toast } from '../app.js';
-import { BoardPage } from '@/components/board-page';
+import { BoardPage, ChatSheetHead } from '@/components/board-page';
 import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
 import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
@@ -469,7 +469,9 @@ export default function App() {
       ]);
     window.sendToAgent = (t) => agent.send(t);
     window.connChat = {
-      open: (chat) => { showChat(); return agent.open(chat); },
+      // `keepPage` is the Board's sheet: the chat opens beside the lanes and
+      // the Board stays. Everything else opening a chat wants it on screen.
+      open: (chat, { keepPage = false } = {}) => { if (!keepPage) showChat(); return agent.open(chat); },
       newChat: (dir) => { showChat(); return agent.reset(dir); },
       // The folder changed under us, so every chat here goes with it.
       clearChats: agent.clear,
@@ -537,9 +539,10 @@ export default function App() {
   // Escape also stops the turn when focus is nowhere or in the transcript,
   // wherever the transcript is drawn. Customize hides the chat, and its own
   // Escape only runs with focus inside it, so a turn nobody can see is left
-  // alone.
+  // alone. On the Board, Escape closes the sheet and then the Board, so a
+  // turn in the sheet is stopped from its composer.
   useEffect(() => {
-    if (!agent.busy || customizeAt !== null) return undefined;
+    if (!agent.busy || customizeAt !== null || page) return undefined;
     const onKey = (e) => {
       const t = e.target;
       if (e.defaultPrevented || !matches(e, 'stopTurn') || inTerminal(t)) return;
@@ -552,7 +555,7 @@ export default function App() {
     const wins = [...new Set([window, chatDoc.defaultView])];
     for (const w of wins) w.addEventListener('keydown', onKey);
     return () => { for (const w of wins) w.removeEventListener('keydown', onKey); };
-  }, [agent.busy, agent.interrupt, customizeAt, chatDoc]);
+  }, [agent.busy, agent.interrupt, customizeAt, page, chatDoc]);
 
   // A card that arrives in the chat on screen is announced, and takes focus
   // when focus is idle. An answered card passes focus to the next one, then to
@@ -735,18 +738,6 @@ export default function App() {
     );
   }
 
-  if (page) {
-    return (
-      <>
-        <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
-        <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
-        <UsagePage providers={agent.providers} open={usageOpen} onClose={closeUsage} />
-        <PipelineDialog />
-        {page === 'board' ? <BoardPage /> : <PipelinesPage />}
-      </>
-    );
-  }
-
   // One composer either way, so a half-typed message, its attachments and the
   // queue are the same whether the chat or the float is showing it.
   const composer = (
@@ -816,12 +807,65 @@ export default function App() {
         ?.scrollIntoView({ block: 'center', behavior: 'smooth' })} />
   );
 
-  return (
-    <div className="relative flex h-full min-h-0 flex-col bg-background text-foreground">
+  const dialogs = (
+    <>
       <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
       <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
       <UsagePage providers={agent.providers} open={usageOpen} onClose={closeUsage} />
       <PipelineDialog />
+    </>
+  );
+
+  // The chat under its header. It is drawn as the main view or in the Board's
+  // sheet, never both, so the transcript, the composer, its draft and the turn
+  // are the chat's own wherever it is.
+  const chat = (
+    <>
+      {!peeking && transcript}
+
+      {!empty && <ChatOverview agent={agent} />}
+
+      {!peeking && fleet}
+
+      <HandBackStrip
+        items={agent.chats.find((c) => c.key === agent.activeKey)?.items}
+        busy={agent.busy}
+        onContinue={() => agent.send(CARRY_ON)} />
+
+      <NextSteps steps={shownSteps} onPick={takeStep} />
+
+      {float ? createPortal(
+        <PortalHost.Provider value={float.ownerDocument.body}>
+          {peeking && <AgentPeek>{transcript}{fleet}</AgentPeek>}
+          {composer}
+        </PortalHost.Provider>,
+        float,
+      ) : composer}
+
+      {/* Balances the conversation's mt-auto so an empty chat sits centred. */}
+      {empty && <div className="mb-auto flex-none" />}
+
+      <div className="sr-only" aria-live="assertive" aria-atomic="true" data-perm-announcer>{announcement}</div>
+    </>
+  );
+
+  if (page === 'pipelines') return <>{dialogs}<PipelinesPage /></>;
+
+  if (page === 'board') {
+    const sheet = boardState().selected?.where === 'here' && (
+      <>
+        <ChatSheetHead title={agent.title} project={agent.project}>
+          {agent.busy && <TurnClock since={agent.startedAt} />}
+        </ChatSheetHead>
+        {chat}
+      </>
+    );
+    return <>{dialogs}<BoardPage chat={sheet || null} /></>;
+  }
+
+  return (
+    <div className="relative flex h-full min-h-0 flex-col bg-background text-foreground">
+      {dialogs}
       <div className="flex h-[38px] flex-none items-center border-b border-border/60 px-4 text-sm text-foreground/90">
         <span className="truncate">{agent.title}</span>
         {agent.busy && <TurnClock since={agent.startedAt} />}
@@ -853,31 +897,7 @@ export default function App() {
         </div>
       </div>
 
-      {!peeking && transcript}
-
-      {!empty && <ChatOverview agent={agent} />}
-
-      {!peeking && fleet}
-
-      <HandBackStrip
-        items={agent.chats.find((c) => c.key === agent.activeKey)?.items}
-        busy={agent.busy}
-        onContinue={() => agent.send(CARRY_ON)} />
-
-      <NextSteps steps={shownSteps} onPick={takeStep} />
-
-      {float ? createPortal(
-        <PortalHost.Provider value={float.ownerDocument.body}>
-          {peeking && <AgentPeek>{transcript}{fleet}</AgentPeek>}
-          {composer}
-        </PortalHost.Provider>,
-        float,
-      ) : composer}
-
-      {/* Balances the conversation's mt-auto so an empty chat sits centred. */}
-      {empty && <div className="mb-auto flex-none" />}
-
-      <div className="sr-only" aria-live="assertive" aria-atomic="true" data-perm-announcer>{announcement}</div>
+      {chat}
     </div>
   );
 }

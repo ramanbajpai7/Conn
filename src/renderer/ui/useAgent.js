@@ -1009,8 +1009,8 @@ export function useAgent() {
     setChats((cur) => cur.map((c) => (keys.has(c.key) ? { ...c, toastDue: null } : c)));
   }, [chats, activeKey, covered]);
 
-  // A chat is read once it is on screen, which it is not while the Board
-  // covers it. Closing the Board on it is what reads it.
+  // A chat is read once it is on screen, which it is not while a page covers
+  // it. Closing the page on it, or opening it in the Board's sheet, reads it.
   useEffect(() => {
     if (covered) return;
     if (!chats.some((c) => c.key === activeKey && c.endedUnseen)) return;
