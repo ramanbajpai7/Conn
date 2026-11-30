@@ -13,7 +13,9 @@ import { ProviderLogo } from '@/components/provider-logo';
 import { LANES, lineOf, placeOf, RECENT_SHOWN } from '@/lib/board';
 import { cn } from '@/lib/utils';
 import { getRailVersion, relative, subscribeRail } from '../shell/rail-store';
-import { boardState, closeBoard, getBoardVersion, lanesNow, openCard, refreshBoard, subscribeBoard } from '../shell/board-store';
+import { boardState, getBoardVersion, lanesNow, openCard, refreshBoard, setPage, subscribeBoard } from '../shell/board-store';
+
+const closeBoard = () => setPage(null);
 import { toast } from '../shell/toast';
 import { PipelineRuns } from '@/components/pipeline-runs';
 import { openRunDialog } from '../shell/pipeline-store';

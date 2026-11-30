@@ -61,7 +61,7 @@ import { useSettings, useUpdates } from './useSettings';
 import { enterFullPage, leaveFullPage, runCommand, toast } from '../app.js';
 import { BoardPage } from '@/components/board-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
-import { boardState, closeBoard, getBoardVersion, openBoard, subscribeBoard, toggleBoard } from './shell/board-store.js';
+import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { ComposerFloat, focusFloat } from './shell/composer-float.js';
 import { PortalHost } from './lib/portal-host.js';
@@ -335,15 +335,16 @@ export default function App() {
   // otherwise the section on screen, so Help → Check for updates lands on
   // updates and the skills chip lands on skills.
   const [customizeAt, setCustomizeAt] = useState(null);
-  // The Board, in the chat's place too, but with the rail left up.
+  // The Board or the Pipelines page, in the chat's place too, but with the
+  // rail left up.
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
-  const boardOpen = boardState().open;
+  const page = boardState().page;
   useLayoutEffect(() => {
     if (customizeAt !== null) enterFullPage();
-    else if (boardOpen) enterFullPage({ keepRail: true });
+    else if (page) enterFullPage({ keepRail: true });
     else leaveFullPage();
-  }, [customizeAt, boardOpen]);
-  const customize = useCallback((at) => { closeBoard(); setCustomizeAt(at); }, []);
+  }, [customizeAt, page]);
+  const customize = useCallback((at) => { setPage(null); setCustomizeAt(at); }, []);
   const closeCustomize = useCallback(() => setCustomizeAt(null), []);
   const customizeAtRef = useRef(customizeAt);
   customizeAtRef.current = customizeAt;
@@ -355,7 +356,7 @@ export default function App() {
   const showChat = useCallback(() => {
     setUsageOpen(false);
     setCustomizeAt(null);
-    closeBoard();
+    setPage(null);
   }, []);
   const agentRef = useRef(agent);
   agentRef.current = agent;
@@ -499,11 +500,7 @@ export default function App() {
       spawn: agent.spawn,
       sendTo: agent.sendTo,
       chatOf: agent.chatOf,
-      board: (show) => {
-        if (show === true) return openBoard();
-        if (show === false) return closeBoard();
-        return toggleBoard();
-      },
+      board: (show) => showPage('board', show),
       exportChat,
       copyLastReply,
       dictate: dictation.toggle,
@@ -736,7 +733,7 @@ export default function App() {
     );
   }
 
-  if (boardOpen) {
+  if (page === 'board') {
     return (
       <>
         <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />

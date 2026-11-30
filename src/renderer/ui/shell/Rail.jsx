@@ -704,7 +704,7 @@ function RenameDialog({ chat, onCancel, onConfirm }) {
 export default function Rail() {
   useRail();
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
-  const boardOn = boardState().open;
+  const page = boardState().page;
   // Chats in this window waiting on you. Counted from the rail's own rows, so
   // it moves with them and needs nothing polled.
   const needs = needsHere();
@@ -813,7 +813,7 @@ export default function Rail() {
                 wants from you. The count is this window's chats waiting on you. */}
             <SidebarMenuButton
               className={NAV}
-              isActive={boardOn}
+              isActive={page === 'board'}
               title="Every agent at once (Ctrl+Shift+M)"
               onClick={() => window.connChat?.board()}>
               <LayoutDashboardIcon />

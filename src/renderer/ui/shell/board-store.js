@@ -1,5 +1,5 @@
-/* The Board's state: whether it is up, and what the other windows and the CLI
-   last said.
+/* The Board's state: which page is up in the chat's place, and what the other
+   windows and the CLI last said.
 
    This window's own cards are not kept here. They are the rail's rows, read
    fresh on every render, so the Board and the rail cannot disagree about a
@@ -21,8 +21,15 @@ export const POLL_MS = 4000;
 // How long the rail has to sit still before this window's cards go to main.
 const PUBLISH_AFTER_MS = 300;
 
+// The pages that take the chat's place with the rail left up. One value, so
+// the Board and the Pipelines page can never both be up.
+const PAGES = ['board', 'pipelines'];
+
 const state = {
-  open: false,
+  // null, or one of PAGES.
+  page: null,
+  // Read by everything that only cares about the Board.
+  get open() { return this.page === 'board'; },
   peers: [],
   // { ok, list } or { ok: false, unsupported, error }, null before the first answer.
   outside: null,
@@ -141,23 +148,29 @@ export async function refreshBoard() {
   schedule();
 }
 
-export function openBoard() {
-  if (state.open) return;
-  state.open = true;
-  changed();
-  refreshBoard();
-  // A run another window let go of since this one started is picked up here.
-  loadRuns();
-}
-
-export function closeBoard() {
-  if (!state.open) return;
-  state.open = false;
+// Puts a page up, or none with null. Opening one closes the other.
+export function setPage(next) {
+  const page = PAGES.includes(next) ? next : null;
+  if (state.page === page) return;
+  state.page = page;
   clearTimeout(pollTimer);
   changed();
+  if (page === 'board') refreshBoard();
+  // A run another window let go of since this one started is picked up here.
+  if (page) loadRuns();
 }
 
-export const toggleBoard = () => (state.open ? closeBoard() : openBoard());
+// What a command or a chord asks of one page: true opens it, false closes it
+// if it is the one up, anything else toggles it.
+export function showPage(page, show) {
+  if (show === true) return setPage(page);
+  if (show === false) return state.page === page ? setPage(null) : undefined;
+  return setPage(state.page === page ? null : page);
+}
+
+// Whether the chat column is off screen behind a page. A chat behind it is
+// not being read, whichever one is active.
+export const chatCovered = () => state.page !== null;
 
 // ------------------------------------------------------------ opening a card
 
@@ -172,7 +185,7 @@ export async function openCard(card) {
   }
   if (card.where === 'outside') return { error: 'That session runs outside Conn.' };
   const res = await openHere(card);
-  if (!res?.error) closeBoard();
+  if (!res?.error) setPage(null);
   return res;
 }
 
@@ -212,7 +225,7 @@ if (typeof window !== 'undefined' && window.conn?.board) {
   window.conn.board.onOpen(async ({ key, session, project, title, segments } = {}) => {
     const res = await openHere({ key, session, project, title, segments, vetted: true });
     if (res?.error) toast('Could not open that chat', res.error);
-    else closeBoard();
+    else setPage(null);
   });
   // Once now, so a window that never changes still tells the others it is empty.
   publishSoon();
