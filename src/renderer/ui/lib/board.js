@@ -209,6 +209,28 @@ export function board({ local = [], peers = [], external = [], hidden = new Set(
   return lanes;
 }
 
+/* The card the sheet beside the lanes is open on, found again in this
+   picture: a chat here by its key, or by its session for one opened from disk
+   a moment ago; an outside session by its session id. null when it is on no
+   lane any more. */
+export function findSelected(lanes, selected) {
+  if (!selected) return null;
+  const all = Object.values(lanes || {}).flat();
+  if (selected.where === 'here') {
+    return all.find((c) => c.where === 'here' && selected.key && c.key === selected.key)
+      || all.find((c) => c.where === 'here' && selected.session && c.session === selected.session)
+      || null;
+  }
+  return all.find((c) => c.where === selected.where && c.session === selected.session) || null;
+}
+
+// What the CLI says a background session ended in. Stopping one of those
+// would do nothing.
+const ENDED = new Set(['stopped', 'completed', 'failed']);
+
+// Whether an outside card is a background session `claude stop` can end.
+export const canStop = (card) => card?.where === 'outside' && card.kind === 'background' && !!card.short && !ENDED.has(card.status);
+
 // How many cards need you, for the rail's badge.
 export const needsCount = (lanes) => lanes?.needs?.length || 0;
 

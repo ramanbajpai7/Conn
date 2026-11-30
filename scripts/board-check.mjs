@@ -15,7 +15,7 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 
 const require = createRequire(import.meta.url);
-const { LANES, RECENT_MS, laneOf, lineOf, placeOf, cardsFromRail, externalCards, board, hiddenKey, lastTurnFailed, needsCount } = await import('../src/renderer/ui/lib/board.js');
+const { LANES, RECENT_MS, laneOf, lineOf, placeOf, cardsFromRail, externalCards, board, hiddenKey, findSelected, canStop, lastTurnFailed, needsCount } = await import('../src/renderer/ui/lib/board.js');
 const { createBoard, cleanCards, parseList } = require('../src/main/board.js');
 const { Bridge } = require('../src/main/bridge.js');
 const state = require('../cli/state.js');
@@ -113,6 +113,31 @@ assert.equal(lastTurnFailed([]), false, 'no turn at all');
   const sameKey = board({ local: [card({ id: 'h1', key: 'k1', session: 'h1', waiting: true, status: 'blocked' })], hidden, now: NOW });
   assert.deepEqual(sameKey.needs.map((c) => c.key), ['k1'], 'hiding is for outside cards only: a chat here is never hidden by it');
   assert.equal(board({ external: ext, now: NOW }).needs.length, 1, 'nothing is hidden by default');
+}
+
+// ------------------------------------------------------------------ the sheet's card
+
+{
+  const ext = externalCards([
+    { id: 'a1b2c3d4', sessionId: 'o1', kind: 'background', state: 'blocked', startedAt: NOW },
+    { id: 'b1b2c3d4', sessionId: 'o2', kind: 'background', state: 'stopped', startedAt: NOW },
+    { pid: 4, sessionId: 'o3', kind: 'interactive', status: 'busy', startedAt: NOW },
+  ], NOW);
+  const local = [card({ id: 's1', key: 'c1', session: 's1', busy: true })];
+  const lanes = board({ local, external: ext, now: NOW });
+  assert.equal(findSelected(lanes, { where: 'here', key: 'c1', session: 's1' })?.key, 'c1', 'a chat here is found by its key');
+  assert.equal(findSelected(lanes, { where: 'here', key: 'gone', session: 's1' })?.key, 'c1', 'or by its session, for one opened from disk');
+  const moved = board({ local: [card({ id: 's1', key: 'c1', session: 's1', waiting: true })], external: ext, now: NOW });
+  assert.equal(findSelected(moved, { where: 'here', key: 'c1' })?.key, 'c1', 'a card that moved lanes is still the selected one');
+  assert.equal(findSelected(lanes, { where: 'outside', session: 'o1', short: 'a1b2c3d4' })?.session, 'o1', 'an outside session by its session id');
+  assert.equal(findSelected(lanes, { where: 'here', key: null, session: 'o1' }), null, 'a here selection never lands on an outside card');
+  assert.equal(findSelected(lanes, { where: 'outside', session: 'nope' }), null, 'a card on no lane any more is null');
+  assert.equal(findSelected(lanes, null), null, 'nothing selected');
+  const out = Object.fromEntries(Object.values(lanes).flat().filter((c) => c.where === 'outside').map((c) => [c.session, c]));
+  assert.equal(canStop(out.o1), true, 'a running background session can be stopped');
+  assert.equal(canStop(out.o2), false, 'a stopped one cannot');
+  assert.equal(canStop(out.o3), false, 'a terminal session is not claude stop\'s');
+  assert.equal(canStop(lanes.working.find((c) => c.where === 'here')), false, 'nor is a chat here');
 }
 
 // ------------------------------------------------------------------ merging
