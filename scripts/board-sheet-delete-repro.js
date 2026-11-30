@@ -2,7 +2,9 @@
 /* The chat open in the Board's sheet, deleted from the rail. The card goes,
    so the sheet should go with it, not stay up on whichever chat became active.
    And a turn that ends in the chat open in the sheet is read there, so no
-   "is done" toast is raised for it.
+   "is done" toast is raised for it. Putting the picked card away closes the
+   sheet too; reading an old chat there, which takes its card off the Board,
+   does not.
 
    Booted through handoff-harness.mjs on Xvfb, with HOME and CONN_CWD in a
    conn-verify-* folder and the stub claude in place of the real one. Needs a
@@ -85,6 +87,37 @@ async function main() {
     await shot(s, path.join(SHOTS, 'board-sheet-after-delete.png'));
     check('the-deleted-chats-card-is-gone', !(await js(`!!document.querySelector('[data-slot="board-card"][aria-label="Delete this chat"]')`)), 'still on the board');
     check('the-sheet-does-not-show-another-chat', !after, J({ sheet: after, picked }));
+
+    // ------------------------------------------------ putting away, and an old chat read in the sheet
+    const sessionOf = () => evaluate(s, 'globalThis.__all.length - 1', { main: true });
+    await newChat('Old chat');
+    await say(s, 'Old reply.', { open: true });
+    const oldSession = await sessionOf();
+    await newChat('Spare chat');
+    await say(s, 'Spare reply.');
+    await newChat('Bystander chat');
+    await say(s, 'Bystander reply.');
+    // Old chat's turn ends while another chat is on screen, so it is done and unread.
+    await evaluate(s, `globalThis.__all[${oldSession}].emit('message', { type: 'result', subtype: 'success', duration_ms: 500 })`, { main: true });
+    await until(async () => (await toasts()).length === 0, 12000);
+
+    const putAwayOn = async (title) => {
+      await hover(s, `css=[data-slot="board-card"][aria-label=${J(title)}]`);
+      await click(s, `css=[data-slot="board-card-actions"] [aria-label=${J(`Put away: ${title}`)}]`);
+    };
+    check('keep-opens-in-the-sheet', !!(await pick('Keep this chat')), J(await sheet()));
+    await putAwayOn('Keep this chat');
+    await until(async () => !(await sheet()), 3000);
+    check('putting-away-the-selected-card-closes-the-sheet', !(await sheet()), J(await sheet()));
+
+    // Two days on, Old chat is only on the Board because it is done and unread.
+    // Reading it in the sheet takes it off the Board, and the sheet stays.
+    await js('(() => { const real = Date.now; Date.now = () => real() + 2 * 86400e3; return 1; })()');
+    check('old-chat-opens-in-the-sheet', !!(await pick('Old chat')), J(await sheet()));
+    const offBoard = await until(() => js(`!document.querySelector('[data-slot="board-card"][aria-label="Old chat"]')`), 5000);
+    await sleep(800);
+    check('reading-an-old-chat-takes-its-card-off-the-board', offBoard, 'still on the board');
+    check('reading-an-old-chat-keeps-the-sheet', (await sheet())?.log.includes('Old chat'), J(await sheet()));
   } finally {
     await stop(s);
     harness.cleanupShims();

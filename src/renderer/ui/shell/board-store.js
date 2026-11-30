@@ -12,8 +12,8 @@
    Same shape as the other stores here: a version counter for
    useSyncExternalStore, and changed() to bump it. */
 'use strict';
-import { board, cardsFromRail, externalCards, findSelected, hiddenKey, laneOf, needsCount } from '../lib/board.js';
-import { canMarkDone, getRailVersion, grouped, isDone, liveKeys, markDone, subscribeRail } from './rail-store';
+import { board, cardsFromRail, externalCards, hiddenKey, laneOf, needsCount } from '../lib/board.js';
+import { activeKey, canMarkDone, folderListed, getRailVersion, grouped, isDone, liveChat, liveKeys, markDone, subscribeRail } from './rail-store';
 import { toast } from './toast';
 import { gatedChats, loadRuns, stageOfChat, subscribeRuns } from './pipeline-store';
 
@@ -33,7 +33,9 @@ const state = {
   get open() { return this.page === 'board'; },
   /* The card open in the sheet beside the lanes, by what finds it again in
      the next picture, so a card that moves lanes keeps its sheet:
-     null, { where: 'here', key, session } or { where: 'outside', session, short }. */
+     null, { where: 'here', key, session, folder } or { where: 'outside', session, short }.
+     A chat here just picked also has `from`, the key the rail called active
+     when it was picked, until the rail catches up with the open. */
   selected: null,
   peers: [],
   // { ok, list } or { ok: false, unsupported, error }, null before the first answer.
@@ -197,12 +199,45 @@ export async function selectCard(card) {
     changed();
     return { ok: true };
   }
-  const res = await openHere(card, { keepPage: true });
-  if (res?.error || state.page !== 'board') return res;
-  // A saved chat opened from disk has no key yet; its session finds it.
-  state.selected = { where: 'here', key: card.key, session: card.session };
-  changed();
+  const from = activeKey();
+  picking += 1;
+  let res;
+  try {
+    res = await openHere(card, { keepPage: true });
+  } finally {
+    picking -= 1;
+  }
+  if (!res?.error && state.page === 'board') {
+    // A saved chat opened from disk has no key yet; the rail's next active one is it.
+    state.selected = { where: 'here', key: card.key, session: card.session, from };
+    changed();
+  }
+  followActive();
   return res;
+}
+
+/* The sheet over a chat here draws the active chat, so it is only up while
+   the active chat is the one picked. A delete, a click in the rail, a chord,
+   putting it away or closing its folder all close it. Its card leaving the
+   lanes does not: reading an old chat in the sheet is enough to take its card
+   off the Board.
+   A pick is held until the rail moves off the chat that was active when it
+   was made, because right after connChat.open the rail still names that one,
+   and is left alone while one is opening, since the open moves the rail. */
+let picking = 0;
+function followActive() {
+  const sel = state.selected;
+  if (sel?.where !== 'here' || picking) return;
+  const key = activeKey();
+  if (sel.from !== undefined) {
+    if (key === sel.from && key !== sel.key) return;
+    const chat = liveChat(key);
+    state.selected = { where: 'here', key, session: chat?.session || sel.session, folder: folderListed(chat?.project) ? chat.project : null };
+    changed();
+    return;
+  }
+  const gone = key !== sel.key || isDone({ id: liveChat(sel.key)?.session }) || (sel.folder && !folderListed(sel.folder));
+  if (gone) clearSelection();
 }
 
 export function clearSelection() {
@@ -232,7 +267,6 @@ export const canPutAway = (card) => card?.where === 'here' && !!rowOf(card) && c
 export async function putAway(card) {
   const row = rowOf(card);
   if (!row || !canMarkDone(row)) return { error: 'That chat cannot be put away now.' };
-  if (findSelected({ card: [card] }, state.selected)) clearSelection();
   const res = await markDone(row);
   return res?.error ? res : { ok: true, undo: () => markDone(row, false) };
 }
@@ -307,6 +341,7 @@ async function openHere({ key, session, project, title, provider, segments, vett
 
 if (typeof window !== 'undefined' && window.conn?.board) {
   subscribeRail(publishSoon);
+  subscribeRail(followActive);
   // A gate opening or closing moves a card without the rail moving.
   subscribeRuns(() => { publishSoon(); changed(); });
   // Another window's Board picked a chat this window holds.

@@ -132,6 +132,9 @@ export const relative = (ms) => {
 
 export const activeKey = () => state.activeKey;
 export const liveKeys = () => state.live.map((c) => c.key);
+export const liveChat = (key) => state.live.find((c) => c.key === key) || null;
+// Whether a folder is one the window has open, the folderless Chats included.
+export const folderListed = (dir) => !!dir && state.projects.some((p) => p.dir === dir);
 export const activeProject = () => state.activeProject;
 
 const folderName = (dir) => dir.split(/[/\\]/).filter(Boolean).pop() || dir;
