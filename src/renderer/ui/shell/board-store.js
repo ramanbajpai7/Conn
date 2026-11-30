@@ -109,7 +109,10 @@ function publishSoon() {
 
 let pollTimer = 0;
 let askingPeers = false;
-let askingCli = false;
+// The CLI read in flight, and how many stops this window has made: a list
+// asked for before a stop still has the stopped session running.
+let askingCli = null;
+let stops = 0;
 
 /* The other windows and the CLI are asked apart, each with its own one
    request in flight, and each answer is drawn when it lands. A CLI that hangs
@@ -125,15 +128,22 @@ function askPeers() {
   }).finally(() => { askingPeers = false; });
 }
 
+// Resolves once a list asked for after every stop so far is drawn. One that
+// was in flight across a stop is dropped and asked again.
 function askCli() {
-  if (askingCli || !state.open) return Promise.resolve();
-  askingCli = true;
-  return conn().board.outside().catch((e) => ({ ok: false, error: e.message })).then((outside) => {
-    if (!state.open) return;
+  if (!state.open) return Promise.resolve();
+  if (askingCli) return askingCli;
+  const asked = stops;
+  askingCli = conn().board.outside().catch((e) => ({ ok: false, error: e.message })).then((outside) => {
+    askingCli = null;
+    if (!state.open) return undefined;
+    if (asked !== stops) return askCli();
     state.outside = outside || null;
     if (outside?.ok) forgetHidden(outside.list);
     changed();
-  }).finally(() => { askingCli = false; });
+    return undefined;
+  });
+  return askingCli;
 }
 
 function poll() {
@@ -272,9 +282,12 @@ export async function putAway(card) {
 }
 
 // Stops a background session; its conversation stays for claude attach.
+// Main drops its own cached list on a stop; this drops the one in flight
+// here, and the card is redrawn from a list read after the stop.
 export async function stopOutside(card) {
   const res = await conn().board.stop(card.short).catch((e) => ({ error: e.message }));
-  await refreshBoard();
+  stops += 1;
+  await Promise.all([askCli(), refreshBoard()]);
   return res;
 }
 

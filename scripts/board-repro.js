@@ -269,7 +269,7 @@ async function main() {
     await click(s, 'css=[data-slot="outside-sheet"] [data-action="copy"]');
     const copied = await until(() => evaluate(s, `electron.clipboard.readText()`, { main: true }).then((t) => t === 'claude attach a1b2c3d4' && t));
     check('the-sheet-copies-claude-attach', !!copied, 'clipboard did not get the command');
-    // Once it has slid in: it arrives from above.
+    // Once it has slid in.
     const toastSpot = () => js(`(() => {
       const t = document.querySelector('[data-sonner-toast]');
       const head = document.querySelector('[data-slot="board-sheet"] [data-slot="outside-sheet"]');
@@ -280,7 +280,20 @@ async function main() {
     check('a-toast-lands-below-the-sheets-header', !!clear, J(await toastSpot()));
     await shot(s, path.join(SHOTS, 'board-sheet-outside.png'));
 
+    // A list already on its way when Stop is pressed still has the session
+    // running. With the CLI's list slowed, Stop is pressed while one is out:
+    // by the time Stop says it is done, the card is drawn from a list read
+    // after the stop.
+    claude.slow(2000);
+    const lists = () => claude.calls().filter((c) => c[0] === 'agents').length;
+    const listsBefore = lists();
+    const inFlight = await until(() => lists() > listsBefore, 12000);
     await click(s, 'css=[data-slot="outside-sheet"] [data-action="stop"]');
+    const said = await until(() => js(`[...document.querySelectorAll('[data-sonner-toast]')].some((t) => /Stopped Nightly flaky-test hunt/.test(t.innerText))`), 12000);
+    const atToast = { state: await field('State'), stop: await js(`!!document.querySelector('[data-slot="outside-sheet"] [data-action="stop"]')`) };
+    check('stop-is-pressed-with-a-list-in-flight', !!inFlight, J(claude.calls()));
+    check('when-stop-says-so-the-card-is-already-stopped', !!said && /Stopped in the background/.test(atToast.state) && !atToast.stop, J({ said, ...atToast }));
+    claude.slow(0);
     const stopped = await until(async () => { const l = await lanes(); return (l.recent || []).find((c) => c.title === 'Nightly flaky-test hunt'); }, 10000);
     check('stop-runs-claude-stop-with-the-id', claude.calls().some((c) => c.join(' ') === 'stop a1b2c3d4'), J(claude.calls()));
     check('the-stopped-session-moves-lanes', !!stopped && /Stopped in the background/.test(stopped.text), J(await lanes()));

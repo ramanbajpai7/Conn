@@ -147,17 +147,26 @@ export function watchNet(s, providers = new Map()) {
 export function stubClaude(sessions = []) {
   const state = path.join(SHIMS, 'claude-sessions.json');
   const calls = path.join(SHIMS, 'claude-calls.jsonl');
+  // How long `agents --json` takes to answer, in ms. The list is read when it
+  // is asked, so a slow answer says what was true when it started.
+  const delay = path.join(SHIMS, 'claude-delay');
   const bin = path.join(SHIMS, 'stub-claude.js');
   const J = JSON.stringify;
   fs.writeFileSync(state, J(sessions));
   fs.writeFileSync(calls, '');
+  fs.rmSync(delay, { force: true });
   fs.writeFileSync(bin, `const fs = require('fs');
 const [cmd, ...rest] = process.argv.slice(2);
 fs.appendFileSync(${J(calls)}, JSON.stringify([cmd, ...rest]) + '\\n');
 const list = JSON.parse(fs.readFileSync(${J(state)}, 'utf8'));
 const one = () => list.find((x) => x.id && x.id === rest[0]);
 if (cmd === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0); }
-if (cmd === 'agents' && rest[0] === '--json') { console.log(JSON.stringify(list)); process.exit(0); }
+if (cmd === 'agents' && rest[0] === '--json') {
+  const out = JSON.stringify(list);
+  const ms = fs.existsSync(${J(delay)}) ? Number(fs.readFileSync(${J(delay)}, 'utf8')) || 0 : 0;
+  setTimeout(() => { console.log(out); process.exit(0); }, ms);
+  return;
+}
 if (cmd === 'logs' && one()) { process.stdout.write('\\x1b[32m> Hunting the flaky test\\x1b[0m\\nAttempt 1 of 50: pass\\nAttempt 2 of 50: FAIL in cart.test.js\\nWaiting for you to say which fix to keep\\n'); process.exit(0); }
 if (cmd === 'stop' && one()) { one().state = 'stopped'; fs.writeFileSync(${J(state)}, JSON.stringify(list)); console.log('Stopped ' + rest[0]); process.exit(0); }
 console.error('stub claude: no session ' + rest[0]); process.exit(1);
@@ -165,7 +174,7 @@ console.error('stub claude: no session ' + rest[0]); process.exit(1);
   fs.rmSync(path.join(SHIMS, 'claude'), { force: true });
   fs.writeFileSync(path.join(SHIMS, 'claude'), `#!/bin/sh\nexec ${J(nodeBin)} ${J(bin)} "$@"\n`, { mode: 0o755 });
   const read = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  return { bin, state, calls: read };
+  return { bin, state, calls: read, slow: (ms) => fs.writeFileSync(delay, String(ms)) };
 }
 
 // Points a booted app at the stub, and refuses to go on if it would still run
