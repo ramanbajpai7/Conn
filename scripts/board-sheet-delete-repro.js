@@ -2,9 +2,10 @@
 /* The chat open in the Board's sheet, deleted from the rail. The card goes,
    so the sheet should go with it, not stay up on whichever chat became active.
    And a turn that ends in the chat open in the sheet is read there, so no
-   "is done" toast is raised for it. Putting the picked card away closes the
-   sheet too; reading an old chat there, which takes its card off the Board,
-   does not.
+   "is done" toast is raised for it. Putting the picked card away or closing
+   its folder closes the sheet too; reading an old chat there, which takes its
+   card off the Board, does not. Card buttons take the time's place on hover,
+   and toasts stay off every card and the sheet's header.
 
    Booted through handoff-harness.mjs on Xvfb, with HOME and CONN_CWD in a
    conn-verify-* folder and the stub claude in place of the real one. Needs a
@@ -173,6 +174,18 @@ async function main() {
     await sleep(800);
     check('reading-an-old-chat-takes-its-card-off-the-board', offBoard, 'still on the board');
     check('reading-an-old-chat-keeps-the-sheet', (await sheet())?.log.includes('Old chat'), J(await sheet()));
+
+    // Closing the folder of the chat in the sheet closes the sheet, though the
+    // chat itself stays open and active. A second folder is opened first: the
+    // only folder in a window cannot be closed.
+    const other = path.join(s.dir, 'other');
+    require('fs').mkdirSync(other, { recursive: true });
+    await evaluate(s, `window.conn.project.open({ dir: ${J(other)} }).then(() => 1)`, { awaitPromise: true });
+    await sleep(800);
+    check('the-old-chat-is-still-in-the-sheet', (await sheet())?.log.includes('Old chat'), J(await sheet()));
+    const closed = await evaluate(s, `window.conn.project.close(${J(s.project)}).then((r) => r?.error || 'ok')`, { awaitPromise: true });
+    await until(async () => !(await sheet()), 4000);
+    check('closing-its-folder-closes-the-sheet', closed === 'ok' && !(await sheet()), J({ closed, sheet: await sheet() }));
   } finally {
     await stop(s);
     harness.cleanupShims();

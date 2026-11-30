@@ -13,7 +13,7 @@
    useSyncExternalStore, and changed() to bump it. */
 'use strict';
 import { board, cardsFromRail, externalCards, hiddenKey, laneOf, needsCount } from '../lib/board.js';
-import { activeKey, canMarkDone, folderListed, getRailVersion, grouped, isDone, liveChat, liveKeys, markDone, subscribeRail } from './rail-store';
+import { activeKey, canMarkDone, getRailVersion, grouped, isDone, liveChat, liveKeys, markDone, subscribeRail } from './rail-store';
 import { toast } from './toast';
 import { gatedChats, loadRuns, stageOfChat, subscribeRuns } from './pipeline-store';
 
@@ -33,7 +33,7 @@ const state = {
   get open() { return this.page === 'board'; },
   /* The card open in the sheet beside the lanes, by what finds it again in
      the next picture, so a card that moves lanes keeps its sheet:
-     null, { where: 'here', key, session, folder } or { where: 'outside', session, short }.
+     null, { where: 'here', key, session } or { where: 'outside', session, short }.
      A chat here just picked also has `from`, the key the rail called active
      when it was picked, until the rail catches up with the open. */
   selected: null,
@@ -228,9 +228,9 @@ export async function selectCard(card) {
 
 /* The sheet over a chat here draws the active chat, so it is only up while
    the active chat is the one picked. A delete, a click in the rail, a chord,
-   putting it away or closing its folder all close it. Its card leaving the
-   lanes does not: reading an old chat in the sheet is enough to take its card
-   off the Board.
+   closing its folder (which closes its chats) or putting it away all close
+   it. Its card leaving the lanes does not: reading an old chat in the sheet
+   is enough to take its card off the Board.
    A pick is held until the rail moves off the chat that was active when it
    was made, because right after connChat.open the rail still names that one,
    and is left alone while one is opening, since the open moves the rail. */
@@ -241,13 +241,11 @@ function followActive() {
   const key = activeKey();
   if (sel.from !== undefined) {
     if (key === sel.from && key !== sel.key) return;
-    const chat = liveChat(key);
-    state.selected = { where: 'here', key, session: chat?.session || sel.session, folder: folderListed(chat?.project) ? chat.project : null };
+    state.selected = { where: 'here', key, session: liveChat(key)?.session || sel.session };
     changed();
     return;
   }
-  const gone = key !== sel.key || isDone({ id: liveChat(sel.key)?.session }) || (sel.folder && !folderListed(sel.folder));
-  if (gone) clearSelection();
+  if (key !== sel.key || isDone({ id: liveChat(sel.key)?.session })) clearSelection();
 }
 
 export function clearSelection() {
