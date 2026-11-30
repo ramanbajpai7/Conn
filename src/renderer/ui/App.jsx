@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ArrowUpCircleIcon, FileDownIcon, HistoryIcon, PencilIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
 
+import { AgentPeek } from '@/components/agent-peek';
 import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-elements/conversation';
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from '@/components/ai-elements/message';
 import { DiffView, FileDiffs } from '@/components/diff-view';
@@ -296,6 +297,10 @@ const permTitleId = (id) => `perm-title-${id}`;
 export default function App() {
   const agent = useAgent();
   const float = useContext(ComposerFloat);
+  // The chat's transcript, moved over the page above the floating box. Open
+  // only for this run of the app, and only while there is a box to sit on.
+  const [peekOpen, setPeekOpen] = useState(false);
+  const peeking = !!float && peekOpen;
   // The Agents tab draws from this chat's state but mounts in the right column.
   useEffect(() => publish(agent));
   // The Canvas shows the chat on screen's board, in the folder that chat runs in.
@@ -747,7 +752,54 @@ export default function App() {
       inputRef={input}
       dictation={dictation}
       roomy={empty && !float}
-      float={!!float} />
+      float={!!float}
+      peek={peeking}
+      onPeek={() => setPeekOpen((v) => !v)} />
+  );
+
+  // One transcript either way too, drawn in the chat or in the peek.
+  const transcript = (
+    <Conversation className={empty && !peeking ? 'mt-auto flex-none' : 'min-h-0 flex-1'}>
+      <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-3xl gap-2.5">
+        {empty ? (
+          <>
+            <h1 className="pt-6 pb-3 text-center font-medium text-2xl tracking-tight">
+              {agent.folderless ? 'What is on your mind?' : 'What should change?'}
+            </h1>
+            <StarterPrompts
+              folder={agent.folderless ? null : agent.project}
+              onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
+          </>
+        ) : (
+          <Transcript key={agent.activeKey} items={agent.items} agent={agent} />
+        )}
+        {thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
+      </ConversationContent>
+      {!empty && <ChatOutline items={agent.items} />}
+      {!empty && (
+        <ChatFloor
+          agents={working}
+          streaming={agent.busy}
+          onOpen={(a) => openSheet(a.id)}
+          onStopAll={() => working.filter((a) => a.taskId).forEach(agent.stopAgent)} />
+      )}
+      {sheetItem && (
+        <SubagentSheet
+          key={sheetItem.id}
+          item={sheetItem}
+          agent={agent}
+          Items={Items}
+          full={sheet.full}
+          onToggleFull={toggleSheetFull}
+          onClose={closeSheet} />
+      )}
+    </Conversation>
+  );
+  const fleet = (
+    <FleetStrip
+      shells={agent.running.filter((a) => a.kind !== 'agent')}
+      onShow={(a) => (peeking ? float.ownerDocument : document).getElementById(`row-${a.id}`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })} />
   );
 
   return (
@@ -787,47 +839,11 @@ export default function App() {
         </div>
       </div>
 
-      <Conversation className={empty ? 'mt-auto flex-none' : 'min-h-0 flex-1'}>
-        <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-3xl gap-2.5">
-          {empty ? (
-            <>
-              <h1 className="pt-6 pb-3 text-center font-medium text-2xl tracking-tight">
-                {agent.folderless ? 'What is on your mind?' : 'What should change?'}
-              </h1>
-              <StarterPrompts
-                folder={agent.folderless ? null : agent.project}
-                onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
-            </>
-          ) : (
-            <Transcript key={agent.activeKey} items={agent.items} agent={agent} />
-          )}
-          {thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
-        </ConversationContent>
-        {!empty && <ChatOutline items={agent.items} />}
-        {!empty && (
-          <ChatFloor
-            agents={working}
-            streaming={agent.busy}
-            onOpen={(a) => openSheet(a.id)}
-            onStopAll={() => working.filter((a) => a.taskId).forEach(agent.stopAgent)} />
-        )}
-        {sheetItem && (
-          <SubagentSheet
-            key={sheetItem.id}
-            item={sheetItem}
-            agent={agent}
-            Items={Items}
-            full={sheet.full}
-            onToggleFull={toggleSheetFull}
-            onClose={closeSheet} />
-        )}
-      </Conversation>
+      {!peeking && transcript}
 
       {!empty && <ChatOverview agent={agent} />}
 
-      <FleetStrip
-        shells={agent.running.filter((a) => a.kind !== 'agent')}
-        onShow={(a) => document.getElementById(`row-${a.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })} />
+      {!peeking && fleet}
 
       <HandBackStrip
         items={agent.chats.find((c) => c.key === agent.activeKey)?.items}
@@ -837,7 +853,10 @@ export default function App() {
       <NextSteps steps={shownSteps} onPick={takeStep} />
 
       {float ? createPortal(
-        <PortalHost.Provider value={float.ownerDocument.body}>{composer}</PortalHost.Provider>,
+        <PortalHost.Provider value={float.ownerDocument.body}>
+          {peeking && <AgentPeek>{transcript}{fleet}</AgentPeek>}
+          {composer}
+        </PortalHost.Provider>,
         float,
       ) : composer}
 
@@ -1370,7 +1389,7 @@ function Item({ item, agent, mark, calls }) {
               variant="ghost"
               size="xs"
               title="Show the agent that asked"
-              onClick={() => document.getElementById(`row-${item.agent.toolUseId}`)
+              onClick={(e) => e.currentTarget.ownerDocument.getElementById(`row-${item.agent.toolUseId}`)
                 ?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
               className="h-auto rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-amber-700 dark:text-amber-500">
               {item.agent.label}

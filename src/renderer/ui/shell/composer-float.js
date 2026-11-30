@@ -29,7 +29,7 @@ const MARGIN = 6;
 const OWN_STYLE = `
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent !important; }
   body { display: block !important; }
-  #composer-float { position: fixed; inset-inline: 0; bottom: ${MARGIN}px; margin-inline: auto; }
+  #composer-float { position: fixed; inset-inline: 0; bottom: ${MARGIN}px; margin-inline: auto; display: flex; flex-direction: column; }
 `;
 
 /* The composer's code runs here and its nodes live there, and a few of this
@@ -124,9 +124,11 @@ function openFloat() {
     let box = null;
     if (!hidden) {
       const width = Math.max(0, Math.min(MAX_WIDTH, a.width - 2 * SIDE));
-      root.style.width = `${width}px`;
-      const height = root.offsetHeight;
       const bottom = a.bottom - GAP;
+      root.style.width = `${width}px`;
+      // The chat peeked at above the box gives way before it reaches the top.
+      root.style.maxHeight = `${Math.max(0, bottom - a.top - GAP - MARGIN)}px`;
+      const height = root.offsetHeight;
       box = layerUp(doc, root)
         ? { x: a.left, y: a.top, width: a.width, height: bottom + MARGIN - a.top }
         : { x: a.left + (a.width - width) / 2 - MARGIN, y: bottom - height - MARGIN, width: width + 2 * MARGIN, height: height + 2 * MARGIN };
