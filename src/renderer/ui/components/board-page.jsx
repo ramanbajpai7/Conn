@@ -99,6 +99,10 @@ function Where({ card }) {
   );
 }
 
+// The room a card's time keeps on its first line for its buttons, one
+// icon-xs button each, so on hover they take the time's place and no more.
+const SLOT = ['', 'min-w-6', 'min-w-12', 'min-w-18'];
+
 function Card({ card, lane, selected }) {
   const place = placeOf(card.project);
   const line = lineOf(card);
@@ -116,7 +120,10 @@ function Card({ card, lane, selected }) {
   };
 
   // The card's buttons sit beside it rather than inside it, so a click on one
-  // is never also a click on the card, and Tab reaches them after it.
+  // is never also a click on the card, and Tab reaches them after it. They
+  // are drawn over the time's slot, which hides while they show: on hover, or
+  // with the keyboard on the card. A card clicked keeps focus, and that alone
+  // does not take its time away.
   return (
     <div className="group/card relative min-w-0">
       <button
@@ -143,8 +150,18 @@ function Card({ card, lane, selected }) {
               <span aria-hidden className={cn('size-2 rounded-full', DOT[lane], card.failed && 'bg-destructive')} />
             )}
           </span>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{card.title}</span>
-          {card.at > 0 && <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{relative(card.at)}</span>}
+          <span data-slot="board-card-title" className="min-w-0 flex-1 truncate text-[13px] font-medium">{card.title}</span>
+          {(card.at > 0 || actions.length > 0) && (
+            <span
+              data-slot="board-card-time"
+              className={cn(
+                'shrink-0 text-right text-[11px] text-muted-foreground tabular-nums',
+                SLOT[actions.length],
+                actions.length > 0 && 'group-hover/card:invisible group-has-[:focus-visible]/card:invisible',
+              )}>
+              {card.at > 0 && relative(card.at)}
+            </span>
+          )}
         </span>
         <span className="flex w-full min-w-0 items-center gap-1.5 pl-5.5 text-[11px] text-muted-foreground">
           {card.provider && <ProviderLogo id={card.provider} className="size-3 shrink-0" />}
@@ -172,7 +189,7 @@ function Card({ card, lane, selected }) {
       {actions.length > 0 && (
         <span
           data-slot="board-card-actions"
-          className="absolute top-1 right-1 flex gap-0.5 rounded-md bg-card opacity-0 shadow-xs transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100">
+          className="absolute top-1.5 right-3.25 flex opacity-0 transition-opacity group-hover/card:opacity-100 group-has-[:focus-visible]/card:opacity-100">
           {actions.map((a) => (
             <Button
               key={a.label}
@@ -181,9 +198,9 @@ function Card({ card, lane, selected }) {
               data-action={a.label}
               aria-label={`${a.label}: ${card.title}`}
               title={a.title}
-              className="text-muted-foreground hover:text-foreground"
+              className="text-foreground/80 hover:text-foreground"
               onClick={a.run}>
-              <a.icon />
+              <a.icon className="size-3.5" />
             </Button>
           ))}
         </span>

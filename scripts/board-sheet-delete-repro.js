@@ -106,6 +106,40 @@ async function main() {
       await click(s, `css=[data-slot="board-card-actions"] [aria-label=${J(`Put away: ${title}`)}]`);
     };
     check('keep-opens-in-the-sheet', !!(await pick('Keep this chat')), J(await sheet()));
+
+    // On hover a card's buttons take its time's place: the time hides and the
+    // buttons sit in its slot, clear of the title.
+    const cardParts = (title) => js(`(() => {
+      const btn = document.querySelector('[data-slot="board-card"][aria-label=${J(title)}]');
+      const acts = btn.parentElement.querySelector('[data-slot="board-card-actions"]');
+      const time = btn.querySelector('[data-slot="board-card-time"]');
+      const r = (el) => el.getBoundingClientRect().toJSON();
+      return {
+        card: r(btn), title: r(btn.querySelector('[data-slot="board-card-title"]')), time: r(time), acts: r(acts),
+        shown: getComputedStyle(acts).opacity, timeSeen: getComputedStyle(time).visibility, timeText: time.textContent,
+        buttons: [...acts.querySelectorAll('button')].map((b) => ({ label: b.getAttribute('aria-label'), tip: b.title, color: getComputedStyle(b).color })),
+      };
+    })()`);
+    await hover(s, 'css=[data-slot="board-page"] > div:first-child');
+    await sleep(400);
+    const before = await cardParts('Keep this chat');
+    check('at-rest-the-time-shows-and-the-buttons-do-not', before.timeSeen === 'visible' && before.shown === '0' && /^(now|\d+m)$/.test(before.timeText), J(before));
+    // Tab from the card reaches its button, which shows while it has the keyboard.
+    await js(`document.querySelector('[data-slot="board-card"][aria-label="Keep this chat"]').focus(), 1`);
+    await key(s, 'Tab');
+    await sleep(400);
+    const tabbed = await js(`({ on: document.activeElement?.getAttribute('aria-label'), shown: getComputedStyle(document.activeElement.closest('[data-slot="board-card-actions"]') || document.body).opacity })`);
+    check('tab-reaches-the-cards-button-and-shows-it', tabbed.on === 'Put away: Keep this chat' && tabbed.shown === '1', J(tabbed));
+    await js('document.activeElement?.blur(), 1');
+    await hover(s, 'css=[data-slot="board-card"][aria-label="Keep this chat"]');
+    await sleep(400);
+    const over = await cardParts('Keep this chat');
+    const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5;
+    check('on-hover-the-time-hides-and-the-buttons-show', over.timeSeen === 'hidden' && over.shown === '1', J(over));
+    check('the-buttons-sit-in-the-times-slot', over.acts.left >= over.time.left - 0.5 && over.acts.right <= over.time.right + 0.5 && over.acts.right <= over.card.right, J(over));
+    check('the-buttons-do-not-cover-the-title', apart(over.acts, over.title), J(over));
+    check('the-buttons-keep-their-labels', over.buttons.length > 0 && over.buttons.every((b) => b.label && b.tip), J(over.buttons));
+    await shot(s, path.join(SHOTS, 'fix-hover.png'));
     await putAwayOn('Keep this chat');
     await until(async () => !(await sheet()), 3000);
     check('putting-away-the-selected-card-closes-the-sheet', !(await sheet()), J(await sheet()));
