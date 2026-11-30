@@ -153,7 +153,11 @@ async function main() {
     await putAwayOn('Keep this chat');
     await until(async () => !(await sheet()), 3000);
     check('putting-away-the-selected-card-closes-the-sheet', !(await sheet()), J(await sheet()));
-    await sleep(600);
+    // The put-away toast comes once main has written the mark down, which
+    // under the harness can take a few seconds. Another toast may be on its
+    // way out meanwhile, so it is waited for by name.
+    await until(async () => (await toasts()).some((t) => /^Put away Keep this chat/.test(t)), 8000);
+    await sleep(400);
     const bare = await toastsClear();
     check('a-toast-on-the-board-covers-no-card', bare.up > 0 && bare.over.length === 0, J(bare));
     await shot(s, path.join(SHOTS, 'fix-toast-board.png'));
