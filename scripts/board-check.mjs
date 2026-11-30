@@ -15,7 +15,7 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 
 const require = createRequire(import.meta.url);
-const { LANES, RECENT_MS, laneOf, lineOf, placeOf, cardsFromRail, externalCards, board, lastTurnFailed, needsCount } = await import('../src/renderer/ui/lib/board.js');
+const { LANES, RECENT_MS, laneOf, lineOf, placeOf, cardsFromRail, externalCards, board, hiddenKey, lastTurnFailed, needsCount } = await import('../src/renderer/ui/lib/board.js');
 const { createBoard, cleanCards, parseList } = require('../src/main/board.js');
 const { Bridge } = require('../src/main/bridge.js');
 const state = require('../cli/state.js');
@@ -94,6 +94,25 @@ assert.equal(lastTurnFailed([]), false, 'no turn at all');
   ], NOW), now: NOW });
   assert.deepEqual(aged.done, [], 'a session that finished over a day ago, or never said when, is history');
   assert.deepEqual(aged.working.map((c) => c.session), ['old-busy'], 'one still working is work, however long it has run');
+}
+
+// ------------------------------------------------------------------ hiding outside cards
+
+{
+  const list = [
+    { id: 'a1b2c3d4', sessionId: 'h1', name: 'stuck', kind: 'background', state: 'blocked', startedAt: NOW - 1000 },
+    { pid: 3, sessionId: 'h2', name: 'terminal', kind: 'interactive', status: 'busy', startedAt: NOW - 1000 },
+  ];
+  const ext = externalCards(list, NOW);
+  assert.equal(hiddenKey(ext[0]), 'h1:blocked', 'a card is hidden under its session and the state it was in');
+  const hidden = new Set([hiddenKey(ext[0])]);
+  const lanes = board({ external: ext, hidden, now: NOW });
+  assert.deepEqual(Object.values(lanes).flat().map((c) => c.session), ['h2'], 'a hidden outside card is left off');
+  const moved = externalCards([{ ...list[0], state: 'working' }], NOW);
+  assert.deepEqual(board({ external: moved, hidden, now: NOW }).working.map((c) => c.session), ['h1'], 'the same session in another state comes back');
+  const sameKey = board({ local: [card({ id: 'h1', key: 'k1', session: 'h1', waiting: true, status: 'blocked' })], hidden, now: NOW });
+  assert.deepEqual(sameKey.needs.map((c) => c.key), ['k1'], 'hiding is for outside cards only: a chat here is never hidden by it');
+  assert.equal(board({ external: ext, now: NOW }).needs.length, 1, 'nothing is hidden by default');
 }
 
 // ------------------------------------------------------------------ merging

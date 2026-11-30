@@ -150,12 +150,19 @@ export function externalCards(list, now = Date.now()) {
       provider: 'claude',
       at: Number(s.startedAt) || 0,
       lane,
+      // What the CLI said, as it said it, so a card hidden in one state comes
+      // back in the next.
+      status: said,
       state: said ? `${said[0].toUpperCase()}${said.slice(1)} in ${s.kind === 'background' ? 'the background' : 'a terminal'}` : '',
       failed: said === 'failed',
     });
   }
   return out;
 }
+
+// The name an outside card is hidden under: the session and the state it was
+// in. A session that moves on to another state is a new thing to look at.
+export const hiddenKey = (card) => `${card.session}:${card.status || ''}`;
 
 /**
  * Everything on the Board, merged: this window first, then each other window,
@@ -164,9 +171,11 @@ export function externalCards(list, now = Date.now()) {
  * chat, so the window's cards are never merged with each other: two chats can
  * briefly share a session id while one is forked from the other.
  *
- * @param {{ local: object[], peers?: { pid: number, cards: object[] }[], external?: object[], now?: number }} input
+ * An outside card whose hiddenKey is in `hidden` is left off.
+ *
+ * @param {{ local: object[], peers?: { pid: number, cards: object[] }[], external?: object[], hidden?: Set<string>, now?: number }} input
  */
-export function board({ local = [], peers = [], external = [], now = Date.now() }) {
+export function board({ local = [], peers = [], external = [], hidden = new Set(), now = Date.now() }) {
   const lanes = Object.fromEntries(LANES.map((l) => [l.id, []]));
   const held = new Set();
   // Every session a card's chat ran on is that card's, so a switched chat's
@@ -187,7 +196,7 @@ export function board({ local = [], peers = [], external = [], now = Date.now() 
     hold(cards);
   }
   for (const c of external) {
-    if (held.has(c.session)) continue;
+    if (held.has(c.session) || hidden.has(hiddenKey(c))) continue;
     // An outside session that finished or went quiet more than a day ago is
     // history, not work. One that does not say when it started counts as old.
     const old = now - (c.at || 0) > RECENT_MS;
