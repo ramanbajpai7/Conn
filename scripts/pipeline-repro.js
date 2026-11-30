@@ -110,6 +110,15 @@ async function main() {
     fs.writeFileSync(path.join(dir, 'broken.yml'), BROKEN);
     fs.writeFileSync(path.join(dir, 'gatekeep.yml'), GATEKEEP);
 
+    // ---------------------------------------------------------- the page, empty
+
+    await click(s, 'Pipelines');
+    const emptyPage = await until(() => js(`document.querySelector('[data-slot="pipelines-page"]')?.innerText || ''`).then((t) => /No pipeline runs yet/.test(t) && t));
+    check('the-rail-row-opens-an-empty-pipelines-page', !!emptyPage, J(await js(`document.body.innerText.slice(0, 300)`)));
+    check('it-says-where-saved-pipelines-live', (emptyPage || '').includes('.conn/pipelines/') && (emptyPage || '').includes(dir), J(emptyPage));
+    await key(s, 'Escape');
+    check('escape-closes-it', !!(await until(() => js(`!document.querySelector('[data-slot="pipelines-page"]')`))), 'still open');
+
     // ---------------------------------------------------------- launching
 
     await key(s, 'Ctrl+K');
