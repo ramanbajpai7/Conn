@@ -111,10 +111,17 @@ async function capture() {
     return resolvedPath;
   }
   const asked = await askShell(process.env.SHELL || '/bin/sh');
-  captured = asked || {};
-  resolvedPath = asked?.PATH
-    ? merge(asked.PATH.split(path.delimiter), current)
-    : (process.env.PATH || '');
+  // A slow or broken profile must not discard a working environment on
+  // window focus. Treat output without a PATH as an incomplete capture too.
+  if (!asked?.PATH?.trim()) {
+    if (captured === null) {
+      captured = {};
+      resolvedPath = process.env.PATH || '';
+    }
+    return resolvedPath;
+  }
+  captured = asked;
+  resolvedPath = merge(asked.PATH.split(path.delimiter), current);
   return resolvedPath;
 }
 
