@@ -465,6 +465,14 @@ html.gsap .mode-thumb { transition: none; }
 .faq-icon::after { transform: rotate(90deg); }
 .faq details[open] .faq-icon::after { transform: rotate(0); }
 .faq details p { padding: 0 0 22px; max-width: 60ch; font-size: 15.5px; color: var(--text-3); }
+
+/* ---------- featured on ---------- */
+.featured { padding: 64px 0; border-top: 1px solid var(--line); }
+.featured-list { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px 40px; }
+.featured-list a { display: block; border-radius: 8px; opacity: 0.85; transition: opacity 0.2s; }
+.featured-list a:hover, .featured-list a:focus-visible { opacity: 1; }
+.featured-list img { display: block; }
+
 @media (max-width: 820px) { .faq-grid { grid-template-columns: 1fr; gap: 8px; } }
 
 /* ---------- final ---------- */
