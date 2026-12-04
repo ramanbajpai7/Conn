@@ -9,7 +9,9 @@ Static landing page. No build and no package. Two scripts load with `defer`, and
 - `download.js` detects the visitor's platform, reads the latest GitHub release, and fills in links, file names, sizes and the version. It also plays the download button animation and runs the copy buttons.
 - `page.js` runs the hero demo loop, the permission mode tabs and the scroll reveals. It also reads the repo's star count from the GitHub API and shows it in each `[data-stars]` badge. The badges stay hidden if the request fails or the count is zero. It adds `motion` to `<html>` unless the visitor prefers reduced motion. Every motion rule in the CSS is scoped to `html.motion`, so without it the page renders still and complete.
 - `og.png` is the 1200x630 social preview image.
-- `_headers` sets cache headers on Netlify. `vercel.json` and `.htaccess` do the same on Vercel and Hostinger.
+- `pricing.html`, `privacy.html`, `terms.html` and `contact.html` are the footer pages. Netlify serves each at its path without `.html`. They share the homepage's header, footer, inline theme script and `page.js`, so a change to any of those goes in all five files. If you edit the inline theme script, update its `sha256-` hash in `_headers`.
+- `robots.txt`, `sitemap.xml` and `llms.txt` are for crawlers and AI agents. Add a new page to `sitemap.xml` and `llms.txt`.
+- `_headers` sets cache and security headers on Netlify, including a report-only Content-Security-Policy. `vercel.json` and `.htaccess` set cache headers on Vercel and Hostinger.
 - `favicon.png` is the tab icon.
 
 Edit visitor copy in `index.html`. Change an install command in `code#cmd-linux` or `code#cmd-windows`. Every copy button reads its command from the element named in `data-copy`. Do not add a macOS command.

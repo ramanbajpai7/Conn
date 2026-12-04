@@ -1,0 +1,19 @@
+# Conn
+
+> Conn is a free, open-source desktop app (MIT) for 64-bit Linux and Windows that puts your coding agent next to your shell and a live browser it can drive. The agent edits the code, opens the page, looks at it and checks its own work. It runs the agent you already use (Claude Code, Codex, Cursor, Grok, OpenCode or Copilot), with no API key and no new plan. An Android companion app lets you chat with the same sessions from your phone.
+
+## Key pages
+
+- [Home](https://getconn.netlify.app/): what Conn does, features, downloads and FAQ
+- [Pricing](https://getconn.netlify.app/pricing): Conn is free; one plan with every feature
+- [Docs](https://github.com/umarbashirr/Conn#readme): install, quick start and the user guide
+- [Releases](https://github.com/umarbashirr/Conn/releases): downloads for Linux, Windows and Android
+- [Contact](https://getconn.netlify.app/contact): email and GitHub Issues
+- [Privacy](https://getconn.netlify.app/privacy): no telemetry, no accounts, no cookies
+- [Terms](https://getconn.netlify.app/terms): terms of service
+
+## Features
+
+- [Browser pane](https://getconn.netlify.app/#features): the agent drives a real browser, takes screenshots and verifies its changes
+- [CLI and MCP](https://getconn.netlify.app/#cli): any shell or MCP client can drive Conn's browser
+- [Source code](https://github.com/umarbashirr/Conn): MIT-licensed repository
