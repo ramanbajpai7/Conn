@@ -25,9 +25,11 @@ import { Switch } from '@/components/ui/switch';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
-import { TeammateAvatar } from '@/components/teammate-avatar';
+import { MarkGlyph, TeammateAvatar } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
-import { COLORS, INSTRUCTIONS_MAX, NAME_MAX, clip, problems } from '../../../shared/teammate.js';
+import {
+  COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, ROLE_MAX, clip, colorOf, markOf, problems,
+} from '../../../shared/teammate.js';
 import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
 } from '../shell/teammates-store.js';
@@ -45,7 +47,9 @@ function blank() {
   const settings = window.conn?.settings?.snapshot?.() || {};
   return {
     name: '',
+    role: '',
     color: null,
+    mark: null,
     provider: settings.agent?.provider || 'claude',
     model: '',
     mode: settings.agent?.mode || 'ask',
@@ -63,8 +67,21 @@ export function TeammateEditor() {
   return editor ? <EditorDialog key={editor.teammate?.id || 'new'} editing={editor.teammate} /> : null;
 }
 
+/* A new teammate starts on the first colour and the first mark nobody has,
+   so the first twelve never share either unless someone picks it. */
+function firstFree(others) {
+  const color = COLORS.find((c) => !others.some((t) => t.color === c.id))?.id || COLORS[others.length % COLORS.length].id;
+  const mark = MARKS.find((m) => !others.some((t) => t.mark === m)) || MARKS[others.length % MARKS.length];
+  return { color, mark };
+}
+
 function EditorDialog({ editing }) {
-  const [form, setForm] = useState(() => (editing ? { ...editing } : blank()));
+  const [form, setForm] = useState(() => {
+    if (editing) return { ...editing, color: colorOf(editing.color, editing.id), mark: markOf(editing.mark, editing.id) };
+    return { ...blank(), ...firstFree(teammatesState().list) };
+  });
+  // The mark to go back to when Initials is switched off again.
+  const [lastMark, setLastMark] = useState(() => (form.mark && form.mark !== 'initials' ? form.mark : MARKS[0]));
   const [catalog, setCatalog] = useState({ providers: [], models: [] });
   // Errors show once a save has been tried, then follow the typing, so the
   // form does not open on a wall of red.
@@ -130,12 +147,11 @@ function EditorDialog({ editing }) {
     if (problems(form, others) || mountProblem || saving) return;
     setSaving(true);
     const body = {
-      name: form.name, provider: form.provider, model: form.model, mode: form.mode,
+      name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions,
       // Docker being away today does not take the computer off a teammate
       // that had one; only the switch does.
       computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
-      ...(form.color && { color: form.color }),
     };
     const res = editing
       ? await window.conn.teammates.update(editing.id, body).catch((err) => ({ error: err.message }))
@@ -150,13 +166,12 @@ function EditorDialog({ editing }) {
     if (!editing && res?.teammate) window.connChat?.startTeammate?.(res.teammate);
   };
 
-  // The swatch a new teammate will get if none is picked: main gives it the
-  // first hue nobody has, and the preview says so.
-  const color = form.color || COLORS.find((c) => !others.some((t) => t.color === c.id))?.id || COLORS[0].id;
+  const initialsOn = form.mark === 'initials';
+  const pickMark = (mark) => { setLastMark(mark); set('mark')(mark); };
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) closeEditor(); }}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100vh-48px)] overflow-y-auto sm:max-w-[660px]">
         <form onSubmit={save} className="flex flex-col gap-4" noValidate>
           <DialogHeader>
             <DialogTitle>{editing ? `Edit ${editing.name}` : 'New teammate'}</DialogTitle>
@@ -165,43 +180,112 @@ function EditorDialog({ editing }) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex items-start gap-3">
-            <TeammateAvatar teammate={{ name: form.name || '?', color }} size={44} className="mt-6" />
-            <Field data-invalid={!!errors.name || undefined} className="gap-1.5">
-              <FieldLabel htmlFor="teammate-name">Name</FieldLabel>
-              <Input
-                id="teammate-name"
-                autoFocus
-                value={form.name}
-                placeholder="Ada"
-                aria-invalid={!!errors.name || undefined}
-                // Held to the limit in characters, the unit main counts in;
-                // maxLength counts UTF-16 units and lets half an emoji through.
-                onChange={(e) => set('name')(clip(e.target.value, NAME_MAX))} />
-              {errors.name && <FieldError className="text-[12px]">{errors.name}</FieldError>}
-            </Field>
+          {/* Who it is, on top: a live preview beside the name, role, colour
+              and mark. What it runs on comes after. */}
+          <div className="grid grid-cols-[176px_minmax(0,1fr)] gap-5">
+            <div
+              data-slot="avatar-preview"
+              className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-list px-3 py-6 text-center">
+              <TeammateAvatar teammate={{ id: editing?.id, name: form.name || '?', color: form.color, mark: form.mark }} size={88} className="mb-2.5" />
+              <b className="max-w-full truncate text-[15px] font-semibold">{form.name.trim() || 'New teammate'}</b>
+              <span className="max-w-full truncate text-[12.5px] text-fg-3">{form.role.trim() || 'Role'}</span>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <Field data-invalid={!!errors.name || undefined} className="gap-1.5">
+                  <FieldLabel htmlFor="teammate-name">Name</FieldLabel>
+                  <Input
+                    id="teammate-name"
+                    autoFocus
+                    value={form.name}
+                    placeholder="Ada"
+                    aria-invalid={!!errors.name || undefined}
+                    // Held to the limit in characters, the unit main counts in;
+                    // maxLength counts UTF-16 units and lets half an emoji through.
+                    onChange={(e) => set('name')(clip(e.target.value, NAME_MAX))} />
+                  {errors.name && <FieldError className="text-[12px]">{errors.name}</FieldError>}
+                </Field>
+                <Field data-invalid={!!errors.role || undefined} className="gap-1.5">
+                  <FieldLabel htmlFor="teammate-role">Role</FieldLabel>
+                  <Input
+                    id="teammate-role"
+                    value={form.role || ''}
+                    placeholder="Frontend"
+                    aria-invalid={!!errors.role || undefined}
+                    onChange={(e) => set('role')(clip(e.target.value, ROLE_MAX))} />
+                  {errors.role && <FieldError className="text-[12px]">{errors.role}</FieldError>}
+                </Field>
+              </div>
+
+              <Field className="gap-1.5">
+                <FieldLabel>Colour</FieldLabel>
+                <div role="radiogroup" aria-label="Avatar colour" className="grid grid-cols-12 gap-2 px-0.5 py-1">
+                  {COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.color === c.id}
+                      aria-label={c.name}
+                      title={c.name}
+                      onClick={() => set('color')(c.id)}
+                      className={cn(
+                        'aspect-square cursor-pointer rounded-full transition-transform hover:scale-110',
+                        form.color === c.id && 'shadow-[0_0_0_2px_hsl(var(--sheet)),0_0_0_4px_var(--c)]',
+                      )}
+                      style={{ '--c': c.hex, backgroundColor: c.hex }} />
+                  ))}
+                </div>
+              </Field>
+
+              <Field className="gap-1.5">
+                <div className="flex items-center justify-between">
+                  <FieldLabel>Mark</FieldLabel>
+                  <div role="radiogroup" aria-label="Avatar shows" className="inline-flex rounded-full border border-line p-0.5 text-[12px]">
+                    {[['Mark', false], ['Initials', true]].map(([label, ini]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        role="radio"
+                        aria-checked={initialsOn === ini}
+                        onClick={() => set('mark')(ini ? 'initials' : lastMark)}
+                        className={cn(
+                          'h-6 cursor-pointer rounded-full px-2.5 transition-colors',
+                          initialsOn === ini ? 'bg-raised text-fg shadow-[inset_0_0_0_1px_hsl(var(--line))]' : 'text-fg-3 hover:text-fg-2',
+                        )}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Avatar mark"
+                  aria-disabled={initialsOn || undefined}
+                  className={cn('grid grid-cols-6 gap-2 transition-opacity', initialsOn && 'opacity-40')}>
+                  {MARKS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={!initialsOn && form.mark === m}
+                      aria-label={m}
+                      title={m}
+                      onClick={() => pickMark(m)}
+                      className={cn(
+                        'grid h-11 cursor-pointer place-items-center rounded-[10px] border border-line text-fg-2 transition-colors hover:bg-hover hover:text-fg',
+                        !initialsOn && form.mark === m && 'border-brand bg-brand/10 text-fg',
+                      )}>
+                      <MarkGlyph mark={m} className="size-[22px]" />
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            </div>
           </div>
 
-          <Field className="gap-1.5">
-            <FieldLabel>Avatar colour</FieldLabel>
-            <div role="radiogroup" aria-label="Avatar colour" className="flex flex-wrap gap-2">
-              {COLORS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={color === c.id}
-                  aria-label={c.id}
-                  title={c.id}
-                  onClick={() => set('color')(c.id)}
-                  className={cn(
-                    'size-6 cursor-pointer rounded-full ring-offset-2 ring-offset-background transition-shadow',
-                    color === c.id ? 'ring-2 ring-foreground/70' : 'hover:ring-2 hover:ring-foreground/25',
-                  )}
-                  style={{ backgroundColor: c.hex }} />
-              ))}
-            </div>
-          </Field>
+          <div className="h-px bg-line" />
 
           <div className="grid grid-cols-3 gap-3">
             <Field className="gap-1.5">
@@ -303,7 +387,13 @@ function EditorDialog({ editing }) {
 
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>
-            <Button type="submit" disabled={saving || !!mountProblem}>{editing ? 'Save' : 'Add teammate'}</Button>
+            <Button
+              type="submit"
+              disabled={saving || !!mountProblem}
+              style={{ backgroundColor: COLORS.find((c) => c.id === form.color)?.hex }}
+              className="text-white hover:opacity-90">
+              {editing ? 'Save' : 'Add teammate'}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

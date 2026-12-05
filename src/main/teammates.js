@@ -77,7 +77,10 @@ class Teammates extends EventEmitter {
     return normalize({
       id: base.id,
       name: pick('name'),
+      role: pick('role'),
       color: pick('color'),
+      mark: pick('mark'),
+      pinned: pick('pinned'),
       provider: pick('provider'),
       model: pick('model'),
       mode: pick('mode'),

@@ -1,7 +1,8 @@
-/* The chat rail. Teammates first, one row each the way a messenger lists
-   people: a face, a name, and the last thing they said. Then one section per
-   open project, each holding that folder's chats that belong to no teammate,
-   newest first. The folder you worked in last sits on top.
+/* The conversation list. Search and a "+" up top; the teammates you pinned as
+   large faces; filter tabs; then one list: teammates first, one row each the
+   way a messenger lists people (a face, a name, a role, the last thing they
+   said), then one section per open project holding that folder's chats that
+   belong to no teammate, newest first.
 
    The shadcn Sidebar runs with collapsible="none": the resizable panel around
    it owns the width and the collapsing, so all this needs from the component is
@@ -11,15 +12,18 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { RENAME_MAX } from '../../../shared/chat-title';
 import { useCommandState } from 'cmdk';
 import {
-  CheckCheckIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, EllipsisIcon, FolderIcon, FolderMinusIcon, GitForkIcon,
-  FolderOpenIcon, FolderPlusIcon, LoaderCircleIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SearchIcon, SquarePenIcon, Trash2Icon, UserRoundPlusIcon,
+  CheckCheckIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, EllipsisIcon, FolderIcon, FolderMinusIcon, FolderOpenIcon,
+  FolderPlusIcon, GitForkIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SearchIcon, SquarePenIcon,
+  Trash2Icon, UserRoundPlusIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { railBadge } from './chat-attention.js';
 import { IDLE } from '@/lib/activity';
+import { formatChord, keyOf } from '@/lib/keys';
 import { cn } from '@/lib/utils';
+import { useSettings } from '../useSettings';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
@@ -28,7 +32,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger,
@@ -52,10 +56,10 @@ import { closeProject, needsFolder, openFolder, project } from '../../project.js
 import { shortPath, useProject } from '../useProject.js';
 import {
   activeKey, activeProject, canMarkDone, doneOpen, forgetPin, getRailVersion, grouped, isDone, isPinned, isProjectPinned, isSaved, markAllDone, markDone,
-  pinChat, pinProject, projectOpen, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats, teammateLatest,
+  pinChat, pinProject, projectOpen, railFilter, refreshRail, relative, setDoneOpen, setProjectOpen, setRailFilter, subscribeRail, teammateChats, teammateLatest,
 } from './rail-store';
 import { toast } from './toast';
-import { TeammateAvatar } from '@/components/teammate-avatar';
+import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
@@ -69,9 +73,6 @@ import { computerOf, getComputersVersion, isRunning, loadComputer, subscribeComp
 const focusComposer = () =>
   requestAnimationFrame(() => window.connChat?.focusComposer?.());
 
-/* Starting a chat in a folder by name rather than in whichever one the window
-   is looking at. The folder is unfolded on the way: a chat whose row lands in a
-   shut group is a chat that looks like it was never made. */
 /* The repository a worktree folder belongs to, by where Conn and Claude Code
    put them (<repo>/.claude/worktrees/<name>), so the rail can say "of shop"
    rather than show the worktree as a project of its own. */
@@ -80,6 +81,9 @@ function worktreeOf(dir) {
   return m ? `of ${m[1]}` : null;
 }
 
+/* Starting a chat in a folder by name rather than in whichever one the window
+   is looking at. The folder is unfolded on the way: a chat whose row lands in a
+   shut group is a chat that looks like it was never made. */
 function startChatIn(dir) {
   if (!dir) return;
   setProjectOpen(dir, true);
@@ -92,25 +96,6 @@ function startChatIn(dir) {
    New chat from one starts another. */
 const hereDir = () => activeProject() || project.focused || project.dir;
 
-// The icon row's buttons. 32px squares, so five fit across the narrowest rail.
-function RailIcon({ title, active = false, className, onClick, children }) {
-  return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      aria-pressed={active || undefined}
-      onClick={onClick}
-      className={cn(
-        'relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground [&>svg]:size-4',
-        active && 'bg-sidebar-accent text-sidebar-foreground',
-        className,
-      )}>
-      {children}
-    </button>
-  );
-}
-
 function useRail() {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
   // The store owns which folders are open and what is in them, including the
@@ -118,25 +103,99 @@ function useRail() {
   useEffect(() => { refreshRail(); loadTeammates(); }, []);
 }
 
-/* One teammate, as a messenger draws a contact. The face carries whether any
-   of its chats is working, waiting on you, or finished while you were away,
-   the same three states a chat row's dot shows. The second line is what that
-   chat is doing now, or failing that the last thing the teammate said, or
-   failing that what it runs on, for a teammate nobody has talked to yet.
+// The pinned strip holds this many; a fifth pin waits for a free place.
+const PIN_MAX = 4;
 
-   A click opens its newest chat. A teammate with none gets a new one in its
-   folder, which is opened first if this window does not have it. */
+/* What a teammate is doing, from its chats: waiting on you beats working,
+   which beats a failed run, which beats finished while you were away. The
+   same states a chat row shows. */
 function teammateState(chats) {
   const waiting = chats.find((c) => c.activity?.state === 'waiting' || c.waiting);
   if (waiting) return { state: 'waiting', chat: waiting };
   const busy = chats.find((c) => railBadge(c)?.tone === 'busy');
   if (busy) return { state: 'working', chat: busy };
+  const failed = chats.find((c) => c.failed);
+  if (failed) return { state: 'failed', chat: failed };
   const finished = chats.find((c) => c.activity?.state === 'finished');
   if (finished) return { state: 'finished', chat: finished };
   return { state: 'idle', chat: null };
 }
 
-function TeammateRow({ teammate, current, onDelete }) {
+/* A teammate's newest chat, wherever it ran. One in a folder the window has
+   not got is reached by opening that folder first; the rail then lists it,
+   with the agent it ran on, and it opens like any other. With none, a new
+   one. */
+async function openTeammate(teammate) {
+  let chat = teammateChats(teammate.id)[0] || null;
+  const stored = teammateLatest(teammate.id);
+  if (!chat && stored?.dir) {
+    const res = await window.conn.project.open({ dir: stored.dir }).catch((e) => ({ error: e.message }));
+    if (res?.error) toast(`Could not open ${teammate.name}'s folder`, res.error, [{ label: 'OK' }]);
+    await refreshRail();
+    chat = teammateChats(teammate.id)[0] || null;
+  }
+  if (chat) window.connChat?.open(chat);
+  else await window.connChat?.startTeammate(teammate);
+  focusComposer();
+}
+
+async function pinTeammate(teammate, on) {
+  const res = await window.conn.teammates.update(teammate.id, { pinned: on }).catch((e) => ({ error: e.message }));
+  const error = res?.error || (res?.fields && Object.values(res.fields)[0]);
+  if (error) toast(`Could not ${on ? 'pin' : 'unpin'} ${teammate.name}`, error, [{ label: 'OK' }]);
+}
+
+/* The one mark at a row's end. Working has none: the ring on the face says
+   it. Finished while you were away is the unread dot. */
+function StatusMark({ state, done = false }) {
+  if (state === 'waiting') {
+    return <span data-slot="needs-dot" aria-label="Needs you" className="mx-[3px] size-2 shrink-0 rounded-full bg-needs shadow-[0_0_0_3px_hsl(var(--needs)/.22)]" />;
+  }
+  if (state === 'failed') return <span data-slot="failed-mark" aria-label="Failed" className="mx-[3px] size-2 shrink-0 rounded-full bg-failed" />;
+  if (state === 'finished') return <span data-slot="finished-dot" aria-label="Unread" className="mx-[3px] size-2 shrink-0 rounded-full bg-info" />;
+  if (done) return <CircleCheckIcon aria-label="Completed" className="size-3.5 shrink-0 text-fg-3" />;
+  return null;
+}
+
+const LINE_TONE = {
+  working: 'text-working',
+  waiting: 'text-needs',
+  failed: 'text-failed',
+};
+
+function TeammateMenu({ teammate, onDelete, pinFull }) {
+  const fresh = () => { window.connChat?.startTeammate(teammate); focusComposer(); };
+  return (
+    <ContextMenuContent>
+      <ContextMenuItem onSelect={fresh}>
+        <SquarePenIcon />
+        New conversation
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!teammate.pinned && pinFull} onSelect={() => pinTeammate(teammate, !teammate.pinned)}>
+        {teammate.pinned ? <PinOffIcon /> : <PinIcon />}
+        {teammate.pinned ? 'Unpin' : pinFull ? `Pin (${PIN_MAX} pinned already)` : 'Pin'}
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => openEditor(teammate)}>
+        <PencilIcon />
+        Edit
+      </ContextMenuItem>
+      {onDelete && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onSelect={() => onDelete(teammate)}>
+            <Trash2Icon />
+            Delete
+          </ContextMenuItem>
+        </>
+      )}
+    </ContextMenuContent>
+  );
+}
+
+/* One teammate, as a messenger draws a contact. The second line is what its
+   chat is doing now, or failing that the last thing the teammate said, or
+   failing that what it runs on, for a teammate nobody has talked to yet. */
+function TeammateRow({ teammate, current, onDelete, pinFull }) {
   useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
   const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open, so
@@ -144,26 +203,9 @@ function TeammateRow({ teammate, current, onDelete }) {
   const stored = teammateLatest(teammate.id);
   const latest = chats[0] || (stored ? { ...stored, project: stored.dir } : null);
   const { state, chat: loud } = teammateState(chats);
-  const pinned = chats.some(isPinned);
   const line = (state === 'working' || state === 'waiting') && loud?.activity?.line
     ? loud.activity.line
     : latest?.reply || latest?.title || runsOn(teammate);
-  /* The newest chat, wherever it ran. One in a folder the window has not got
-     is reached by opening that folder first; the rail then lists it, with the
-     agent it ran on, and it opens like any other. With none, a new one. */
-  const open = async () => {
-    let chat = chats[0] || null;
-    if (!chat && stored?.dir) {
-      const res = await window.conn.project.open({ dir: stored.dir }).catch((e) => ({ error: e.message }));
-      if (res?.error) toast(`Could not open ${teammate.name}'s folder`, res.error, [{ label: 'OK' }]);
-      await refreshRail();
-      chat = teammateChats(teammate.id)[0] || null;
-    }
-    if (chat) window.connChat?.open(chat);
-    else await window.connChat?.startTeammate(teammate);
-    focusComposer();
-  };
-  const fresh = () => { window.connChat?.startTeammate(teammate); focusComposer(); };
 
   return (
     <ContextMenu>
@@ -174,41 +216,75 @@ function TeammateRow({ teammate, current, onDelete }) {
             title={teammate.name}
             data-teammate={teammate.id}
             data-activity={state}
-            className="h-[52px] gap-2.5 px-2 text-[13px]"
-            onClick={open}>
-            <TeammateAvatar teammate={teammate} size={32} state={state} computer={isRunning(teammate.id)} />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate font-medium">{teammate.name}</span>
-                {pinned && <PinIcon aria-label="Has a pinned chat" className="!size-3 shrink-0 text-muted-foreground" />}
+            className="h-auto gap-[11px] rounded-[10px] px-2.5 py-2 font-normal data-[active=true]:font-normal"
+            onClick={() => openTeammate(teammate)}>
+            <TeammateAvatar teammate={teammate} size={36} state={state} computer={isRunning(teammate.id)} />
+            <span className="flex min-w-0 flex-1 flex-col gap-px">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate text-[14px] font-medium tracking-[-0.005em]">{teammate.name}</span>
+                {teammate.role && (
+                  <span data-slot="role-chip" className="inline-flex h-[18px] max-w-[45%] shrink items-center rounded-full border border-line px-1.5 text-[11px] text-fg-3">
+                    <span className="truncate">{teammate.role}</span>
+                  </span>
+                )}
                 {latest?.at > 0 && (
-                  <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{relative(latest.at)}</span>
+                  <span className="ml-auto shrink-0 pl-1.5 text-[11.5px] text-fg-3 tabular-nums">{relative(latest.at)}</span>
                 )}
               </span>
-              <span
-                data-slot="teammate-line"
-                className={cn('truncate text-[12px] font-normal', LINE_TONE[state] || 'text-muted-foreground')}>
-                {line}
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  data-slot="teammate-line"
+                  className={cn('min-w-0 flex-1 truncate text-[13px]', LINE_TONE[state] || (state === 'finished' ? 'text-fg' : 'text-fg-2'))}>
+                  {line}
+                </span>
+                <StatusMark state={state} />
               </span>
             </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem onSelect={fresh}>
-          <SquarePenIcon />
-          New conversation
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={() => openEditor(teammate)}>
-          <PencilIcon />
-          Edit
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem variant="destructive" onSelect={() => onDelete(teammate)}>
-          <Trash2Icon />
-          Delete
-        </ContextMenuItem>
-      </ContextMenuContent>
+      <TeammateMenu teammate={teammate} onDelete={onDelete} pinFull={pinFull} />
+    </ContextMenu>
+  );
+}
+
+/* The pinned teammates, as large faces across the top. Not a row: it has no
+   data-teammate, so anything looking a teammate up by id finds its row. */
+function PinnedStrip({ list, active }) {
+  const pins = list.filter((t) => t.pinned).slice(0, PIN_MAX);
+  if (!pins.length) return null;
+  return (
+    <div data-slot="pinned-teammates" className="flex gap-1.5 px-3 pt-2.5 pb-1.5">
+      {pins.map((t) => <PinnedTeammate key={t.id} teammate={t} current={active === t.id} />)}
+    </div>
+  );
+}
+
+function PinnedTeammate({ teammate, current }) {
+  useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
+  const { state } = teammateState(teammateChats(teammate.id));
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <button
+          type="button"
+          data-pinned-teammate={teammate.id}
+          title={teammate.name}
+          aria-label={`${teammate.name}, pinned`}
+          aria-current={current || undefined}
+          onClick={() => openTeammate(teammate)}
+          className={cn(
+            'relative flex w-16 shrink-0 cursor-pointer flex-col items-center gap-[7px] rounded-[10px] pt-2 pb-1.5 transition-colors hover:bg-hover',
+            current && 'bg-hover',
+          )}>
+          <TeammateAvatar teammate={teammate} size={44} state={state} computer={isRunning(teammate.id)} />
+          {state === 'finished' && (
+            <span aria-label="Unread" className="absolute top-1 right-2 size-[11px] rounded-full bg-info ring-2 ring-list" />
+          )}
+          <span className={cn('max-w-[60px] truncate text-[12px]', current ? 'text-fg' : 'text-fg-2')}>{teammate.name}</span>
+        </button>
+      </ContextMenuTrigger>
+      <TeammateMenu teammate={teammate} pinFull={false} />
     </ContextMenu>
   );
 }
@@ -217,40 +293,36 @@ function TeammateRow({ teammate, current, onDelete }) {
 // twenty would otherwise push the projects off the bottom of the rail.
 const TEAM_FOLD = 'conn:teammates';
 
-function Teammates({ onDelete }) {
-  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
-  const { list, active } = teammatesState();
+function Teammates({ list, onDelete, only }) {
+  const { active } = teammatesState();
   const open = projectOpen(TEAM_FOLD);
-  // Whose computer is running, for the mark on the face. Asked once per
-  // teammate with one; main pushes every change after that.
-  const withComputer = list.filter((t) => t.computer).map((t) => t.id).join(',');
-  useEffect(() => {
-    for (const id of withComputer.split(',').filter(Boolean)) if (!computerOf(id)) loadComputer(id);
-  }, [withComputer]);
+  const pinFull = list.filter((t) => t.pinned).length >= PIN_MAX;
+  const shown = only ? list.filter((t) => only.has(t.id)) : list;
+  if (only && !shown.length) return null;
 
   return (
     <Collapsible asChild open={open} onOpenChange={(next) => setProjectOpen(TEAM_FOLD, next)}>
-      <SidebarGroup className="group/team gap-0.5">
-        <SidebarGroupLabel asChild className={cn(GROUP_LABEL, 'cursor-pointer hover:text-sidebar-foreground')}>
+      <SidebarGroup className="group/team gap-0.5 px-1.5 py-1">
+        <SidebarGroupLabel asChild className={cn(SECTION_LABEL, 'cursor-pointer hover:text-fg-2')}>
           <CollapsibleTrigger data-slot="teammates-fold">
             Teammates
-            {!!list.length && <span className="ml-1.5 tabular-nums text-muted-foreground/70">{list.length}</span>}
+            {!!shown.length && <span className="ml-1.5 font-normal tabular-nums text-fg-3/80">{shown.length}</span>}
             <ChevronRightIcon className="ml-1 !size-3 transition-transform group-data-[state=open]/team:rotate-90" />
           </CollapsibleTrigger>
         </SidebarGroupLabel>
-        <SidebarGroupAction className={GROUP_ACTION} title="New teammate" onClick={() => openEditor()}>
+        <SidebarGroupAction className={SECTION_ACTION} title="New teammate" aria-label="New teammate" onClick={() => openEditor()}>
           <PlusIcon />
         </SidebarGroupAction>
         <CollapsibleContent asChild>
           <SidebarGroupContent>
-            {list.length ? (
+            {shown.length ? (
               <SidebarMenu className="gap-px">
-                {list.map((t) => (
-                  <TeammateRow key={t.id} teammate={t} current={active === t.id} onDelete={onDelete} />
+                {shown.map((t) => (
+                  <TeammateRow key={t.id} teammate={t} current={active === t.id} onDelete={onDelete} pinFull={pinFull} />
                 ))}
               </SidebarMenu>
             ) : (
-              <div className="flex flex-col items-start gap-1.5 px-2 py-1 text-[12px] text-muted-foreground">
+              <div className="flex flex-col items-start gap-1.5 px-2.5 py-1 text-[12px] text-fg-3">
                 <span>Agents you talk to by name.</span>
                 <Button variant="outline" size="xs" onClick={() => openEditor()}>
                   <UserRoundPlusIcon />
@@ -334,36 +406,38 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
 }
 
 // Chats hang off their folder by the indent alone.
-const SUB = 'mx-0 ml-4 border-l-0 px-0 pr-0';
+const SUB = 'mx-0 ml-3 border-l-0 px-0 pr-0';
 
-// The root font is 13px, so text-xs comes out under 10px. Sizes here are pixels.
-const ROW = 'h-9 text-[13px]';
-const GROUP_LABEL = 'h-8 font-normal text-[12px] text-muted-foreground';
-const GROUP_ACTION = 'top-3 text-sidebar-foreground/60 hover:text-sidebar-foreground [&>svg]:size-3.5';
-
-const LINE_TONE = {
-  working: 'text-working/85',
-  waiting: 'text-needs/85',
-  finished: 'text-muted-foreground',
-};
-
-const TALL = 'h-[46px] items-start py-1.5';
+const SECTION_LABEL = 'h-8 px-2.5 text-[11.5px] font-medium text-fg-3';
+const SECTION_ACTION = 'top-[5px] right-2.5 size-[22px] text-fg-3 hover:bg-hover hover:text-fg [&>svg]:size-3.5';
 
 // The hover actions float over the row's end on a fade, so the row does not
 // keep the sidebar's room for them. The age then ends where the folder's does.
 const ROW_END = 'group-has-data-[sidebar=menu-action]/menu-item:pr-2';
-const TALL_ACTION = 'peer-data-[size=default]/menu-button:top-0.5';
+const ACTION_TOP = 'peer-data-[size=default]/menu-button:top-[7px]';
+
+/* What a chat row's tile and mark say: waiting on you, working, failed, or
+   finished while you were away. */
+function chatState(chat) {
+  const activity = chat.activity ?? IDLE;
+  if (activity.state === 'waiting' || chat.waiting) return 'waiting';
+  if (railBadge(chat)?.tone === 'busy') return 'working';
+  if (chat.failed) return 'failed';
+  if (activity.state === 'finished') return 'finished';
+  return 'idle';
+}
 
 function Row({ chat, current, onDelete, onRename }) {
   const done = isDone(chat);
   const saved = isSaved(chat);
   const pinned = isPinned(chat);
   const badge = railBadge(chat);
-  const working = badge?.tone === 'busy';
   const activity = chat.activity ?? IDLE;
-  const tall = activity.state !== 'idle';
-  // The spinner and the line already say working, so only waiting and a count
-  // of what runs in the background earn a chip beside the line.
+  const state = chatState(chat);
+  const live = activity.state !== 'idle' && !!activity.line;
+  const preview = !live && chat.reply;
+  // The ring and the line already say working, so only waiting and a count of
+  // what runs in the background earn a chip beside the line.
   const chip = badge && (badge.tone === 'wait' || chat.agents > 0 || chat.shells > 0);
 
   return (
@@ -374,35 +448,27 @@ function Row({ chat, current, onDelete, onRename }) {
             isActive={current}
             title={chat.title}
             data-activity={activity.state}
-            className={cn(ROW, ROW_END, tall && TALL)}
+            className={cn('h-auto min-h-10 gap-2.5 rounded-[10px] py-1.5 pl-2.5 font-normal data-[active=true]:font-normal', ROW_END)}
             onClick={() => window.connChat?.open(chat)}>
-            <span className="flex h-lh w-3.5 shrink-0 items-center justify-center">
-              {working ? (
-                <LoaderCircleIcon className="size-3.5 animate-spin text-working" />
-              ) : activity.state === 'finished' ? (
-                <span data-slot="finished-dot" aria-hidden className="size-2 rounded-full bg-[hsl(var(--token-conn))]" />
-              ) : activity.state === 'waiting' ? (
-                <span aria-hidden className="size-2 rounded-full bg-needs" />
-              ) : pinned ? (
-                <PinIcon className="size-3.5 text-muted-foreground" />
-              ) : done ? (
-                <CircleCheckIcon className="size-3.5 text-muted-foreground" />
-              ) : (
-                <span
-                  aria-hidden
-                  className={cn('size-1.5 rounded-full', current ? 'bg-sidebar-foreground' : 'bg-sidebar-foreground/30')} />
-              )}
-            </span>
+            <ProviderTile provider={chat.agent || chat.provider} size={28} state={state === 'finished' ? 'idle' : state} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">{relative(chat.at)}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 flex-1 truncate text-[13.5px]">{chat.title}</span>
+                {pinned && <PinIcon aria-label="Pinned" className="size-3 shrink-0 text-fg-3" />}
+                <span className="shrink-0 text-[11px] text-fg-3 tabular-nums transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">{relative(chat.at)}</span>
+                {!live && !preview && <StatusMark state={state} done={done} />}
               </span>
-              {tall && (
-                <span className="flex items-center gap-2">
-                  <span data-slot="activity-line" className={cn('min-w-0 flex-1 truncate text-[11px] font-normal', LINE_TONE[activity.state])}>
-                    {activity.line}
-                  </span>
+              {(live || preview) && (
+                <span className="flex min-w-0 items-center gap-2">
+                  {live ? (
+                    <span data-slot="activity-line" className={cn('min-w-0 flex-1 truncate text-[12.5px]', LINE_TONE[state] || 'text-fg-3')}>
+                      {activity.line}
+                    </span>
+                  ) : (
+                    <span data-slot="chat-preview" className={cn('min-w-0 flex-1 truncate text-[12.5px]', state === 'finished' ? 'text-fg-2' : 'text-fg-3')}>
+                      {preview}
+                    </span>
+                  )}
                   {chip && (
                     <Badge
                       variant="secondary"
@@ -414,19 +480,17 @@ function Row({ chat, current, onDelete, onRename }) {
                       {badge.label}
                     </Badge>
                   )}
+                  <StatusMark state={state} done={done} />
                 </span>
               )}
             </span>
           </SidebarMenuButton>
           <div
             aria-hidden
-            className={cn(
-              'pointer-events-none absolute right-0 w-28 rounded-r-md bg-gradient-to-l from-sidebar-accent from-55% to-transparent opacity-0 transition-opacity group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100',
-              tall ? 'top-0.5 h-[18px]' : 'inset-y-0.5',
-            )} />
+            className="pointer-events-none absolute top-1 right-0 h-6 w-28 rounded-r-[10px] bg-gradient-to-l from-sidebar-accent from-55% to-transparent opacity-0 transition-opacity group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100" />
           <SidebarMenuAction
             showOnHover
-            className={cn(saved ? 'right-14' : 'right-7', tall && TALL_ACTION)}
+            className={cn(saved ? 'right-14' : 'right-7', ACTION_TOP)}
             title={pinned ? 'Unpin' : 'Pin'}
             aria-label={`${pinned ? 'Unpin' : 'Pin'} ${chat.title}`}
             onClick={(e) => { e.stopPropagation(); pinChat(chat, !pinned); }}>
@@ -435,7 +499,7 @@ function Row({ chat, current, onDelete, onRename }) {
           {saved && (
             <SidebarMenuAction
               showOnHover
-              className={cn('right-7 hover:text-working', tall && TALL_ACTION)}
+              className={cn('right-7 hover:text-working', ACTION_TOP)}
               title={done ? 'Move back to the list' : 'Mark completed'}
               aria-label={`${done ? 'Move back' : 'Mark completed'}: ${chat.title}`}
               onClick={(e) => { e.stopPropagation(); markDone(chat, !done); }}>
@@ -444,7 +508,7 @@ function Row({ chat, current, onDelete, onRename }) {
           )}
           <SidebarMenuAction
             showOnHover
-            className={cn('hover:text-destructive', tall && TALL_ACTION)}
+            className={cn('hover:text-destructive', ACTION_TOP)}
             title="Delete chat"
             aria-label={`Delete ${chat.title}`}
             onClick={(e) => { e.stopPropagation(); onDelete(chat); }}>
@@ -498,7 +562,7 @@ function Completed({ folder, active, onDelete, onRename }) {
       open={doneOpen(folder.dir)}
       onOpenChange={(open) => setDoneOpen(folder.dir, open)}>
       <CollapsibleTrigger
-        className="ml-4 flex w-[calc(100%-1rem)] cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:text-sidebar-foreground">
+        className="ml-3 flex w-[calc(100%-0.75rem)] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] text-fg-3 transition-colors hover:text-fg-2">
         <ChevronRightIcon
           className="size-3.5 shrink-0 transition-transform group-data-[state=open]/done:rotate-90" />
         <span>Completed</span>
@@ -521,26 +585,30 @@ function Completed({ folder, active, onDelete, onRename }) {
   );
 }
 
-/* One project and its chats. The Collapsible wraps the whole group, so the
-   folder's row folds the chats under it and nothing else, and the trigger is
-   the row itself rather than a chevron you have to aim at.
+const HEAD_BUTTON = 'flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-3 transition-colors hover:bg-list hover:text-fg';
 
-   The folder reads as a row with a folder in front of it, and its chats hang
-   off it indented, each behind a dot. No rules between folders and no heading
-   type: the indent and the folder icon are what say where one ends.
+/* One project and its chats, as a collapsible group: chevron, folder, name
+   and how many chats it holds, the chats hanging under it. The Collapsible
+   wraps the whole group, so the folder's row folds the chats under it and
+   nothing else, and the trigger is the row itself rather than a chevron you
+   have to aim at.
 
    The rows stay SidebarMenuItem rather than SidebarMenuSubItem. The row
    actions read their hover and active state off the menu-item group and the
-   menu-button peer, and the sub variants carry neither. */
-function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
+   menu-button peer, and the sub variants carry neither.
+
+   `needs` narrows it to the chats waiting on you, for that filter. */
+function Folder({ folder, active, current, onDelete, onRename, onRemove, needs = false }) {
   const open = projectOpen(folder.dir);
   const pinned = isProjectPinned(folder.dir);
   const togglePin = async () => {
     const res = await pinProject(folder.dir, !pinned);
     if (res?.error) toast(`Could not ${pinned ? 'unpin' : 'pin'} ${folder.name}`, res.error, [{ label: 'OK' }]);
   };
+  const rows = needs ? folder.rows.filter((c) => chatState(c) === 'waiting') : folder.rows;
   const count = folder.rows.length + folder.done.length;
   const finishable = folder.rows.filter(canMarkDone);
+  const worktree = worktreeOf(folder.dir);
 
   // No confirm: every chat it moves is one click from coming back.
   const markAll = async () => {
@@ -554,33 +622,32 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
       open={open}
       onOpenChange={(next) => setProjectOpen(folder.dir, next)}>
       <SidebarGroup className="gap-0 p-0">
-        {/* A row like the chats under it, only with a folder in front. The
-            heading stays put while its chats scroll under it, so a folder with
-            ninety chats does not scroll its own name away. The rail's colour is
-            a tint over the window, so the row is the window's colour and the
-            ::before lays the tint back over it: opaque, and the same colour as
-            the rail around it. */}
+        {/* The heading stays put while its chats scroll under it, so a folder
+            with ninety chats does not scroll its own name away. It is opaque,
+            in the list's own colour, so rows pass under it cleanly. */}
         <div
-          className="group/head sticky -top-2 z-10 flex h-9 items-center gap-1 rounded-md bg-background pr-1 pl-2
-            before:absolute before:inset-0 before:-z-10 before:rounded-md before:bg-sidebar before:transition-colors hover:before:bg-sidebar-accent">
+          className="group/head sticky -top-2 z-10 flex h-8 items-center gap-1 rounded-md bg-list pr-1 pl-2.5
+            before:absolute before:inset-0 before:-z-10 before:rounded-md before:transition-colors hover:before:bg-hover">
           <CollapsibleTrigger
             title={folder.dir}
             className={cn(
-              'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] [&>svg]:size-3.5 [&>svg]:shrink-0',
-              current ? 'text-sidebar-foreground' : 'text-sidebar-foreground/80',
+              'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium [&>svg]:size-3.5 [&>svg]:shrink-0',
+              current ? 'text-fg' : 'text-fg-2',
             )}>
-            {worktreeOf(folder.dir) ? <GitForkIcon /> : open ? <FolderOpenIcon /> : <FolderIcon />}
+            <ChevronDownIcon className="!size-3 text-fg-3 transition-transform group-data-[state=closed]/folder:-rotate-90" />
+            {worktree ? <GitForkIcon /> : open ? <FolderOpenIcon /> : <FolderIcon />}
             <span className="truncate">{folder.name}</span>
-            {pinned && <PinIcon aria-label="Pinned" className="!size-3 text-muted-foreground" />}
-            {worktreeOf(folder.dir) && (
-              <span className="min-w-0 shrink truncate text-[11px] text-muted-foreground">{worktreeOf(folder.dir)}</span>
+            {!worktree && <span data-slot="folder-count" className="shrink-0 text-[12px] font-normal text-fg-3 tabular-nums">{count}</span>}
+            {pinned && <PinIcon aria-label="Pinned" className="!size-3 text-fg-3" />}
+            {worktree && (
+              <span className="min-w-0 shrink truncate text-[11px] font-normal text-fg-3">{worktree}</span>
             )}
           </CollapsibleTrigger>
 
           {/* The newest chat's age, where the actions go on hover. Both share
               the same corner, so neither costs the name any width. */}
           {!!folder.at && (
-            <span className="pointer-events-none absolute right-2 text-[11px] text-muted-foreground tabular-nums transition-opacity group-hover/head:opacity-0 group-has-[[aria-haspopup=menu][aria-expanded=true]]/head:opacity-0">
+            <span className="pointer-events-none absolute right-2 text-[11px] text-fg-3 tabular-nums transition-opacity group-hover/head:opacity-0 group-has-[[aria-haspopup=menu][aria-expanded=true]]/head:opacity-0">
               {relative(folder.at)}
             </span>
           )}
@@ -588,14 +655,12 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
           <div className="flex items-center opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100 has-[[aria-haspopup=menu][aria-expanded=true]]:opacity-100">
             {/* A chat in this folder, started from the folder. It sits beside
                 the name rather than inside it: the name is the fold's trigger,
-                and a button inside a button is neither valid nor clickable. The
-                window goes with it, because asking for a chat in another
-                folder is asking for that folder: the panes follow the chat. */}
+                and a button inside a button is neither valid nor clickable. */}
             <button
               type="button"
               title={`New chat in ${folder.name}`}
               aria-label={`New chat in ${folder.name}`}
-              className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar hover:text-sidebar-foreground"
+              className={HEAD_BUTTON}
               onClick={() => startChatIn(folder.dir)}>
               <PlusIcon className="size-3.5" />
             </button>
@@ -606,7 +671,7 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
                   type="button"
                   title={`More for ${folder.name}`}
                   aria-label={`More for ${folder.name}`}
-                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar hover:text-sidebar-foreground">
+                  className={HEAD_BUTTON}>
                   <EllipsisIcon className="size-3.5" />
                 </button>
               </DropdownMenuTrigger>
@@ -635,24 +700,22 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
 
         <CollapsibleContent>
           <SidebarGroupContent className="pb-1">
-            {/* A folder you have just opened has no chats yet, and the guide
-                line down the left of an empty list is a stub hanging off
-                nothing. Say what is there instead. */}
-            <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />
+            {!needs && <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />}
 
-            {!folder.rows.length && !folder.done.length ? (
-              /* Sitting where the rows would, so the note reads as the folder's
-                 contents rather than as something loose under the heading. */
+            {!rows.length && !folder.done.length ? (
+              /* A folder you have just opened has no chats yet. Sitting where
+                 the rows would, so the note reads as the folder's contents. */
               <button
                 type="button"
-                className="ml-4 flex w-[calc(100%-1rem)] cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                title="Start a chat in this folder"
+                className="ml-3 flex w-[calc(100%-0.75rem)] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] text-fg-3 transition-colors hover:bg-hover hover:text-fg"
                 onClick={() => startChatIn(folder.dir)}>
                 <PlusIcon className="size-3.5 shrink-0" />
                 Start a chat
               </button>
             ) : (
               <SidebarMenuSub className={SUB}>
-                {folder.rows.map((chat) => (
+                {rows.map((chat) => (
                   <Row
                     key={chat.key || chat.id}
                     chat={chat}
@@ -669,24 +732,25 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
   );
 }
 
-/* The chats with no project, pinned above the projects. They have no folder to
-   fold, open or remove, so this is a plain list under a label with a way to
-   start another one. */
-function Chats({ folder, active, onDelete, onRename }) {
+/* The chats with no project, above the projects. They have no folder to fold,
+   open or remove, so this is a plain list under a label with a way to start
+   another one. */
+function Chats({ folder, active, onDelete, onRename, needs = false }) {
+  const rows = needs ? folder.rows.filter((c) => chatState(c) === 'waiting') : folder.rows;
   /* Empty, it would be a heading over nothing above the projects. New chat
      still offers "No folder, just chat". */
-  if (!folder.rows.length && !folder.done.length) return null;
+  if (!rows.length && (needs || !folder.done.length)) return null;
 
   return (
-    <SidebarGroup className="gap-0.5">
-      <SidebarGroupLabel className={GROUP_LABEL}>Chats</SidebarGroupLabel>
-      <SidebarGroupAction className={GROUP_ACTION} title="New chat without a folder" onClick={() => startChatIn(folder.dir)}>
+    <SidebarGroup className="gap-0.5 px-1.5 py-1">
+      <SidebarGroupLabel className={SECTION_LABEL}>Chats</SidebarGroupLabel>
+      <SidebarGroupAction className={SECTION_ACTION} title="New chat without a folder" onClick={() => startChatIn(folder.dir)}>
         <PlusIcon />
       </SidebarGroupAction>
       <SidebarGroupContent>
-        <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />
-        <SidebarMenu>
-          {folder.rows.map((chat) => (
+        {!needs && <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />}
+        <SidebarMenu className="gap-px">
+          {rows.map((chat) => (
             <Row
               key={chat.key || chat.id}
               chat={chat}
@@ -939,8 +1003,14 @@ function RenameDialog({ chat, onCancel, onConfirm }) {
   );
 }
 
+const FILTER_TABS = [['all', 'All'], ['teammates', 'Teammates'], ['projects', 'Projects'], ['needs', 'Needs you']];
+
 export default function Rail() {
   useRail();
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const { settings } = useSettings();
+  const team = teammatesState().list;
+  const filter = railFilter();
   const [doomed, setDoomed] = useState(null);
   const [naming, setNaming] = useState(null);
   const [leaving, setLeaving] = useState(null);
@@ -957,6 +1027,13 @@ export default function Rail() {
     window.connRail.newChat = mine;
     return () => { if (window.connRail.newChat === mine) window.connRail.newChat = before; };
   }, []);
+
+  // Whose computer is running, for the ring on the face. Asked once per
+  // teammate with one; main pushes every change after that.
+  const withComputer = team.filter((t) => t.computer).map((t) => t.id).join(',');
+  useEffect(() => {
+    for (const id of withComputer.split(',').filter(Boolean)) if (!computerOf(id)) loadComputer(id);
+  }, [withComputer]);
 
   // A teammate's chats are drawn under the teammate, not under the folder.
   const all = grouped('', { teammates: false });
@@ -1001,65 +1078,138 @@ export default function Rail() {
     setLeaving(null);
   };
 
+  /* What the Needs you tab holds and counts: teammates waiting on you, and
+     the project chats that are. */
+  const waitingTeammates = new Set(team.filter((t) => teammateState(teammateChats(t.id)).state === 'waiting').map((t) => t.id));
+  const waitingChats = all.reduce((n, f) => n + f.rows.filter((c) => chatState(c) === 'waiting').length, 0);
+  const needsCount = waitingTeammates.size + waitingChats;
+  const needs = filter === 'needs';
+  const showTeam = filter === 'all' || filter === 'teammates' || (needs && waitingTeammates.size > 0);
+  const showProjects = filter === 'all' || filter === 'projects' || (needs && waitingChats > 0);
+  const needFolders = needs ? folders.filter((f) => f.rows.some((c) => chatState(c) === 'waiting')) : folders;
+
+  const chord = (id) => formatChord(keyOf(settings?.keybindings, id));
+  const searchChord = chord('palette');
+
   // The handle beside this pane is the seam. A border here too sits against
   // it, and the line reads twice as thick.
   return (
     <Sidebar collapsible="none" className="h-full w-full">
-      <SidebarHeader className="gap-0 pb-0">
-        {/* One row of icons, the way a messenger heads its list: the things
-            you start from, each with its count where it has one. */}
-        <div data-slot="rail-actions" data-drag className="flex items-center gap-0.5 px-1 pt-0.5">
-          <RailIcon title="New chat in this folder" onClick={() => window.connRail.newChat()}>
-            <SquarePenIcon />
-          </RailIcon>
-          {/* The palette, which finds chats, folders, files and commands in
-              one list. */}
-          <RailIcon title="Search chats, folders, files and commands (Ctrl+K)" onClick={() => window.connPalette?.open()}>
-            <SearchIcon />
-          </RailIcon>
-          {/* The Board and Pipelines moved to the spaces rail. */}
-          <RailIcon title="New teammate" className="ml-auto" onClick={() => openEditor()}>
-            <UserRoundPlusIcon />
-          </RailIcon>
+      <SidebarHeader className="gap-0 p-0">
+        {/* Search and the one "+", the way a messenger heads its list. */}
+        <div data-slot="rail-actions" data-drag className="flex h-[52px] shrink-0 items-center gap-1.5 pt-2.5 pr-2.5 pb-1.5 pl-3">
+          <button
+            type="button"
+            title={`Search chats, folders, files and commands${searchChord ? ` (${searchChord})` : ''}`}
+            aria-label="Search"
+            onClick={() => window.connPalette?.open()}
+            className="flex h-8 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-transparent bg-raised px-2.5 text-fg-3 transition-colors hover:border-line">
+            <SearchIcon className="size-3.5 shrink-0" />
+            <span className="flex-1 truncate text-left text-[13px]">Search</span>
+            {searchChord && (
+              <kbd className="shrink-0 rounded border border-line px-1.5 font-mono text-[10.5px] leading-4 text-fg-3">{searchChord}</kbd>
+            )}
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                title="New"
+                aria-label="New"
+                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line text-fg-2 transition-colors hover:bg-hover hover:text-fg data-[state=open]:bg-hover">
+                <PlusIcon className="size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48">
+              <DropdownMenuItem onSelect={() => window.connRail.newChat()}>
+                <SquarePenIcon />
+                New chat
+                {chord('newChat') && <DropdownMenuShortcut>{chord('newChat')}</DropdownMenuShortcut>}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openEditor()}>
+                <UserRoundPlusIcon />
+                New teammate
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setStarting(true)}>
+                <MessageSquareIcon />
+                New chat in…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => openFolder()}>
+                <FolderPlusIcon />
+                Open folder…
+                {chord('openFolder') && <DropdownMenuShortcut>{chord('openFolder')}</DropdownMenuShortcut>}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <PinnedStrip list={team} active={teammatesState().active} />
+
+        <div role="tablist" aria-label="Show" data-slot="list-filters" className="flex shrink-0 overflow-x-auto px-2 py-2 [scrollbar-width:none]">
+          {FILTER_TABS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={filter === value}
+              data-filter={value}
+              onClick={() => setRailFilter(value)}
+              className={cn(
+                'inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-[11.5px] font-medium whitespace-nowrap transition-colors',
+                filter === value ? 'bg-raised text-fg shadow-[inset_0_0_0_1px_hsl(var(--line))]' : 'text-fg-3 hover:bg-hover hover:text-fg-2',
+              )}>
+              {label}
+              {value === 'needs' && needsCount > 0 && (
+                <span data-slot="needs-count" className="min-w-4 rounded-full bg-needs/20 px-1 text-center text-[10.5px] leading-4 text-needs tabular-nums">
+                  {needsCount}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       </SidebarHeader>
 
-      <SidebarContent className="pt-1">
-        <Teammates onDelete={setParting} />
-        {chats && <Chats folder={chats} active={active} onDelete={setDoomed} onRename={setNaming} />}
-        <SidebarGroup className="gap-0.5">
-          {/* The rail is the list of folders, so the way to add one belongs at
-              the top of it. The picker is main's, so a folder already open here
-              is brought forward instead of opened twice. */}
-          <SidebarGroupLabel className={GROUP_LABEL}>Projects</SidebarGroupLabel>
-          {/* New chat used to carry this as its hover action. The icon row has
-              no room for a second target, so it sits with the folders. */}
-          <SidebarGroupAction className={cn(GROUP_ACTION, 'right-9')} title="New chat in…" aria-label="New chat in…" onClick={() => setStarting(true)}>
-            <FolderIcon />
-          </SidebarGroupAction>
-          <SidebarGroupAction className={GROUP_ACTION} title="Open another folder in this window" onClick={() => openFolder()}>
-            <PlusIcon />
-          </SidebarGroupAction>
+      <SidebarContent className="gap-0 pt-0.5 pb-16">
+        {showTeam && <Teammates list={team} onDelete={setParting} only={needs ? waitingTeammates : null} />}
+        {showProjects && chats && <Chats folder={chats} active={active} onDelete={setDoomed} onRename={setNaming} needs={needs} />}
+        {showProjects && (
+          <SidebarGroup className="gap-0.5 px-1.5 py-1">
+            {/* The rail is the list of folders, so the way to add one belongs at
+                the top of it. The picker is main's, so a folder already open here
+                is brought forward instead of opened twice. */}
+            <SidebarGroupLabel className={SECTION_LABEL}>Projects</SidebarGroupLabel>
+            <SidebarGroupAction className={cn(SECTION_ACTION, 'right-9')} title="New chat in…" aria-label="New chat in…" onClick={() => setStarting(true)}>
+              <FolderIcon />
+            </SidebarGroupAction>
+            <SidebarGroupAction className={SECTION_ACTION} title="Open another folder in this window" onClick={() => openFolder()}>
+              <FolderPlusIcon />
+            </SidebarGroupAction>
 
-          {folders.length === 0 ? (
-            <Empty className="px-4">
-              <EmptyHeader>
-                <EmptyDescription>No folders open. Open one with the + above to give chats a place to run.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            folders.map((folder) => (
-              <Folder
-                key={folder.dir}
-                folder={folder}
-                active={active}
-                current={folder.dir === currentDir}
-                onDelete={setDoomed}
-                onRename={setNaming}
-                onRemove={setLeaving} />
-            ))
-          )}
-        </SidebarGroup>
+            {folders.length === 0 ? (
+              <Empty className="px-4">
+                <EmptyHeader>
+                  <EmptyDescription>No folders open. Open one with the + above to give chats a place to run.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              needFolders.map((folder) => (
+                <Folder
+                  key={folder.dir}
+                  folder={folder}
+                  active={active}
+                  current={folder.dir === currentDir}
+                  needs={needs}
+                  onDelete={setDoomed}
+                  onRename={setNaming}
+                  onRemove={setLeaving} />
+              ))
+            )}
+          </SidebarGroup>
+        )}
+        {needs && !needsCount && (
+          <p data-slot="needs-empty" className="px-6 py-8 text-center text-[12.5px] text-fg-3">Nothing needs you right now.</p>
+        )}
       </SidebarContent>
 
       <NewChatDialog open={starting} onOpenChange={setStarting} />

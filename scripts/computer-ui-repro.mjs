@@ -411,7 +411,7 @@ try {
   await sleep(600);
 
   // (i) The editor's Computer switch, on by default where Docker answers.
-  await click(s, 'css=[data-slot=rail-actions] button[title="New teammate"]');
+  await click(s, 'css=[data-slot=teammates-fold] ~ button[title="New teammate"]');
   const sw = await until(() => inPage(`document.querySelector('[data-slot=teammate-computer-switch]')?.getAttribute('aria-checked')`), 6000);
   check('a new teammate gets a computer by default when Docker runs', sw === 'true', sw);
   await snap('editor-computer-switch');

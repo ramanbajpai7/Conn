@@ -66,7 +66,7 @@ try {
   await snap('verify-unavailable-dark');
 
   // Editor with Docker away: the switch is off and disabled, with the reason.
-  await click(s, 'css=[data-slot=rail-actions] button[title="New teammate"]');
+  await click(s, 'css=[data-slot=teammates-fold] ~ button[title="New teammate"]');
   const sw = await until(() => inPage(`(() => { const e = document.querySelector('[data-slot=teammate-computer-switch]'); return e && e.disabled ? { checked: e.getAttribute('aria-checked'), disabled: e.disabled, text: e.parentElement.innerText } : null; })()`), 8000);
   report('editor switch with Docker away', sw);
   await snap('verify-editor-docker-away-dark');

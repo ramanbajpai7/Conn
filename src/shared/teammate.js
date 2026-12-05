@@ -7,26 +7,51 @@
    Both check a teammate the same way, so the editor can say what is wrong
    before anything is sent and main can still refuse a hand-edited file. */
 
-// Eight hues for the round avatar, each dark enough that white initials on it
-// read at 4.5:1 or better, which is what keeps them legible on the light rail
-// and the dark one alike. scripts/teammates-check.mjs holds them to that.
+/* A teammate's face is a rounded tile in one of twelve colours carrying one of
+   twelve marks, or its initials: shape times colour is who it is. The hexes
+   are the redesign's (docs/plans/redesign), shared with the renderer, which
+   draws the marks. The colour also tints the teammate's own chat. */
 const COLORS = [
-  { id: 'blue', hex: '#2563eb' },
-  { id: 'violet', hex: '#7c3aed' },
-  { id: 'rose', hex: '#e11d48' },
-  { id: 'emerald', hex: '#047857' },
-  { id: 'amber', hex: '#b45309' },
-  { id: 'cyan', hex: '#0e7490' },
-  { id: 'fuchsia', hex: '#a21caf' },
-  { id: 'slate', hex: '#475569' },
+  { id: 'blue', name: 'Blue', hex: '#4f8cff' },
+  { id: 'orange', name: 'Orange', hex: '#ff8a3d' },
+  { id: 'violet', name: 'Violet', hex: '#9b7bff' },
+  { id: 'green', name: 'Green', hex: '#34c779' },
+  { id: 'pink', name: 'Pink', hex: '#f0629c' },
+  { id: 'red', name: 'Red', hex: '#f2555a' },
+  { id: 'amber', name: 'Amber', hex: '#f2b33d' },
+  { id: 'teal', name: 'Teal', hex: '#22b8b0' },
+  { id: 'sky', name: 'Sky', hex: '#38b2f0' },
+  { id: 'indigo', name: 'Indigo', hex: '#6f72ff' },
+  { id: 'lime', name: 'Lime', hex: '#86c93a' },
+  { id: 'graphite', name: 'Graphite', hex: '#8a8a96' },
 ];
 const COLOR_IDS = new Set(COLORS.map((c) => c.id));
+// The eight round-avatar hues before the redesign, to the nearest of the twelve,
+// so a saved teammate keeps roughly the colour it had.
+const OLD_COLORS = { rose: 'red', emerald: 'green', cyan: 'teal', fuchsia: 'pink', slate: 'graphite' };
 const hexOf = (id) => (COLORS.find((c) => c.id === id) || COLORS[0]).hex;
+
+const MARKS = ['ring', 'halfdisc', 'bars', 'dots', 'wave', 'chevron', 'cross', 'diamond', 'arcs', 'slash', 'sun', 'stack'];
+const MARK_IDS = new Set([...MARKS, 'initials']);
+
+// FNV-1a, so a teammate saved without a colour or mark gets the same one on
+// every read and on every machine, with no write needed.
+function hash(s) {
+  let h = 0x811c9dc5;
+  for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h;
+}
+const defaultColor = (seed) => COLORS[hash(seed) % COLORS.length].id;
+const defaultMark = (seed) => MARKS[(hash(seed) >>> 8) % MARKS.length];
+const colorOf = (v, seed) => (COLOR_IDS.has(v) ? v : OLD_COLORS[v] || defaultColor(seed));
+const markOf = (v, seed) => (MARK_IDS.has(v) ? v : defaultMark(seed));
 
 // Long enough for a full name with a double-barrelled surname. A longer one is
 // refused with a reason rather than cut, so what is saved is what was typed.
 const NAME_MAX = 64;
 const INSTRUCTIONS_MAX = 8000;
+// A role is a chip beside the name in the list, so a word or two.
+const ROLE_MAX = 32;
 const ID = /^tm_[a-z0-9]{6,32}$/;
 const MODES = new Set(['plan', 'ask', 'auto', 'bypass']);
 // The agents a teammate can run on: main/providers/index.js's PROVIDER_IDS,
@@ -77,6 +102,7 @@ function problems(input, others = []) {
   if (!name) out.name = 'Give your teammate a name.';
   else if (length(name) > NAME_MAX) out.name = `Keep the name to ${NAME_MAX} characters.`;
   else if (others.some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) out.name = `${name} is already on your team.`;
+  if (typeof input?.role === 'string' && length(input.role.trim()) > ROLE_MAX) out.role = `Keep the role to ${ROLE_MAX} characters.`;
   if (!dir) out.dir = 'Pick the folder its chats run in.';
   else if (!isAbsolute(dir)) out.dir = 'Pick the folder by its full path.';
   if (input?.provider !== undefined && !AGENTS.includes(input.provider)) out.provider = 'Pick an agent Conn can run.';
@@ -98,7 +124,11 @@ function normalize(raw) {
   return {
     id: raw.id,
     name,
-    color: COLOR_IDS.has(raw.color) ? raw.color : COLORS[0].id,
+    role: clean(raw.role, ROLE_MAX),
+    color: colorOf(raw.color, raw.id),
+    mark: markOf(raw.mark, raw.id),
+    // Held in the list's pinned strip.
+    pinned: raw.pinned === true,
     provider: raw.provider || 'claude',
     model: clean(raw.model, 200),
     mode: MODES.has(raw.mode) ? raw.mode : 'ask',
@@ -147,7 +177,7 @@ function splitInstructions(text) {
 }
 
 module.exports = {
-  COLORS, hexOf, NAME_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize, clip,
+  COLORS, MARKS, hexOf, colorOf, markOf, NAME_MAX, ROLE_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize, clip,
   NATIVE_INSTRUCTIONS, takesInstructions, withInstructions, splitInstructions,
   INSTRUCTIONS_OPEN: OPEN, INSTRUCTIONS_CLOSE: CLOSE,
 };

@@ -53,8 +53,10 @@ async function main() {
         activity: row.dataset.activity || null,
         line: row.querySelector('[data-slot="activity-line"]')?.textContent.trim() ?? null,
         chips: [...row.querySelectorAll('[data-slot="badge"]')].map((b) => b.textContent.trim()),
-        dot: !!row.querySelector('[data-slot="finished-dot"]'),
-        spinner: !!row.querySelector('svg.animate-spin'),
+        // The unread dot, or the red one a run that ended in an error takes.
+        dot: !!row.querySelector('[data-slot="finished-dot"], [data-slot="failed-mark"]'),
+        // The green arc turning round the row's tile.
+        spinner: !!row.querySelector('[data-slot="working-ring"]'),
         truncated: (() => { const l = row.querySelector('[data-slot="activity-line"]'); return l ? l.scrollWidth > l.clientWidth : null; })(),
       };
     })()`);
