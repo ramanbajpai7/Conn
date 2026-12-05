@@ -9,6 +9,7 @@ const path = require('path');
 
 const state = require('../../cli/state');
 const { TOOLS } = require('./tools');
+const { NAMES: COMPUTER_TOOLS } = require('../shared/computer-tools');
 
 // conn_thread_read's route. Not a browser tool, so not in TOOLS: it reads the
 // calling chat, which only the x-conn-chat header names.
@@ -211,7 +212,9 @@ class Bridge {
 
     if (!url.pathname.startsWith('/tool/')) return send(404, { error: 'not found' });
     const name = url.pathname.slice('/tool/'.length);
-    if (!Object.hasOwn(TOOLS, name) && name !== THREAD_ROUTE) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
+    // A teammate's computer tools go by their own names; the window works out
+    // whose computer from the calling chat.
+    if (!Object.hasOwn(TOOLS, name) && name !== THREAD_ROUTE && !COMPUTER_TOOLS.has(name)) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
     for await (const chunk of req) {

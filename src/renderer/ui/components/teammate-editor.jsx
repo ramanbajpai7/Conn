@@ -21,6 +21,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
@@ -31,6 +32,8 @@ import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
+import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../shell/computers-store.js';
+import { FixText } from '../shell/computer-screen.jsx';
 
 // Radix will not take an empty string as an item's value, and empty is what
 // "whatever the CLI picks" is stored as.
@@ -49,6 +52,8 @@ function blank() {
     effort: '',
     dir: project.focused || project.dir || '',
     instructions: '',
+    // Settled once Docker has answered: on where it can run, off where not.
+    computer: null,
   };
 }
 
@@ -72,9 +77,35 @@ function EditorDialog({ editing }) {
     window.conn.agent.models().then((d) => setCatalog({ providers: d?.providers || [], models: d?.models || [] })).catch(() => {});
   }, []);
 
+  // Whether Docker can run a computer here, asked fresh each time the editor
+  // opens so one started meanwhile is seen. A new teammate gets one by
+  // default when it can.
+  useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
+  const docker = dockerAvailable();
+  useEffect(() => {
+    checkDocker().then((a) => setForm((f) => (f.computer === null ? { ...f, computer: !!a?.ok } : f)));
+  }, []);
+  const computerOn = docker?.ok === false ? false : !!form.computer;
+
+  /* A folder a computer may not share (the home folder itself, a system
+     folder, anything holding keys) is said under the field as soon as it is
+     picked, not only on save: with Computer on it would be mounted read-write
+     into the container. Main judges it again before every start. Off, the
+     folder is only where the chats run, so it is not asked about. */
+  const [mount, setMount] = useState({ dir: null, problem: null });
+  useEffect(() => {
+    if (!computerOn || !form.dir) return undefined;
+    let live = true;
+    window.conn.computers?.checkFolder?.(form.dir)
+      .then((r) => { if (live) setMount({ dir: form.dir, problem: r?.problem || null }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [computerOn, form.dir]);
+  const mountProblem = computerOn && mount.dir === form.dir ? mount.problem : null;
+
   const others = teammatesState().list.filter((t) => t.id !== editing?.id);
   const local = tried ? problems(form, others) : null;
-  const errors = { ...(local || {}), ...(refused || {}) };
+  const errors = { ...(mountProblem && { dir: mountProblem }), ...(local || {}), ...(refused || {}) };
   const set = (key) => (value) => { setRefused(null); setForm((f) => ({ ...f, [key]: value })); };
 
   const known = Object.keys(PROVIDERS);
@@ -96,11 +127,14 @@ function EditorDialog({ editing }) {
   const save = async (e) => {
     e?.preventDefault?.();
     setTried(true);
-    if (problems(form, others) || saving) return;
+    if (problems(form, others) || mountProblem || saving) return;
     setSaving(true);
     const body = {
       name: form.name, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions,
+      // Docker being away today does not take the computer off a teammate
+      // that had one; only the switch does.
+      computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
       ...(form.color && { color: form.color }),
     };
     const res = editing
@@ -247,11 +281,29 @@ function EditorDialog({ editing }) {
               onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
           </Field>
 
+          <Field orientation="horizontal" data-disabled={docker?.ok === false || undefined} className="items-start gap-3">
+            <Switch
+              id="teammate-computer"
+              data-slot="teammate-computer-switch"
+              checked={computerOn}
+              disabled={!docker || docker.ok === false}
+              onCheckedChange={(v) => set('computer')(v === true)}
+              className="mt-0.5" />
+            <div className="flex flex-col gap-0.5">
+              <FieldLabel htmlFor="teammate-computer">Computer</FieldLabel>
+              <p className="text-muted-foreground text-[12px]">
+                {docker?.ok === false
+                  ? <>{docker.reason} <FixText>{docker.fix}</FixText></>
+                  : 'A Linux desktop of its own in Docker, with a browser and your folder, that you can watch and take over.'}
+              </p>
+            </div>
+          </Field>
+
           {errors.form && <FieldError data-slot="teammate-save-error" className="text-[12px]">{errors.form}</FieldError>}
 
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>
-            <Button type="submit" disabled={saving}>{editing ? 'Save' : 'Add teammate'}</Button>
+            <Button type="submit" disabled={saving || !!mountProblem}>{editing ? 'Save' : 'Add teammate'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

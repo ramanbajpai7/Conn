@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Browser
+Comment=Chromium, with this computer's own profile
+Exec=conn-browser
+Icon=chromium
+Categories=Network;WebBrowser;

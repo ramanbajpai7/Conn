@@ -903,4 +903,4 @@ async function searchSuggestions(query, engine) {
   }
 }
 
-module.exports = { searchSuggestions, BrowserPane, normalizeUrl, isAllowedUrl, partitionFor, wrapEvaluate, chromeUserAgent, firefoxUserAgent, asFirefox };
+module.exports = { searchSuggestions, BrowserPane, normalizeUrl, isAllowedUrl, partitionFor, wrapEvaluate, chromeUserAgent, firefoxUserAgent, asFirefox, modelCopy };

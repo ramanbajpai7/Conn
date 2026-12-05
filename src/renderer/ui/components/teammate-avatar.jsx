@@ -6,7 +6,11 @@
 import { hexOf, initials } from '../../../shared/teammate.js';
 import { cn } from '@/lib/utils';
 
-export function TeammateAvatar({ teammate, size = 32, state = 'idle', className }) {
+/* `computer` marks a teammate whose computer is awake with a faint ring round
+   the face. It sits on the same track the working ring turns on, so a
+   teammate busy on its computer reads as one ring with an arc moving round
+   it, and the corner marks stay free for presence. */
+export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, className }) {
   const letters = initials(teammate?.name);
   return (
     <span
@@ -20,6 +24,12 @@ export function TeammateAvatar({ teammate, size = 32, state = 'idle', className 
         fontSize: Math.round(size * (letters.length > 1 ? 0.38 : 0.44)),
       }}>
       {letters}
+      {computer && (
+        <span
+          data-slot="computer-on"
+          title="Its computer is awake"
+          className="pointer-events-none absolute -inset-[3px] rounded-full border-2 border-[hsl(var(--success))]/45" />
+      )}
       {state === 'working' && (
         // A ring turning round the face rather than a dot, so working reads as
         // motion at a glance and is not mistaken for unread.

@@ -1,0 +1,7 @@
+[begin] (Computer)
+  [exec] (Browser) {conn-browser}
+  [exec] (Terminal) {xfce4-terminal --disable-server --default-working-directory=/workspace}
+  [exec] (Files) {pcmanfm /workspace}
+  [separator]
+  [workspaces] (Windows)
+[end]

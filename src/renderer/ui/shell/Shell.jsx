@@ -16,7 +16,7 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { BotIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, CircleUserRoundIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -40,6 +40,9 @@ import WorktreesView from './WorktreesView';
 import BrowserView from './BrowserView';
 import CanvasView from './CanvasView';
 import ChangesView from './ChangesView';
+import ComputerView from './ComputerView';
+import ComputerViewer from './ComputerViewer';
+import TeammatePanel from './TeammatePanel';
 import FilesView from './FilesView';
 import Palette from './Palette';
 import Rail from './Rail';
@@ -105,6 +108,12 @@ const paneFloorFor = (width) => Math.min(PANE_FLOOR, Math.floor((width - 2 * HAN
    still do the work and this only says which one. `bind` is the shortcut the
    toolbar names, which is the one the keyboard page can change. */
 export const VIEW_KINDS = {
+  // Whose chat this is: the teammate, its computer at a glance, and what it
+  // made. Only offered in a teammate's chat; see useKinds.
+  teammate: { icon: CircleUserRoundIcon, label: 'Teammate', command: 'teammate', title: 'Teammate' },
+  // A teammate's own desktop. Only offered where the chat on screen is with a
+  // teammate whose Computer is on; see useKinds.
+  computer: { icon: MonitorIcon, label: 'Screen', command: 'screen', title: "Teammate's computer" },
   // `adds` is what the strip's plus runs when the kind can be opened more than
   // once. Only a preview can.
   browser: { icon: GlobeIcon, label: 'Browser', command: 'preview', adds: 'newPreview', bind: 'preview', title: 'Preview browser' },
@@ -116,9 +125,20 @@ export const VIEW_KINDS = {
   worktrees: { icon: GitForkIcon, label: 'Worktrees', command: 'worktrees', title: "This repository's worktrees" },
 };
 
+/* The kinds a chat can open: every one, less the teammate panel in a plain
+   chat and the Screen where the chat on screen is not with a teammate that
+   has a computer. The strip's plus and the toolbar both read this, so neither
+   offers a view with nothing behind it. */
+export function useKinds() {
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const mate = teammateById(teammatesState().active);
+  return KINDS.filter((k) => (k === 'teammate' ? !!mate : k === 'computer' ? !!mate?.computer : true));
+}
+
 // A preview whose page has not said what it is yet, or has not loaded anything
 // at all. Every browser calls that tab the same thing, so this one does too.
-const labelOf = (tab) => {
+const labelOf = (tab, teammate) => {
+  if (tab.kind === 'teammate') return teammate?.name || VIEW_KINDS.teammate.label;
   if (tab.kind === 'browser') return tab.title || 'New tab';
   if (tab.kind === 'terminal') return tab.title || 'Terminal';
   return VIEW_KINDS[tab.kind].label;
@@ -130,6 +150,7 @@ const labelOf = (tab) => {
 function AddTab() {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
+  const kinds = useKinds();
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -146,7 +167,7 @@ function AddTab() {
           The shell that just came up cannot take it for itself: the menu holds
           focus until it has finished closing, and this is that moment. */}
       <DropdownMenuContent align="start" onCloseAutoFocus={(e) => { e.preventDefault(); focusShell(); }}>
-        {KINDS.map((kind) => {
+        {kinds.map((kind) => {
           const { icon: Icon, label, command, adds } = VIEW_KINDS[kind];
           // The plus asks for another tab. For the tree and the diff there is
           // only ever the one, so it lands you on it; for a preview or a shell
@@ -195,8 +216,10 @@ function TabStrip() {
         {/* Whose this column is, when the chat on screen is a teammate's: the
             tabs are what it is looking at and working in. No taller than a
             tab, so the strip keeps its height and the preview's box, measured
-            off the DOM below it, stays where it was. */}
-        {teammate && (
+            off the DOM below it, stays where it was. The teammate's own tab
+            says the same with its face and name, so this steps aside while
+            that tab is in the strip. */}
+        {teammate && !tabs.some((t) => t.kind === 'teammate') && (
           <span data-slot="teammate-computer" className="flex h-7 flex-none items-center gap-1.5 pr-1.5 pl-1 text-xs font-medium text-foreground/80">
             <TeammateAvatar teammate={teammate} size={18} />
             <span className="max-w-[18ch] truncate">{teammate.name}'s computer</span>
@@ -204,13 +227,15 @@ function TabStrip() {
         )}
         {tabs.map((tab) => {
           const { icon: Icon } = VIEW_KINDS[tab.kind];
-          const label = labelOf(tab);
+          const label = labelOf(tab, teammate);
           const favicon = tab.kind === 'browser' ? previewOf(tab.id).favicon : '';
           const faviconOk = favicon && !favicon.startsWith('data:,');
           const recording = tab.kind === 'browser' && previewOf(tab.id).recording;
           return (
             <TabsTrigger key={tab.id} value={tab.id} title={label} className="group h-7 flex-none gap-1.5 px-2.5 text-xs">
-              {faviconOk ? (
+              {tab.kind === 'teammate' && teammate ? (
+                <TeammateAvatar teammate={teammate} size={16} />
+              ) : faviconOk ? (
                 <img src={favicon} alt="" className="size-3.5 shrink-0 rounded-sm object-contain" />
               ) : (
                 <Icon className="size-3.5 shrink-0" />
@@ -369,8 +394,10 @@ export default function Shell() {
             <ResizablePanel id="right" panelRef={right} collapsible defaultSize="42" minSize={paneFloor}>
               <section id="right" data-full={full || undefined}>
                 <TabStrip />
+                <TeammatePanel />
                 <BrowserView />
                 <FilesView />
+                <ComputerView />
                 <ChangesView />
                 <AgentsView />
                 <CanvasView />
@@ -383,6 +410,10 @@ export default function Shell() {
       </ResizablePanelGroup>
 
       <StatusBar />
+
+      {/* A teammate's computer, large, over the chat and the column. Mounted
+          once, opened from the panel's thumbnail. */}
+      <ComputerViewer />
 
       {/* Nothing until it is asked for, and asked for from anywhere: it listens
           for its own chord rather than hanging off a button, so where it sits

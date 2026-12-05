@@ -32,7 +32,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | Phase | What | State | Where |
 | --- | --- | --- | --- |
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
-| 2 | Each teammate's computer, with the hosted feel | In progress on `feat/teammate-computer` | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
+| 2 | Each teammate's computer, with the hosted feel | In review (PR #105, opened 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
 | 3 | Teammates message each other | Not started | |
 | 4 | Routines and the schedule | Not started | |
 | 5 | Memory and skills | Not started | |
@@ -51,7 +51,7 @@ render as messenger bubbles with each turn's tool rows folded into one line, and
 each agent through its native channel (Claude system-prompt append, Codex developer instructions,
 an escaped first-message preamble for ACP agents).
 
-## Phase 2: the teammate's computer (in progress)
+## Phase 2: the teammate's computer (in review, PR #105)
 
 A Linux desktop in Docker (`computer/`), shown with noVNC, driven by `computer_*` tools, behind
 Conn's permission modes. Round 2 makes it feel finished: a real desktop with a dock, one shared
@@ -61,6 +61,39 @@ that make the computer the teammate's workplace.
 
 Done when: every review finding is fixed, the checks and real-Docker repros pass, a separate
 verifier signs off, and the PR shows screenshots of the desktop, side panel, viewer and Library.
+
+Notes from the round-2 implementer (2026-12-05):
+- Main: `src/main/computers.js` has both modes (`settings.computers.mode`, `shared` by default:
+  `conn-computer-shared`, a folder per teammate at `/workspace/<slug>`, an input lock), `settle()`
+  for Computer off and deletes, `busy()` for quit, `sweepOrphans()` by the `conn.owner` label.
+- Permissions: computer Always stays in memory (`computerGrant` in `src/shared/computer-tools.js`:
+  per tool, and per exact command for `computer_exec`); ACP calls count as conn's only by name
+  (`ownTool`/`permissionOf` in `providers/acp-session.js`), never by title.
+- Renderer: `TeammatePanel.jsx` (a `teammate` tab that leads the strip), `ComputerViewer.jsx`,
+  `computer-screen.jsx`, the Library, and Settings' Computer section.
+- Image: tint2 dock, a wallpaper made at build time (`usr/local/lib/conn/wallpaper.py`),
+  xfce4-terminal, Inter.
+- Open: `conn-computer-shared` is one name per machine, so a test run and a real Conn in shared
+  mode would share it; repros run in `each` mode or skip when it exists. Copilot's title-only
+  permission requests are matched to their row by call id; if a Copilot build asks before it
+  sends the row, its conn calls get a card instead of passing straight to the bridge.
+
+Notes from the lead at PR time (2026-12-05):
+- The second verifier was stopped part way at the person's request (speed). Its permission probe,
+  `scripts/computer-verify2-perm-check.mjs`, found one hole: an ACP host tool that *titles* itself
+  `mcp__conn__computer_exec` was auto-allowed in Ask. Fixed in d58b528: Ask now shows the ACP card
+  for any claimed conn call, and approving it gives the bridge a one-shot 30 s pass for that chat
+  and tool (`bridgePasses` in `src/main/index.js`), so a real call is still asked about once.
+- Proven on the tip: the full fast suite (48 scripts), `computers-check` 56, the probe 50.
+  `computer-ui-repro` 63 and `teammates-repro` 31 passed on 9d0284d (the final UI code).
+  `computer-repro` (real Docker) 11/11, `teammates-stress-repro`, `fold-perm-repro` and
+  `computer-verify-states-repro` passed earlier in the branch and were not rerun after the last
+  commits.
+- Not driven end to end: the Library's Open, Reveal and Delete, and the Settings mode switch.
+  `computer-verify-states-repro` still reports "person-has-control refusal shown in transcript"
+  as false (the refusal is folded into one transcript row).
+- Working rule from here on: build with fast checks only, then run the repros, real Docker,
+  verifier and screenshots in one batch before the PR.
 
 ## Phase 3: teammates message each other
 

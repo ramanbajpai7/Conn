@@ -18,7 +18,7 @@ shellEnv.ready = async () => process.env.PATH || '';
 shellEnv.env = () => ({ ...process.env });
 
 const copilot = require(path.join(ROOT, 'src/main/providers/copilot.js'));
-const { toolOf, callInput } = require(path.join(ROOT, 'src/main/providers/acp-session.js'));
+const { toolOf, callInput, permissionOf } = require(path.join(ROOT, 'src/main/providers/acp-session.js'));
 const { toolSummary } = require(path.join(ROOT, 'src/shared/tool-summary.js'));
 const { decideCodex } = require(path.join(ROOT, 'src/main/modes.js'));
 
@@ -45,13 +45,19 @@ process.stdin.on('data', (d) => {
 `);
 
 function checkPermissionTitles() {
-  const asked = (title) => ({ toolCallId: 'call_1', title, kind: 'other', status: 'pending', rawInput: {} });
-  const read = toolOf(asked('Read page text'));
-  const open = toolOf(asked('Open a URL'));
+  // Copilot's row names the tool (conn-browser_text) and its permission
+  // request only the server's title. The title alone is text a model can
+  // choose, so the request counts as the conn tool only through the row it
+  // belongs to, matched by call id (permissionOf, specs/02-review-findings 4).
+  const asked = (id, title) => ({ toolCallId: id, title, kind: 'other', status: 'pending', rawInput: {} });
+  const own = new Map([['call_1', 'browser_text'], ['call_2', 'browser_navigate']]);
+  const read = permissionOf('ask', asked('call_1', 'Read page text'), own);
+  const open = permissionOf('ask', asked('call_2', 'Open a URL'), own);
+  const stray = permissionOf('plan', asked('call_3', 'Read page text'), own);
   const row = toolOf({ toolCallId: 'call_1', title: 'conn-browser_navigate', kind: 'other', rawInput: { url: 'http://localhost:3000' } });
-  const ok = read === 'browser_text' && open === 'browser_navigate' && row === 'browser_navigate'
-    && decideCodex('ask', read, {}).action === 'allow';
-  console.log(`${ok ? 'PASS' : 'FAIL'} copilot-permission-titles-are-browser-tools${ok ? '' : `: ${JSON.stringify({ read, open, row })}`}`);
+  const ok = read.tool === 'browser_text' && read.answer === 'allow' && open.tool === 'browser_navigate' && open.answer === 'allow'
+    && stray.answer === 'deny' && row === 'browser_navigate' && decideCodex('ask', read.tool, {}).action === 'allow';
+  console.log(`${ok ? 'PASS' : 'FAIL'} copilot-permission-titles-are-browser-tools${ok ? '' : `: ${JSON.stringify({ read, open, stray, row })}`}`);
   if (!ok) process.exitCode = 1;
 }
 

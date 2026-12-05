@@ -335,6 +335,38 @@ contextBridge.exposeInMainWorld('conn', {
     onChange: on('teammates:changed'),
   },
 
+  // Each teammate's computer, a desktop in a local container. See
+  // main/computers.js. connectInfo answers { url, password } for a running one
+  // and null otherwise; the password is new on every start.
+  computers: {
+    available: () => ipcRenderer.invoke('computers:available'),
+    status: (id) => ipcRenderer.invoke('computers:status', { id }),
+    start: (id) => ipcRenderer.invoke('computers:start', { id }),
+    stop: (id) => ipcRenderer.invoke('computers:stop', { id }),
+    restart: (id) => ipcRenderer.invoke('computers:restart', { id }),
+    remove: (id, opts) => ipcRenderer.invoke('computers:remove', { id, volume: !!opts?.volume }),
+    size: (id) => ipcRenderer.invoke('computers:size', { id }),
+    connectInfo: (id) => ipcRenderer.invoke('computers:connectInfo', { id }),
+    viewer: (id, on) => ipcRenderer.invoke('computers:viewer', { id, on: !!on }),
+    control: (id, on) => ipcRenderer.invoke('computers:control', { id, on: !!on }),
+    thumb: (id) => ipcRenderer.invoke('computers:thumb', { id }),
+    checkFolder: (dir) => ipcRenderer.invoke('computers:checkFolder', { dir }),
+    library: (id) => ipcRenderer.invoke('computers:library', { id }),
+    libraryImage: (id, item, size) => ipcRenderer.invoke('computers:libraryImage', { id, item, size }),
+    libraryOpen: (id, item, opts) => ipcRenderer.invoke('computers:libraryOpen', { id, item, reveal: !!opts?.reveal }),
+    libraryDelete: (id, item) => ipcRenderer.invoke('computers:libraryDelete', { id, item }),
+    // Settings: by computer (`shared` or a teammate's id), not by teammate.
+    inventory: () => ipcRenderer.invoke('computers:inventory'),
+    setMode: (mode) => ipcRenderer.invoke('computers:setMode', { mode }),
+    update: () => ipcRenderer.invoke('computers:update'),
+    restartKey: (key) => ipcRenderer.invoke('computers:restartKey', { key }),
+    removeKey: (key, opts) => ipcRenderer.invoke('computers:removeKey', { key, volume: !!opts?.volume }),
+    onStatus: on('computers:status'),
+    onComputer: on('computers:computer'),
+    onLibrary: on('computers:library'),
+    onBuild: on('computers:build'),
+  },
+
   settings: {
     snapshot: () => ipcRenderer.sendSync('settings:sync'),
     get: () => ipcRenderer.invoke('settings:get'),

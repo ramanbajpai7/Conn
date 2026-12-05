@@ -13,13 +13,15 @@ const { ANSI, localUrls } = require('./sniff');
 const MAX_SEEN_URLS = 200;
 
 class Terminal extends EventEmitter {
-  constructor({ id, cwd, env, cols = 120, rows = 30, shell }) {
+  // `args`, when given, is the whole argument list: a teammate's computer
+  // opens as `docker exec ... bash -l`, which is not a login shell's flags.
+  constructor({ id, cwd, env, cols = 120, rows = 30, shell, args }) {
     super();
     this.id = id;
     this.tail = '';
     this.shell = shell || defaultShell();
     this.seenUrls = new Set();
-    this.proc = pty.spawn(this.shell, shellArgs(this.shell), {
+    this.proc = pty.spawn(this.shell, Array.isArray(args) ? args : shellArgs(this.shell), {
       name: 'xterm-256color',
       cwd: cwd || os.homedir(),
       cols, rows,

@@ -10,6 +10,12 @@ export function permPreview(label, input = {}, { rowShown = false } = {}) {
       ? { kind: 'command', command: input.command, description: input.description || '' }
       : null;
   }
+  // The command a teammate's computer would run, in full, like Bash's.
+  if (label === 'computer_exec') {
+    return typeof input.command === 'string' && input.command
+      ? { kind: 'command', command: input.command, description: "Runs on the teammate's computer, in /workspace" }
+      : null;
+  }
   if (rowShown) return null;
   const hunks = editHunks(label, input);
   if (!hunks?.length) return null;

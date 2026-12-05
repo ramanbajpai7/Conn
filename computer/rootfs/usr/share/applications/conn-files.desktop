@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=The shared folder
+Exec=pcmanfm /workspace
+Icon=folder
+Categories=System;FileManager;

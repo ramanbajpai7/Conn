@@ -1,0 +1,7 @@
+#!/bin/bash
+# Runs one of the agent's tool calls in a session of its own and writes the
+# session's id under /tmp/conn-jobs, so that Take control (conn-stop-jobs) can
+# end it and everything it started, even what `timeout` moved into a process
+# group of its own. The exit status is the command's.
+mkdir -p /tmp/conn-jobs
+exec setsid --wait bash -c 'echo "$$" > "/tmp/conn-jobs/$$"; "$@"; s=$?; rm -f "/tmp/conn-jobs/$$"; exit "$s"' conn-job "$@"

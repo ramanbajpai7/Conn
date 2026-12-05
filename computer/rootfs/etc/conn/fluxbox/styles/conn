@@ -1,0 +1,112 @@
+! Conn: the computer's window style. Flat and dark in Conn's own palette,
+! written for this image rather than taken from a stock fluxbox style.
+!
+!   #0b0f17 desktop   #111827 titles   #1f2937 lines   #e5e7eb text
+!   #9ca3af quiet     #60a5fa accent
+!
+! No bevels and no gradients: they cost VNC bytes on every redraw and read as
+! old. Titlebars are thin, and the focused window is told apart by its text
+! and a hairline, not by a heavier bar.
+
+! Leave the root window alone; the entrypoint paints the wallpaper.
+background: none
+
+*.font: Inter-9
+*.textColor: #e5e7eb
+*.bevelWidth: 0
+*.borderWidth: 0
+
+window.title.height: 26
+window.justify: center
+window.font: Inter-9:bold
+window.bevelWidth: 0
+window.borderWidth: 1
+window.borderColor: #1f2937
+window.roundCorners: TopLeft TopRight
+
+window.title.focus: flat solid
+window.title.focus.color: #111827
+window.title.unfocus: flat solid
+window.title.unfocus.color: #0d121c
+
+window.label.focus: parentrelative
+window.label.focus.textColor: #e5e7eb
+window.label.unfocus: parentrelative
+window.label.unfocus.textColor: #6b7280
+window.label.active: parentrelative
+window.label.active.textColor: #e5e7eb
+
+window.button.focus: parentrelative
+window.button.focus.picColor: #9ca3af
+window.button.unfocus: parentrelative
+window.button.unfocus.picColor: #4b5563
+window.button.pressed: flat solid
+window.button.pressed.color: #1f2937
+window.button.pressed.picColor: #60a5fa
+
+! The buttons are small glyphs drawn for this style (../buttons), centred in
+! the titlebar's height, rather than fluxbox's own, which fill the whole bar.
+! Close goes red while pressed.
+window.close.pixmap: /etc/conn/fluxbox/buttons/close.xpm
+window.close.unfocus.pixmap: /etc/conn/fluxbox/buttons/close-unfocus.xpm
+window.close.pressed.pixmap: /etc/conn/fluxbox/buttons/close-pressed.xpm
+window.maximize.pixmap: /etc/conn/fluxbox/buttons/max.xpm
+window.maximize.unfocus.pixmap: /etc/conn/fluxbox/buttons/max-unfocus.xpm
+window.maximize.pressed.pixmap: /etc/conn/fluxbox/buttons/max-pressed.xpm
+window.iconify.pixmap: /etc/conn/fluxbox/buttons/min.xpm
+window.iconify.unfocus.pixmap: /etc/conn/fluxbox/buttons/min-unfocus.xpm
+window.iconify.pressed.pixmap: /etc/conn/fluxbox/buttons/min-pressed.xpm
+
+! A thin strip at the bottom is still a handle to resize by.
+window.handleWidth: 3
+window.handle.focus: flat solid
+window.handle.focus.color: #111827
+window.handle.unfocus: flat solid
+window.handle.unfocus.color: #0d121c
+window.grip.focus: flat solid
+window.grip.focus.color: #1f2937
+window.grip.unfocus: flat solid
+window.grip.unfocus.color: #111827
+
+window.frame.focusColor: #111827
+window.frame.unfocusColor: #0d121c
+
+menu.title: flat solid
+menu.title.color: #0b0f17
+menu.title.textColor: #9ca3af
+menu.title.font: Inter-9:bold
+menu.title.justify: left
+menu.titleHeight: 26
+menu.frame: flat solid
+menu.frame.color: #111827
+menu.frame.textColor: #e5e7eb
+menu.frame.disableColor: #4b5563
+menu.frame.font: Inter-10
+menu.frame.justify: left
+menu.hilite: flat solid
+menu.hilite.color: #1e3a5f
+menu.hilite.textColor: #ffffff
+menu.itemHeight: 24
+menu.bevelWidth: 4
+menu.borderWidth: 1
+menu.borderColor: #1f2937
+menu.bullet: empty
+menu.bullet.position: right
+menu.roundCorners: TopLeft TopRight BottomLeft BottomRight
+
+! The toolbar is hidden (tint2 is the dock), but a style that leaves it
+! undefined gets fluxbox's grey fallback if it is ever shown.
+toolbar: flat solid
+toolbar.color: #111827
+toolbar.textColor: #e5e7eb
+toolbar.borderWidth: 0
+toolbar.height: 26
+toolbar.clock: parentrelative
+toolbar.workspace: parentrelative
+toolbar.iconbar.empty: parentrelative
+toolbar.iconbar.focused: flat solid
+toolbar.iconbar.focused.color: #1f2937
+toolbar.iconbar.unfocused: parentrelative
+
+slit: flat solid
+slit.color: #111827

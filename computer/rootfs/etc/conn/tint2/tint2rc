@@ -1,0 +1,103 @@
+# The dock: three launchers and a clock, centred at the bottom of the screen.
+# Launcher-only on purpose. Open windows are not listed, so the dock looks the
+# same in every screenshot and never fills up; Alt+Tab and the titlebars are
+# how windows are found.
+#
+# There is no compositor, so the translucent look is tint2's own: it copies
+# the wallpaper from the root window and draws the dock over it, rounded
+# corners included.
+
+#-------------------------------------
+# Backgrounds
+# 1: the dock
+rounded = 14
+border_width = 1
+border_sides = TBLR
+background_color = #0b0f17 82
+border_color = #ffffff 10
+background_color_hover = #0b0f17 82
+border_color_hover = #ffffff 10
+background_color_pressed = #0b0f17 82
+border_color_pressed = #ffffff 10
+
+# 2: a launcher under the pointer or pressed
+rounded = 9
+border_width = 0
+border_sides = TBLR
+background_color = #000000 0
+border_color = #000000 0
+background_color_hover = #60a5fa 16
+border_color_hover = #000000 0
+background_color_pressed = #60a5fa 30
+border_color_pressed = #000000 0
+
+# 3: the clock's tile, set off from the launchers by a faint divider
+rounded = 0
+border_width = 1
+border_sides = L
+background_color = #000000 0
+border_color = #ffffff 14
+background_color_hover = #000000 0
+border_color_hover = #ffffff 14
+background_color_pressed = #000000 0
+border_color_pressed = #ffffff 14
+
+#-------------------------------------
+# Panel
+panel_items = LC
+panel_size = 0 52
+panel_margin = 0 8
+panel_padding = 8 6 6
+panel_background_id = 1
+panel_position = bottom center horizontal
+panel_layer = top
+panel_monitor = all
+panel_shrink = 1
+wm_menu = 0
+panel_dock = 0
+# Windows maximise above the dock, so it never covers what an agent reads.
+strut_policy = follow_size
+panel_window_name = conn-dock
+disable_transparency = 0
+mouse_effects = 1
+mouse_hover_icon_asb = 100 0 12
+mouse_pressed_icon_asb = 100 0 -6
+font_shadow = 0
+autohide = 0
+
+#-------------------------------------
+# Launcher
+launcher_padding = 2 0 6
+launcher_background_id = 0
+launcher_icon_background_id = 2
+launcher_icon_size = 32
+launcher_icon_asb = 100 0 0
+launcher_icon_theme = Adwaita
+launcher_icon_theme_override = 0
+startup_notifications = 0
+launcher_tooltip = 1
+launcher_item_app = /usr/share/applications/conn-browser.desktop
+launcher_item_app = /usr/share/applications/conn-terminal.desktop
+launcher_item_app = /usr/share/applications/conn-files.desktop
+
+#-------------------------------------
+# Clock
+time1_format = %H:%M
+time2_format = %a %d %b
+time1_font = Inter Semi-Bold 11
+time2_font = Inter 8
+clock_font_color = #e5e7eb 100
+clock_padding = 12 0
+clock_background_id = 3
+clock_tooltip = %A %d %B %Y
+clock_lclick_command =
+clock_rclick_command =
+
+#-------------------------------------
+# Tooltip
+tooltip_show_timeout = 0.4
+tooltip_hide_timeout = 0.1
+tooltip_padding = 8 5
+tooltip_background_id = 1
+tooltip_font = Inter 9
+tooltip_font_color = #e5e7eb 100

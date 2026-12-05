@@ -84,6 +84,7 @@ class Teammates extends EventEmitter {
       effort: pick('effort'),
       dir: pick('dir'),
       instructions: pick('instructions'),
+      computer: pick('computer'),
       createdAt: base.createdAt,
     });
   }

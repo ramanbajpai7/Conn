@@ -1,0 +1,7 @@
+/* Room around the terminal's text, so it does not sit on the window's edge.
+   The entrypoint copies this to ~/.config/gtk-3.0/gtk.css when there is none:
+   xfce4-terminal sets the terminal's padding itself, at a priority only a
+   user's own gtk.css outranks, so a theme in /usr/share cannot. */
+vte-terminal {
+  padding: 8px 12px;
+}

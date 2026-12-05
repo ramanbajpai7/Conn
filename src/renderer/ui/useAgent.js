@@ -25,6 +25,8 @@ import { cutFor, headOf, persistable, providerAt, switchChat, withSession } from
 import { createSerial, modelEntry } from '../../shared/model-pick';
 import { deleteNote } from '../../shared/delete-note';
 import { takesInstructions, withInstructions } from '../../shared/teammate';
+import { computerInstructions } from '../../shared/computer-tools';
+import { dockerAvailable } from './shell/computers-store.js';
 import { lastReply, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 
@@ -1132,8 +1134,15 @@ export function useAgent() {
        row keeps what was typed and carries the instructions beside it, so the
        transcript can draw them folded; the agent gets them in front. */
     const resumes = session === undefined ? chat?.session : session;
-    const told = chat?.teammate && !resumes && !takesInstructions(chat.provider || providerRef.current)
-      ? (teammateById(chat.teammate)?.instructions || '').trim()
+    /* A teammate with a computer is also told it has one, ahead of its own
+       instructions, unless Docker is known to be away (its tools are not
+       offered then, and the words would send it looking for them). The ACP
+       agents reach the tools through the conn MCP server under their own
+       names, so the names go bare. */
+    const mate = chat?.teammate ? teammateById(chat.teammate) : null;
+    const computerNote = mate?.computer && dockerAvailable()?.ok !== false ? computerInstructions('') : '';
+    const told = mate && !resumes && !takesInstructions(chat.provider || providerRef.current)
+      ? [computerNote, (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
       : '';
     // The bubble parses the attachment preamble into badges, so it keeps the
     // whole text. A note typed against an element lives in that preamble.

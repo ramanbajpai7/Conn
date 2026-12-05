@@ -21,13 +21,16 @@
 'use strict';
 import { layout, setLayout, subscribe as subscribeLayout } from './layout-store.js';
 
-export const KINDS = ['browser', 'files', 'changes', 'terminal', 'agents', 'canvas', 'worktrees'];
+// `teammate` is the teammate panel and `computer` its Screen. Only a
+// teammate's chat is offered the panel, and only one whose Computer is on the
+// Screen; see Shell.jsx's useKinds.
+export const KINDS = ['teammate', 'computer', 'browser', 'files', 'changes', 'terminal', 'agents', 'canvas', 'worktrees'];
 
 // One tree, one diff, one agents list and one canvas per panel, so opening any
 // of them twice lands you back on the one you have. Previews and terminals are
 // the exception: two dev servers, or a build beside a shell, is the reason this
 // strip exists at all.
-const SINGLE = new Set(['files', 'changes', 'agents', 'canvas', 'worktrees']);
+const SINGLE = new Set(['files', 'changes', 'agents', 'canvas', 'worktrees', 'computer', 'teammate']);
 
 // dir -> { chat, panels: Map(chat -> { tabs: [{ id, kind, title }], activeId, open, full }) }
 const folders = new Map();
@@ -150,7 +153,13 @@ export function openTab(dir, kind, id = null, { reveal = true, chat = chatIn(dir
     ? panel.tabs.find((t) => t.kind === kind)
     : (id ? panel.tabs.find((t) => t.id === id) : null);
   const tab = held || { id: id || mintId(kind), kind, title: '' };
-  if (!held) panel.tabs.push(tab);
+  // The teammate's panel leads the strip, and its Screen comes next: whose
+  // column this is, then its own machine, then what it is looking at.
+  if (!held) {
+    if (kind === 'teammate') panel.tabs.unshift(tab);
+    else if (kind === 'computer') panel.tabs.splice(panel.tabs[0]?.kind === 'teammate' ? 1 : 0, 0, tab);
+    else panel.tabs.push(tab);
+  }
 
   if (activate || !panel.activeId) panel.activeId = tab.id;
   if (reveal) setOpen(panel, true);

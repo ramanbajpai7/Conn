@@ -1,0 +1,23 @@
+#!/bin/bash
+# Chromium as the computer runs it. computer_open calls this with a URL.
+#
+# --no-sandbox because the container is the sandbox: it runs with every
+# capability dropped and no-new-privileges, under Docker's default seccomp
+# profile, which leaves Chromium neither the user namespaces nor the setuid
+# helper its own sandbox needs. --test-type keeps it from drawing a warning bar
+# about that flag over every page the agent screenshots.
+#
+# The profile lives in the home volume, so sign-ins survive a sleep and a
+# restart. --password-store=basic because there is no keyring to unlock, and
+# without it Chromium asks for one. When Chromium is already running, this
+# same command hands the URL to it over the profile's singleton socket and
+# exits, and the page opens as a new tab in the window that is already there.
+exec chromium \
+  --no-sandbox --test-type \
+  --no-first-run --no-default-browser-check \
+  --password-store=basic \
+  --user-data-dir="$HOME/.config/chromium" \
+  --start-maximized \
+  --force-dark-mode \
+  --disable-features=Translate,MediaRouter \
+  "$@"
