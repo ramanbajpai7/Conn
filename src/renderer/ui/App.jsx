@@ -1182,7 +1182,8 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
     // carry other ids than the transcript on disk) is said after the last turn
     // of the chat it read.
     const orphans = t?.final ? { session: agent.session, key: agent.activeKey, ids: allIds } : null;
-    return t ? [<TurnMemory key={`${t.id}:memory`} turn={t} teammate={who.teammate} orphans={orphans} />] : [];
+    const chat = { session: agent.session, key: agent.activeKey };
+    return t ? [<TurnMemory key={`${t.id}:memory`} turn={t} teammate={who.teammate} chat={chat} orphans={orphans} />] : [];
   };
 
   return groups.slice(from).flatMap((g) => [...drawGroup(g), ...memoryAfter(g.run || [g.item])]);
@@ -1614,7 +1615,7 @@ const quoted = (text) => /"(.+)"/.exec(String(text || ''))?.[1] || '';
 /* A turn's Memory lines: what its own calls saved, then what a review that
    read up to it saved. Drawn from the memory store, not the items, so a
    chat reopened from disk or after a restart reads the same. */
-function TurnMemory({ turn, teammate, orphans = null }) {
+function TurnMemory({ turn, teammate, chat = null, orphans = null }) {
   useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
   const entries = entriesOf(teammate);
   useEffect(() => {
@@ -1641,14 +1642,19 @@ function TurnMemory({ turn, teammate, orphans = null }) {
     }
   }
 
+  // Items read back from disk are numbered per session (h3.0 is the third
+  // entry of whichever chat), so a review's item only means this turn when
+  // the review read this chat.
+  const ours = (src) => !chat || !(src.session || src.chat)
+    || (src.session && src.session === chat.session) || (src.chat && src.chat === chat.key);
   const review = [];
   for (const m of all) {
     const src = m.deleted ? m.was?.source : m.source;
     const stray = orphans && src?.kind === 'review' && (!src.item || !orphans.ids.has(src.item))
       && ((src.session && src.session === orphans.session) || (src.chat && src.chat === orphans.key));
-    if (src?.kind === 'review' && ((src.item && turn.ids.has(src.item)) || stray)) {
+    if (src?.kind === 'review' && ((src.item && turn.ids.has(src.item) && ours(src)) || stray)) {
       review.push({ id: m.id, action: 'added', state: rowState(m, 'added'), text: m.text || m.was?.text || '' });
-    } else if (!m.deleted && m.changedBy?.kind === 'review' && m.changedBy.item && turn.ids.has(m.changedBy.item)) {
+    } else if (!m.deleted && m.changedBy?.kind === 'review' && m.changedBy.item && turn.ids.has(m.changedBy.item) && ours(m.changedBy)) {
       review.push({ id: m.id, action: 'updated', state: rowState(m, 'updated'), text: m.text });
     }
   }
