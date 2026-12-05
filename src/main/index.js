@@ -50,6 +50,9 @@ const { phoneChat, phoneFolders } = require('./phone-folders');
 const prState = require('./pr-state');
 const pinned = require('./pinned');
 const chatTitles = require('./chat-titles');
+const chatTeammates = require('./chat-teammates');
+const { Teammates, Refusal } = require('./teammates');
+const { takesInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
 const { reuseLive } = require('../shared/run-choice');
@@ -119,6 +122,8 @@ if (settings.get('agent').mode !== chosenMode) settings.patch({ agent: { mode: c
 // today's default happens to be and never follow it.
 let chosenEffort = EFFORT.includes(settings.get('agent').effort) ? settings.get('agent').effort : '';
 const chatPrefs = createChatPrefs();
+// The saved agents the rail lists first. See teammates.js.
+const teammates = new Teammates();
 let ledger = null;
 const usageLedger = () => (ledger ||= createUsageLedger(app.getPath('userData')));
 let history = null;
@@ -253,8 +258,14 @@ async function sessionsIn(dir) {
   return collapseRows(out.filter((r) => !hidden[r.id]), chatSegments.all()).map((s) => {
     const title = chatTitles.get(s.id);
     const board = canvasIds.get(s.id);
+    const tag = chatTeammates.get(s.id);
     if (s.title || title) railTitles.set(s.id, title || s.title);
-    return { ...s, ...(title && { title }), ...(board && { canvas: board }) };
+    return {
+      ...s,
+      ...(title && { title }),
+      ...(board && { canvas: board }),
+      ...(tag && { teammate: tag.teammate, ...(tag.reply && { reply: tag.reply }) }),
+    };
   });
 }
 
@@ -1250,6 +1261,14 @@ function lighten(msg) {
   return touched ? { ...msg, message: { ...msg.message, content: mapped } } : msg;
 }
 
+/* The instructions of the teammate a chat belongs to. The window says which
+   teammate when it starts the chat; a chat the phone resumes has only its
+   session id, so the tag written against that session answers instead. */
+function teammateInstructions(chat, resume) {
+  const id = chatPrefs.teammateOf(chat) || (resume && chatTeammates.get(resume)?.teammate) || null;
+  return (id && teammates.get(id)?.instructions?.trim()) || '';
+}
+
 // `chat` is the panel's name for one conversation and outlives the session
 // under it: a chat the panel parked is resumed on the next message, under the
 // same key. Every event carries the key back so the panel knows which chat it
@@ -1283,6 +1302,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   const row = rowOf(runs);
   const agent = row.createSession({
     resume: resume || null,
+    // A teammate's standing instructions, read when the session starts so an
+    // edit reaches the next session without the chat being started again. Only
+    // an agent with a channel for them gets them here; the window puts them
+    // ahead of the first message for the rest.
+    instructions: takesInstructions(runs) ? teammateInstructions(chat, resume) : '',
     model: prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
@@ -2578,12 +2602,55 @@ function registerIpc() {
   // A pipeline stage's mode, model and CLI, set on its chat before the first
   // message. The composer's own pickers also change what new chats start on;
   // a stage must not, so this only writes the chat's own preferences.
-  ipcMain.handle('agent:prefs', (_e, { chat, mode, model, provider: runs } = {}) => {
+  ipcMain.handle('agent:prefs', (_e, { chat, mode, model, provider: runs, effort, teammate } = {}) => {
     if (typeof chat !== 'string' || !chat) return { error: 'no chat' };
     if (isMode(mode)) chatPrefs.setMode(chat, mode);
     if (typeof model === 'string' && model) chatPrefs.setModel(chat, model);
     if (isProviderId(runs)) chatPrefs.setProvider(chat, runs);
+    // A teammate's level, which the composer's own picker would otherwise
+    // set for every chat after it. Unknown levels are dropped, as there.
+    if (typeof effort === 'string' && (!effort || EFFORT.includes(effort))) chatPrefs.setEffort(chat, effort);
+    if (teammate === null || (typeof teammate === 'string' && teammates.get(teammate))) chatPrefs.setTeammate(chat, teammate);
     return { ok: true };
+  });
+  // The team. Every change goes out whole on teammates:changed, so the rail
+  // and the editor never have to merge.
+  teammates.on('changed', (list) => { if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', list); });
+  const refused = (e) => (e instanceof Refusal ? { error: e.message, fields: e.fields } : { error: e.message });
+  ipcMain.handle('teammates:list', () => teammates.list());
+  ipcMain.handle('teammates:create', (_e, { teammate } = {}) => {
+    try { return { teammate: teammates.create(teammate) }; } catch (e) { return refused(e); }
+  });
+  ipcMain.handle('teammates:update', (_e, { id, teammate } = {}) => {
+    try { return { teammate: teammates.update(id, teammate) }; } catch (e) { return refused(e); }
+  });
+  // Its chats stay where they are on disk and in their folders; only the tag
+  // that drew them under the teammate goes.
+  ipcMain.handle('teammates:remove', (_e, { id } = {}) => {
+    const ok = teammates.remove(id);
+    if (ok) chatTeammates.forgetTeammate(id);
+    return { ok };
+  });
+  // The folder a teammate works in, picked without opening it: the window
+  // opens it once there is a chat to run there.
+  ipcMain.handle('teammates:pickFolder', async (_e, { dir } = {}) => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Folder for this teammate',
+      buttonLabel: 'Choose',
+      defaultPath: typeof dir === 'string' && path.isAbsolute(dir) ? dir : os.homedir(),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return res.canceled ? null : res.filePaths[0] || null;
+  });
+  // A chat started as a teammate, written against its first session once it
+  // has one, and its latest reply when a turn ends, for the rail's preview.
+  ipcMain.handle('teammates:tag', (_e, { session, teammate, reply } = {}) => {
+    try {
+      if (!teammate) return { ok: chatTeammates.forget(session) };
+      return { ok: !!chatTeammates.set(session, { teammate, reply, at: Date.now() }) };
+    } catch (e) {
+      return { error: e.message };
+    }
   });
   ipcMain.handle('agent:history', async () => ({
     // codex answers over a round trip rather than a readdir, so the projects
@@ -2676,6 +2743,7 @@ function registerIpc() {
       pinned.forget(session);
       chatTitles.forget(session);
       canvasIds.forget(session);
+      chatTeammates.forget(session);
     };
     try {
       const dir = project && known(project) ? project : focusedCwd();

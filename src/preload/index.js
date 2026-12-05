@@ -323,6 +323,18 @@ contextBridge.exposeInMainWorld('conn', {
   // The one blocking read in the app: the shell needs the theme and the
   // terminal font before its first paint, and an async round trip would show a
   // frame of the wrong one. Everything else here is async.
+  // Saved agents the rail lists first: create, edit and remove them, and the
+  // tag that says which chat is whose. See main/teammates.js.
+  teammates: {
+    list: () => ipcRenderer.invoke('teammates:list'),
+    create: (teammate) => ipcRenderer.invoke('teammates:create', { teammate }),
+    update: (id, teammate) => ipcRenderer.invoke('teammates:update', { id, teammate }),
+    remove: (id) => ipcRenderer.invoke('teammates:remove', { id }),
+    pickFolder: (dir) => ipcRenderer.invoke('teammates:pickFolder', { dir }),
+    tag: (session, teammate, reply) => ipcRenderer.invoke('teammates:tag', { session, teammate, reply }),
+    onChange: on('teammates:changed'),
+  },
+
   settings: {
     snapshot: () => ipcRenderer.sendSync('settings:sync'),
     get: () => ipcRenderer.invoke('settings:get'),
