@@ -36,7 +36,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 3 | Teammates message each other | Merged (PR #115, 2026-12-06) | `specs/03-messaging.md` |
 | 4 | Routines and the schedule | Merged (PR #116, 2026-12-06) | `specs/04-routines.md` |
 | 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
-| 5b | Recall: full history kept, searched locally, sessions kept small | In progress: built, not yet driven | `specs/05b-recall.md`, `research/` |
+| 5b | Recall: full history kept, searched locally, sessions kept small | In review: built and driven | `specs/05b-recall.md`, `research/` |
 | 6 | Apps, vault and approval rules | Not started | |
 | 7 | Self-hosted: computers and routines on your own server | Not started | |
 | 8 | Reach: voice, phone companion, inbound triggers, usage | Not started | |

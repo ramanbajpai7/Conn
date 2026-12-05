@@ -275,14 +275,14 @@ class AgentSession extends EventEmitter {
         }
       },
     })) : [];
-    // The history tools (phase 5b). search_history is always loaded, so a
-    // session with tool search on need not find it before it can remember;
-    // read_history and work load on demand.
+    // The history tools (phase 5b). search_history and read_history are
+    // always loaded: reading the passage a search found is the next step, and
+    // having to find its schema first cost a failed call. work loads on demand.
     const recall = this.recall ? recallTools.NAMES.map((name) => ({
       name,
       description: recallTools.DESCRIPTIONS[name],
       schema: recallTools.schema(name, z),
-      alwaysLoad: name === recallTools.SEARCH,
+      alwaysLoad: name === recallTools.SEARCH || name === recallTools.READ,
       handler: async (args, extra) => {
         const actor = await this.#actorFor(extra);
         try {
