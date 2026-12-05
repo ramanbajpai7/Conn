@@ -17,6 +17,8 @@ const { splitInstructions } = require('./teammate');
 const { splitTeamMessage } = require('./team-message');
 const { splitRoutine } = require('./routine');
 const { unwrapHandoff } = require('./handoff');
+const { recallTool } = require('./recall-tool');
+const { memoryTool, LIST: MEMORY_LIST } = require('./memory-tool');
 
 const V = 1;
 const ROLES = new Set(['person', 'teammate', 'routine', 'assistant', 'tool', 'note']);
@@ -401,9 +403,26 @@ function splitText(text, max, overlap) {
    first starts with the turn's first 200 characters of prompt so it can be
    matched to the question. `kind` is talk when the chunk holds dialogue,
    tools when it is only tool calls. */
+/* A record as the index sees it. The history and memory tools' own calls
+   echo what they found (a search's hits, a read's passage, the notes
+   listed), so indexed they would outrank the turns they quote, and in time
+   every search would mostly find old searches. Their calls stay in the
+   mirror and in read_history; the index leaves them out, and keeps an Open
+   work call's input (what was saved) without the list it answers with.
+   Null for a record left out. */
+function indexedRecord(r) {
+  if (r?.role !== 'tool' || !r.tool) return r;
+  const recall = recallTool(r.tool.name);
+  if (recall === 'search_history' || recall === 'read_history') return null;
+  if (memoryTool(r.tool.name) === MEMORY_LIST) return null;
+  if (recall === 'work') return { ...r, tool: { ...r.tool, output: '' } };
+  return r;
+}
+
 function chunksOf(records, { target = LIMITS.chunk, max = LIMITS.chunkMax, overlap = LIMITS.overlap, lead = LIMITS.lead } = {}) {
   const byTurn = new Map();
-  for (const r of records || []) {
+  for (const raw of records || []) {
+    const r = raw && indexedRecord(raw);
     if (!r || !Number.isFinite(r.turn)) continue;
     if (!byTurn.has(r.turn)) byTurn.set(r.turn, []);
     byTurn.get(r.turn).push(r);
@@ -458,5 +477,5 @@ function isRecord(r) {
 module.exports = {
   V, LIMITS, ROLES, MEMORY_UPDATE_OPEN, MEMORY_UPDATE_CLOSE, splitMemoryUpdate, normalizeTurn,
   compactInput, trimOutput, outputText, filesOf, createTurn, numberTurn, recordsFromItems, recordsToItems,
-  renderRecord, chunksOf, splitText, readLine, longDate, isPrompt, isRecord, speaker,
+  renderRecord, indexedRecord, chunksOf, splitText, readLine, longDate, isPrompt, isRecord, speaker,
 };

@@ -14,6 +14,7 @@ const chatTitles = require('./chat-titles');
 const shellEnv = require('./shell-env');
 const { parseQuery, snippetOf } = require('./transcript-search');
 const { windowOf, MAX_MESSAGES } = require('./transcript-clip');
+const { compactReader } = require('../shared/context-policy');
 
 const PROJECTS = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
 const WIN = process.platform === 'win32';
@@ -545,12 +546,16 @@ async function readSession(cwd, id, { whole, ...opts } = {}) {
   if (!fs.existsSync(file)) throw new Error(`no transcript for session ${id}`);
 
   const out = [];
+  // A compaction reads back as one message where its summary was, which
+  // replay draws as the seam (Conn's) or the note (the CLI's or the person's).
+  const compacts = compactReader();
   const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
     if (o.isSidechain || o.isMeta) continue;         // subagent traffic and bookkeeping
+    if (compacts.take(o, out)) continue;
     if (o.type !== 'user' && o.type !== 'assistant') continue;
     if (!o.message) continue;
     if (o.type === 'user' && !humanText(o) && !hasToolResult(o)) continue;

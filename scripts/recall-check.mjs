@@ -213,6 +213,31 @@ await check('chunks-limits-and-overlap', () => {
   assert.ok(pieces.every((p) => p.length <= 500));
 });
 
+await check('chunks-leave-out-history-tool-echoes', () => {
+  const passage = 'The coupon rounding uses Math.floor on pence in cart.js';
+  const recs = R.numberTurn([
+    { v: 1, role: 'person', text: 'What did we decide about the coupon?', at: Date.UTC(2026, 11, 5) },
+    { v: 1, role: 'tool', text: '', tool: { name: 'mcp__preview__search_history', input: '{"query":"coupon"}', output: `[rabia/1] ${passage}`, status: 'done' } },
+    { v: 1, role: 'tool', text: '', tool: { name: 'mcp__conn__read_history', input: '{"ref":"rabia/1"}', output: passage, status: 'done' } },
+    { v: 1, role: 'tool', text: '', tool: { name: 'mcp__preview__list_memories', input: '{}', output: `mem_1 · ${passage}`, status: 'done' } },
+    { v: 1, role: 'tool', text: '', tool: { name: 'mcp__preview__work', input: '{"add":"Ship the coupon fix"}', output: `Open work: ${passage}`, status: 'done' } },
+  ], 7);
+  const text = R.chunksOf(recs).map((c) => c.text).join('\n');
+  assert.ok(text.includes('What did we decide about the coupon?'), 'the prompt is still indexed');
+  assert.ok(text.includes('Ship the coupon fix'), 'what Open work saved is indexed');
+  assert.ok(!text.includes('Math.floor'), 'no search, read, list or work output echoes the passage');
+  assert.ok(!text.includes('search_history') && !text.includes('read_history'));
+  // The mirror's records and read_history keep them.
+  assert.match(recs.map((r) => R.readLine(r)).join('\n'), /search_history[\s\S]*Math\.floor/);
+  // A turn that only searched still has its prompt chunk.
+  const only = R.chunksOf(R.numberTurn([
+    { v: 1, role: 'person', text: 'find the coupon talk' },
+    { v: 1, role: 'tool', text: '', tool: { name: 'search_history', input: '{"query":"coupon"}', output: passage, status: 'done' } },
+  ], 8));
+  assert.equal(only.length, 1);
+  assert.ok(only[0].text.includes('find the coupon talk') && !only[0].text.includes('Math.floor'));
+});
+
 // ------------------------------------------------------------ mirror
 
 let stored = new Map(); // head -> items, standing in for the CLIs' stores

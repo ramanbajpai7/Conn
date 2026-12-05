@@ -2479,14 +2479,14 @@ function headOfChat(chat) {
   const session = sessions.get(chat)?.sessionId || null;
   return session ? (recordOf(chatSegments.all(), session)?.head || session) : null;
 }
-function rolloverPacket({ teammate, head, idle = false, idleFor = '', provider = null, window = 0 }) {
+function rolloverPacket({ teammate, head, idle = false, idleFor = '', provider = null, window = 0, kept = false }) {
   const m = mirror;
   if (!teammate || !head) return null;
   const records = m.records(teammate, head);
   if (!records.length) return null;
   const tag = m.list(teammate)?.chats?.[head]?.tag || '';
   const from = provider || records[records.length - 1].provider || 'claude';
-  return buildRollover({ records, tag, from, to: from, window, idle, idleFor, mask: maskSecrets });
+  return buildRollover({ records, tag, from, to: from, window, idle, kept, idleFor, mask: maskSecrets });
 }
 const sessionSize = createSessionSize({
   watch: contextWatch,
@@ -3904,7 +3904,7 @@ function registerIpc() {
   // A kept chat's rollover packet, for Continue in a new chat (section 1.5).
   ipcMain.handle('recall:packet', (_e, { teammate, head } = {}) => {
     if (typeof teammate !== 'string' || typeof head !== 'string' || !teammates.get(teammate)) return null;
-    const built = rolloverPacket({ teammate, head });
+    const built = rolloverPacket({ teammate, head, kept: true });
     return built ? { text: built.text, carried: built.carried, total: built.total, turns: built.turns } : null;
   });
   ipcMain.handle('memory:review', (_e, { chat, session } = {}) => reviewer.reviewNow(chat, { session: typeof session === 'string' ? session : null }));

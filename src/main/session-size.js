@@ -51,7 +51,11 @@ function createSessionSize({
     const s = watch.get(chat) || {};
     if (a && !a.closed && typeof a.canCompact === 'boolean') return a.canCompact;
     if (s.canCompact !== null && s.canCompact !== undefined) return s.canCompact;
-    return s.provider === 'claude' || s.provider === 'codex';
+    // A chat with no session yet (just reopened, its key new to main) is
+    // judged by the agent it will run on, not taken for one that cannot
+    // compact: that read "fresh session at 70%" on a Claude chat.
+    const provider = s.provider || chatPrefs.providerOf?.(chat, null);
+    return provider === 'claude' || provider === 'codex';
   }
 
   function policyState(chat) {
@@ -75,7 +79,7 @@ function createSessionSize({
       window: s.window || 0,
       effective: s.effective || 0,
       measure,
-      percent: measure ? Math.round(((s.used || 0) / measure) * 100) : 0,
+      percent: P.percentOf(s.used, s),
       threshold: o.shrinkAt,
       how: o.shrink,
       provider: s.provider || null,
@@ -151,7 +155,7 @@ function createSessionSize({
     const run = (async () => {
       const s = watch.raw(chat);
       const before = s.used || 0;
-      const percent = P.measureOf(s) ? Math.round((before / P.measureOf(s)) * 100) : 0;
+      const percent = P.percentOf(before, s);
       emit('session:shrunk', { chat, kind: 'compact', phase: 'start', before, percent });
       s.shrinking = true;
       try {
@@ -206,8 +210,9 @@ function createSessionSize({
       asked.add(agent);
       agent.autoCompact().then((a) => {
         if (!a?.enabled || !a.threshold) return;
-        const t = a.threshold;
-        s.effective = t <= 1 ? Math.round(t * (s.window || 0)) : t <= 100 ? Math.round((t / 100) * (s.window || 0)) : Math.round(t);
+        s.effective = P.effectiveOf(a.threshold, s.window || 0);
+        // The meter reads its percent against this from now on.
+        announce(chat);
       }).catch(() => {});
     }
     if (!teammateOf(chat)) return;

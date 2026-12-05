@@ -25,7 +25,7 @@ const OWNER_WAIT = 400;
 
 
 // What Conn asks for when it compacts a Claude chat (section 8.4).
-const COMPACT_PROMPT = '/compact Keep the current task, open work, decisions and file paths. Older detail is searchable with search_history.';
+const { COMPACT_PROMPT } = require('../shared/context-policy');
 
 class AgentSession extends EventEmitter {
   constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, plugins }) {

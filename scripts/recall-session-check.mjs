@@ -27,7 +27,7 @@ const H = src('shared/handoff.js');
 const S = src('shared/chat-segments.js');
 const RP = src('shared/replay.js');
 const { mask } = src('shared/recall-text.js');
-const { createContextWatch } = src('main/context-watch.js');
+const { createContextWatch, mainWindow } = src('main/context-watch.js');
 const { createSessionSize } = src('main/session-size.js');
 const { COMPACT_PROMPT } = src('main/agent.js');
 
@@ -425,6 +425,121 @@ await check('stand-in: ctx, compaction and the review log', async () => {
   } finally {
     server.close();
   }
+});
+
+await check('one-measure-for-meter-hint-seam-and-threshold', () => {
+  // Opus on a 1M window, Claude compacting by itself near 367k.
+  const st = { window: 1000000, effective: P.effectiveOf(367000, 1000000) };
+  assert.equal(st.effective, 367000);
+  assert.equal(P.percentOf(750000, st), 204, 'the seam reads the policy measure');
+  assert.equal(P.percentOf(150000, st), 41);
+  const size = { measure: P.measureOf(st), window: 1000000 };
+  const m = P.meterReading({ usage: { context: 150000, window: 1000000, percent: 15 }, size });
+  assert.deepEqual(m, { pct: 41, used: 150000, max: 367000, window: 1000000 }, 'the meter reads the same 41%, of 367k');
+  // At the threshold the meter shows 70% exactly when the policy acts.
+  const at = Math.ceil(0.7 * 367000);
+  assert.equal(P.meterReading({ usage: { context: at }, size }).pct, 70);
+  assert.equal(P.nextAction({ ...st, used: at, provider: 'claude', canCompact: true }, ON, { when: 'end' }).action, 'compact');
+  assert.equal(P.nextAction({ ...st, used: at - 2000, provider: 'claude', canCompact: true }, ON, { when: 'end' }).action, 'none');
+  // No measure (not a managed chat): the CLI's own figure, then the window's.
+  assert.equal(P.meterReading({ usage: { context: 150000, window: 1000000, percent: 15 } }).pct, 15);
+  assert.equal(P.meterReading({ usage: { context: 1, percent: 15 }, detail: { percentage: 12, totalTokens: 9, rawMaxTokens: 400 } }).pct, 12);
+  // The threshold as a share, a percent or tokens; nonsense leaves the window.
+  assert.equal(P.effectiveOf(0.4, 1000000), 400000);
+  assert.equal(P.effectiveOf(40, 1000000), 400000);
+  assert.equal(P.effectiveOf(2000000, 1000000), 1000000, 'never past the window');
+  assert.equal(P.effectiveOf(500, 1000000), 0);
+  assert.equal(P.effectiveOf(0, 1000000), 0);
+});
+
+await check('watch-window-is-the-main-models', () => {
+  const usage = {
+    'claude-opus-5-5[1m]': { contextWindow: 1000000 },
+    'claude-haiku-4-5': { contextWindow: 200000 },
+  };
+  assert.equal(mainWindow(usage, 'claude-opus-5-5'), 1000000, 'not Haiku\'s, which came last');
+  assert.equal(mainWindow(usage, null), 1000000);
+  assert.equal(mainWindow({ 'claude-haiku-4-5': { contextWindow: 200000 } }, 'claude-haiku-4-5'), 200000);
+  const watch = createContextWatch();
+  watch.feed('c', { type: 'system', subtype: 'init', model: 'claude-opus-5-5' }, { provider: 'claude' });
+  watch.feed('c', { type: 'result', modelUsage: usage }, { provider: 'claude' });
+  assert.equal(watch.get('c').window, 1000000);
+});
+
+await check('seam-item-keeps-its-row-kind', () => {
+  const row = P.seamItem({ chat: 'c1', kind: 'compact', ok: true, before: 750000, after: 2796, percent: 204, why: 'size' }, 'k1');
+  assert.equal(row.kind, 'seam');
+  assert.equal(row.seam, 'compact');
+  assert.equal(row.id, 'k1');
+  assert.equal(row.chat, undefined);
+  assert.equal(row.percent, 204);
+  assert.equal(P.seamItem({ chat: 'c1', kind: 'fresh', ok: false, reason: 'x' }, 'k2').seam, 'fresh');
+});
+
+await check('compact-seam-survives-a-reopen', () => {
+  const user = (content, extra = {}) => ({ type: 'user', message: { role: 'user', content }, uuid: `u${Math.random()}`, ...extra });
+  const asst = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+  const boundary = (trigger, pre, post) => ({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger, preTokens: pre, postTokens: post } });
+  const summary = () => user('This session is being continued from a previous conversation…', { isCompactSummary: true });
+  const cmd = (args) => user(`<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>${args}</command-args>`);
+  // As history.readSession reads a transcript: entries it keeps, in order.
+  const read = (entries) => {
+    const out = [];
+    const c = P.compactReader();
+    for (const o of entries) {
+      if (c.take(o, out)) continue;
+      if (o.type !== 'user' && o.type !== 'assistant') continue;
+      if (o.type === 'user' && /^<command-name>/.test(o.message.content)) continue;
+      out.push(o);
+    }
+    return out;
+  };
+  // Conn's compaction, the command line written after the boundary (as the CLI does)...
+  const conn = read([user('fix it'), asst('done'), boundary('manual', 750000, 2796), summary(), cmd(P.COMPACT_ARGS), user('next'), asst('ok')]);
+  assert.equal(conn.length, 5, 'the summary\'s place is kept, so later ids do not move');
+  const items = RP.replay(conn, null);
+  const seam = items.find((it) => it.kind === 'seam');
+  assert.ok(seam, 'Conn\'s compaction draws its seam again');
+  assert.equal(seam.seam, 'compact');
+  assert.equal(seam.before, 750000);
+  assert.equal(seam.after, 2796);
+  assert.equal(seam.id, 'h2');
+  assert.ok(!items.some((it) => it.kind === 'user' && /continued from a previous/.test(it.text)), 'the summary is never a prompt row');
+  assert.deepEqual(items.map((it) => it.kind), ['user', 'assistant', 'seam', 'user', 'assistant']);
+  // ...or before it.
+  const early = read([user('a'), cmd(P.COMPACT_ARGS), boundary('manual', 300000, 5000), summary()]);
+  assert.equal(RP.replay(early, null).at(-1).kind, 'seam');
+  // A /compact the person typed, and Claude's own: the note the live chat drew.
+  const typed = RP.replay(read([user('a'), cmd(''), boundary('manual', 300000, 5000), summary()]), null).at(-1);
+  assert.equal(typed.kind, 'note');
+  assert.equal(typed.text, 'context compacted, 300k down to 5k');
+  const auto = RP.replay(read([user('a'), boundary('auto', 380000, 9000), summary()]), null).at(-1);
+  assert.equal(auto.text, 'context compacted automatically by Claude, 380k down to 9k');
+  assert.match(COMPACT_PROMPT, new RegExp(`^/compact ${P.COMPACT_ARGS.slice(0, 20)}`));
+});
+
+await check('kept-chat-continues-not-shrinks', () => {
+  const recs = [
+    { v: 1, turn: 1, seq: 0, role: 'person', text: 'Fix the coupon rounding', at: 1 },
+    { v: 1, turn: 1, seq: 1, role: 'assistant', text: 'Fixed in cart.js', at: 2 },
+  ];
+  const r = H.buildRollover({ records: recs, tag: 'k3f9a', from: 'claude', kept: true });
+  assert.match(r.text, /why="kept"/);
+  assert.match(r.text, /This continues a chat Claude no longer has; Conn kept its copy/);
+  assert.doesNotMatch(r.text, /to keep it small/);
+  assert.equal(H.unwrapHandoff(H.wrapMessage(r.text, 'go on')).why, 'kept');
+  assert.match(H.buildRollover({ records: recs, tag: 'k3f9a', from: 'claude' }).text, /why="size"/);
+});
+
+await check('reopened-chat-judged-by-its-agent', () => {
+  const watch = createContextWatch();
+  const prefs = new Map([['fresh', 'claude']]);
+  const size = createSessionSize({
+    watch, sessions: new Map(), teammateOf: () => ({ id: 'tm' }),
+    chatPrefs: { managesSize: () => true, setManageSize() {}, providerOf: (c, f) => prefs.get(c) ?? f },
+  });
+  assert.equal(size.state('fresh').canCompact, true);
+  assert.equal(size.state('fresh').next.sentence, 'compacts at 70%');
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed${failures.length ? `: ${failures.join(', ')}` : ''}`);

@@ -38,6 +38,51 @@ const measureOf = (s) => {
   return e && w ? Math.min(e, w) : e || w;
 };
 
+/* How full the chat is, in percent of the same measure the threshold is
+   read against, so the meter's number, its "compacts at 70%", the seam's
+   "at 71%" and the policy all speak of one thing. Capped at 999. */
+const percentOf = (used, s) => {
+  const m = measureOf(s);
+  return m > 0 ? Math.min(999, Math.round(((used || 0) / m) * 100)) : 0;
+};
+
+/* The meter's reading. `size` is main's session:state for a managed
+   teammate chat (null otherwise), `usage` the window's live totals, and
+   `detail` the CLI's /context answer when the popover asked for it. With a
+   measure, the percent is of it, and `window` is the full window when the
+   measure is smaller, for the "of 367k · window 1M" line; without, the
+   CLI's own figure wins, then the window's. */
+function meterReading({ usage = {}, detail = null, size = null } = {}) {
+  const used = detail?.totalTokens || usage.context || 0;
+  const measure = size?.measure > 0 ? size.measure : 0;
+  if (measure) {
+    const window = Math.max(size.window || 0, detail?.rawMaxTokens || 0, usage.window || 0);
+    return { pct: percentOf(used, { window: measure }), used, max: measure, window: window > measure ? window : 0 };
+  }
+  return { pct: detail?.percentage ?? usage.percent ?? 0, used, max: detail?.rawMaxTokens || usage.window || 0, window: 0 };
+}
+
+/* The chat row a session:shrunk payload draws (the seam line). The
+   payload's own `kind` (compact | fresh | idle) is the seam's, never the
+   row's: spread last, it turned every seam into a row of kind 'compact'
+   that nothing draws. */
+const seamItem = (payload = {}, id) => {
+  const { chat, phase, ...rest } = payload;
+  return { ...rest, id, kind: 'seam', seam: rest.kind || 'compact' };
+};
+
+/* Where Claude says it will compact by itself (getContextUsage's
+   autoCompactThreshold): a share of the window, a percent, or tokens. Zero
+   for an answer that cannot be a compaction point, which leaves the chat
+   measured against its window. */
+function effectiveOf(threshold, window = 0) {
+  const t = Number(threshold) || 0;
+  if (t <= 0) return 0;
+  const tokens = t <= 1 ? t * window : t <= 100 ? (t / 100) * window : t;
+  if (!(tokens >= 20000)) return 0;
+  return Math.round(window > 0 ? Math.min(tokens, window) : tokens);
+}
+
 // How Conn would shrink this chat: compact where the agent can, unless the
 // setting says always start fresh or compaction has failed twice.
 function howOf(state = {}, settings = {}) {
@@ -98,6 +143,62 @@ function compactionWorked(state = {}, settings = {}, after = 0) {
   return after / measure < (Math.round(Number(settings.shrinkAt) || 70) / 100) - INEFFECTIVE_MARGIN;
 }
 
+/* Conn's own /compact (section 8.4), and how a stored transcript says one
+   happened, so the seam a compaction drew is drawn again after a reload or
+   a reopen. The CLI writes a compact_boundary entry (trigger, preTokens,
+   postTokens), then the summary as a user message marked isCompactSummary,
+   and the /compact command line with its arguments, which is how Conn's
+   compaction is told from one the person typed or the CLI's own. */
+const COMPACT_ARGS = 'Keep the current task, open work, decisions and file paths. Older detail is searchable with search_history.';
+const COMPACT_PROMPT = `/compact ${COMPACT_ARGS}`;
+
+const isConnCompact = (o) => {
+  const c = o?.type === 'user' ? o.message?.content : null;
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b?.text || '').join('\n') : '';
+  return /<command-name>\/compact<\/command-name>/.test(text) && text.includes(COMPACT_ARGS.slice(0, 40));
+};
+
+/* Reads a Claude transcript's entries in order and answers what each one
+   becomes: the summary message is replaced by one `{ type: 'system',
+   compact }` message in its place (so every later message keeps its index,
+   and its replay id), and Conn's /compact line marks the compaction next to
+   it as Conn's. `take(o, out)` answers true when it handled the entry. */
+function compactReader() {
+  let boundary = null;   // the last compact_boundary, until its summary
+  let connNext = false;  // Conn's /compact line came before its boundary
+  let lastAt = -1;       // where the last compaction landed in `out`
+  return {
+    take(o, out) {
+      if (o?.type === 'system' && o.subtype === 'compact_boundary') {
+        boundary = o;
+        return true;
+      }
+      if (o?.type === 'user' && o.isCompactSummary) {
+        const m = boundary?.compactMetadata || {};
+        const compact = {
+          trigger: m.trigger || 'auto',
+          ...(m.preTokens > 0 && { before: m.preTokens }),
+          ...(m.postTokens > 0 && { after: m.postTokens }),
+          ...(connNext && { conn: true }),
+        };
+        out.push({ type: 'system', message: { role: 'system', content: [] }, compact, at: o.timestamp, uuid: o.uuid });
+        lastAt = out.length - 1;
+        boundary = null;
+        connNext = false;
+        return true;
+      }
+      if (isConnCompact(o)) {
+        const last = out[lastAt];
+        if (lastAt >= 0 && lastAt >= out.length - 2 && last?.compact && !last.compact.conn) last.compact.conn = true;
+        else connNext = true;
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
 module.exports = {
-  IDLE_MIN_TOKENS, GROWTH_SHARE, GROWTH_TOKENS, MAX_FAILURES, ttlFor, span, measureOf, howOf, grown, nextAction, compactionWorked,
+  COMPACT_ARGS, COMPACT_PROMPT, isConnCompact, compactReader,
+  IDLE_MIN_TOKENS, GROWTH_SHARE, GROWTH_TOKENS, MAX_FAILURES, ttlFor, span, measureOf, percentOf, effectiveOf, meterReading, seamItem, howOf, grown, nextAction, compactionWorked,
 };

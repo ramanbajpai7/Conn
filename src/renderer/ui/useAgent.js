@@ -20,6 +20,7 @@ import { toast } from './shell/toast';
 import { buildHandoff, handoffItems, labelOf, windowFor } from '../../shared/handoff';
 import { owedAfter, rowDelivered } from '../../shared/handoff-delivery';
 import { readThread, replay, replayStored } from '../../shared/replay';
+import { seamItem } from '../../shared/context-policy';
 import { NAME as THREAD_TOOL } from '../../shared/thread-tool';
 import { cutFor, headOf, persistable, providerAt, switchChat, withSession } from '../../shared/chat-segments';
 import { createSerial, modelEntry } from '../../shared/model-pick';
@@ -1016,7 +1017,7 @@ export function useAgent() {
         compacting: false,
         ...(rest.ok && rest.kind === 'compact' && rest.after ? { usage: { ...c.usage, context: rest.after } } : {}),
         // A rollover that went is drawn by its own handoff row.
-        items: rest.ok && rest.kind !== 'compact' ? c.items : [...c.items, { id: uid('k'), kind: 'seam', seam: rest.kind || 'compact', ...rest }],
+        items: rest.ok && rest.kind !== 'compact' ? c.items : [...c.items, seamItem(rest, uid('k'))],
       }));
     }) ?? (() => {}));
 
@@ -1913,8 +1914,22 @@ export function useAgent() {
       ...(s.teammate && teammateById(s.teammate) && { teammate: s.teammate }),
       title: String(s.title || 'Chat').slice(0, TITLE_MAX),
     };
-    addChat(chat);
-    if (chat.teammate) conn().agent.prefs?.(chat.key, { teammate: chat.teammate }).catch(() => {});
+    // A teammate's chat reopened (after a window reload, or from the rail)
+    // runs on the teammate's own choices again, as it did when it was
+    // started: its key is new, so main has no model on record for it, and
+    // without this it fell back to the composer's last pick (a 1M chat came
+    // back as "Opus 5.5 · 200K", measured against the smaller window).
+    const tm = chat.teammate ? teammateById(chat.teammate) : null;
+    const own = tm && (!tm.provider || tm.provider === chat.provider);
+    if (tm) {
+      if (own) chat.effort = tm.effort || '';
+      addChat(chat);
+      await conn().agent.prefs?.(chat.key, {
+        teammate: tm.id,
+        provider: chat.provider,
+        ...(own && { model: tm.model || undefined, cliDefault: !tm.model, effort: tm.effort || '' }),
+      }).catch(() => {});
+    } else addChat(chat);
     if (!background) switchTo(chat.key);
 
     push(chat.key, { id: 'opening', kind: 'note', text: 'opening this chat…' });

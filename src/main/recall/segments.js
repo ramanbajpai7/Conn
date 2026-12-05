@@ -28,7 +28,9 @@ const R = require('../../shared/recall-record');
 const X = require('../../shared/recall-text');
 const F = require('./files');
 
-const VERSION = 1;
+// 2: the history and memory tools' own calls left out of chunk text
+// (recall-record indexedRecord), so an index built before is built again.
+const VERSION = 2;
 const DIMS = 384;
 const VEC_BYTES = DIMS + 4;
 const MAGIC = 0x31535243; // 'CRS1'

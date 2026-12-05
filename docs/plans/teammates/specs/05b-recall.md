@@ -1289,6 +1289,16 @@ Session size (see `src/main/session-size.js`):
   restart of Conn.
 - Conn's own `/compact` turn is drawn by nothing while `compacting` is set on the chat, standing in
   for `origin: 'conn-compact'`, and it is never mirrored.
+- A teammate chat's meter reads in percent of the same measure the threshold uses (the CLI's own
+  compaction point when it reports one, else the window), with "of 367k · window 1M" in the
+  popover, so "compacts at 70%" and the seam's "at N%" speak of the meter's number.
+- A compact seam is drawn again after a reload or reopen from the Claude transcript: the
+  `compact_boundary` and its summary read back as one message in the summary's place (ids after it
+  do not move), Conn's when its `/compact` line carries Conn's arguments. The percent is not kept,
+  so a reopened seam reads "Compacted by Conn · 750k → 3k". Codex compactions are not redrawn.
+- The index leaves the history and memory tools' own calls (search_history, read_history,
+  list_memories, and Open work's answer) out of chunk text, so a search does not find old searches;
+  the mirror and read_history keep them.
 
 The window:
 - A kept chat opens as a dialog over the chat (`[data-kept-chat]`, with the bar and Continue in a

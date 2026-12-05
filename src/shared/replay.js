@@ -43,6 +43,12 @@ function userRows(id, raw, extra) {
   ];
 }
 
+const kTok = (n) => `${Math.round(n / 1000)}k`;
+function compactRow(id, c = {}) {
+  if (c.conn) return { id, kind: 'seam', seam: 'compact', ok: true, ...(c.before && { before: c.before }), ...(c.after && { after: c.after }) };
+  const by = c.trigger === 'auto' ? ' automatically by Claude' : '';
+  return { id, kind: 'note', text: c.before && c.after ? `context compacted${by}, ${kTok(c.before)} down to ${kTok(c.after)}` : `context compacted${by}` };
+}
 
 // Stored messages back into items. Used for a whole chat and again for one
 // subagent's transcript, where `parent` is the Agent row they belong under.
@@ -60,6 +66,12 @@ function replay(messages, parent, first = 0) {
     // between turns that are far apart.
     const sentAt = Date.parse(m.at || '') || 0;
     const forkAt = { ...(m.uuid && { forkAt: m.uuid }), ...(sentAt && { sentAt }) };
+    // A compaction (see compactReader): Conn's draws its seam again, the
+    // CLI's or a typed /compact the note the live chat drew.
+    if (m.compact) {
+      if (!parent) out.push(compactRow(id, m.compact));
+      continue;
+    }
     if (typeof content === 'string') {
       if (m.type === 'user' && !parent) out.push(...userRows(id, strip(content), { ...forkAt, ...base }));
       continue;

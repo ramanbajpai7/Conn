@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { compact, money, resetsIn, shortModel } from '@/lib/usage';
+import { meterReading } from '../../../shared/context-policy.js';
 
 // The window fills up long before anything is wrong, so the meter stays grey
 // through the range where the number is only interesting, and changes colour
@@ -60,9 +61,9 @@ function Meter({ pct, className }) {
 // The window, drawn as what is in it when the CLI will say, and as one bar when
 // it will not. `categories` come straight from /context, minus the row for the
 // space still free: that is the track showing through.
-function ContextBar({ pct, detail }) {
+function ContextBar({ pct, detail, measure = 0 }) {
   const rows = spend(detail);
-  const max = detail?.rawMaxTokens || 0;
+  const max = measure || detail?.rawMaxTokens || 0;
   if (!rows.length || !max) return <Meter pct={pct} />;
   return (
     <div className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted">
@@ -189,11 +190,11 @@ export function UsageMeter({ usage, chat }) {
   // Nothing has been spent yet, and a meter reading zero is just noise.
   if (!usage.any) return null;
 
-  // The CLI measures against the window it will actually compact at, which on a
-  // 1M model is often 200k. Its own number wins when it has one.
-  const pct = detail?.percentage ?? usage.percent;
-  const used = detail?.totalTokens || usage.context;
-  const max = detail?.rawMaxTokens || usage.window;
+  // A chat whose size Conn manages reads in percent of what the threshold is
+  // measured against (the CLI's own compaction point, near 400k on a 1M
+  // model), so "compacts at 70%" means 70% of the number beside it. Any
+  // other chat reads against its window, the CLI's own number first.
+  const { pct, used, max, window: full } = meterReading({ usage, detail, size });
   const deferred = (detail?.categories || []).filter((c) => c.isDeferred && c.tokens > 0);
   const limits = plan?.rate_limits;
 
@@ -230,9 +231,9 @@ export function UsageMeter({ usage, chat }) {
             <span className="font-medium">Context</span>
             <span className={cn('ml-auto font-mono tabular-nums', toneOf(pct))}>{pct}%</span>
           </div>
-          <ContextBar pct={pct} detail={detail} />
+          <ContextBar pct={pct} detail={detail} measure={full ? max : 0} />
           <div className="flex items-baseline gap-2 text-muted-foreground">
-            <span className="font-mono tabular-nums">{compact(used)} of {compact(max)}</span>
+            <span className="font-mono tabular-nums">{compact(used)} of {compact(max)}{full ? ` · window ${compact(full)}` : ''}</span>
             {usage.model && <span className="ml-auto truncate">{shortModel(usage.model)}</span>}
           </div>
         </div>

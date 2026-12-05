@@ -20,6 +20,19 @@ const { ttlFor } = require('../shared/context-policy');
 // taken for the agent's own compaction (section 6.2).
 const DROP = 0.4;
 
+/* The main loop's window from a result's modelUsage. The CLI's own side
+   calls (a Haiku title, a subagent) are listed there too, each with its own
+   window; taking whichever came last measured a 1M chat against Haiku's
+   200k. The chat's model's entry, matched as the window matches it, else
+   the largest. */
+function mainWindow(modelUsage, model) {
+  const entries = Object.entries(modelUsage || {}).filter(([, v]) => v?.contextWindow > 0);
+  if (!entries.length) return 0;
+  const bare = String(model || '').replace(/\[1m\]$/i, '');
+  const own = entries.find(([k]) => k === model) || (bare && entries.find(([k, v]) => k.replace(/\[1m\]$/i, '') === bare || (v.canonicalModel && bare.startsWith(v.canonicalModel))));
+  return own ? own[1].contextWindow : Math.max(...entries.map(([, v]) => v.contextWindow));
+}
+
 function createContextWatch({ now = Date.now } = {}) {
   const chats = new Map();
   const bus = new EventEmitter();
@@ -69,7 +82,8 @@ function createContextWatch({ now = Date.now } = {}) {
     }
     if (m.type === 'result') {
       s.lastTurnEndedAt = now();
-      for (const v of Object.values(m.modelUsage || {})) if (v?.contextWindow > 0) s.window = v.contextWindow;
+      const w = mainWindow(m.modelUsage, s.model);
+      if (w) s.window = w;
       if (m.modelUsage) {
         s.prevModels = s.models;
         s.models = m.modelUsage;
@@ -96,4 +110,4 @@ function createContextWatch({ now = Date.now } = {}) {
   return { feed, get, set, forget, takeAgentCompacted, on: (e, fn) => bus.on(e, fn), off: (e, fn) => bus.off(e, fn), raw: stateOf };
 }
 
-module.exports = { createContextWatch };
+module.exports = { createContextWatch, mainWindow };

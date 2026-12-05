@@ -241,7 +241,7 @@ function rolloverEntries(records, { tag, mask = (t) => t, tool = ROLLOVER_TOOL }
   return out;
 }
 
-function buildRollover({ records = [], tag = '', from = 'claude', to = null, model = null, window = 0, idle = false, cap = null, mask = (t) => t, idleFor = '' } = {}) {
+function buildRollover({ records = [], tag = '', from = 'claude', to = null, model = null, window = 0, idle = false, kept: continued = false, cap = null, mask = (t) => t, idleFor = '' } = {}) {
   const entries = rolloverEntries(records, { tag, mask });
   const budget = Math.min(cap ?? (idle ? IDLE_TOKENS : ROLLOVER_TOKENS), budgetFor({ window: window || FALLBACK_WINDOW, cap: cap ?? (idle ? IDLE_TOKENS : ROLLOVER_TOKENS) }));
   // The last turns, newest first, until the next does not fit: a rollover
@@ -267,12 +267,16 @@ function buildRollover({ records = [], tag = '', from = 'claude', to = null, mod
   const carriedTurns = new Set(carried.map((e) => e.turn));
   const firstCarried = Math.min(...[...carriedTurns].filter(Number.isFinite), Infinity);
   const earlier = turns.filter((t) => t < firstCarried);
-  const intro = idle
+  // A kept chat continued in a new one (section 1.5) is not a shrink: the
+  // agent no longer has the chat, and this is how it picks it up again.
+  const intro = continued
+    ? `This continues a chat ${labelOf(from)} no longer has; Conn kept its copy. Below are its last turns, word for word.`
+    : idle
     ? `Conn started a fresh session for this chat after it sat idle${idleFor ? ` for ${idleFor}` : ''}, so the old one would not be re-read at full price. Below is a recap of the last turns, word for word.`
     : 'Conn started a fresh session for this chat to keep it small. Below are the last turns, word for word.';
   const pointer = `Everything earlier, in this chat and your other chats, is in your history: search_history finds it and read_history reads it (this chat's ref tag is ${tag}${earlier.length ? `; turns ${earlier[0]}-${earlier[earlier.length - 1]} are there` : ''}).`;
   const head = [
-    `${OPEN} ${attr({ from: labelOf(from), to: labelOf(to || from), model, scope: 'rollover', why: idle ? 'idle' : 'size', after: idle ? idleFor : null, turns: carriedTurns.size, carried: carried.length, total: entries.length })}>`,
+    `${OPEN} ${attr({ from: labelOf(from), to: labelOf(to || from), model, scope: 'rollover', why: continued ? 'kept' : idle ? 'idle' : 'size', after: idle ? idleFor : null, turns: carriedTurns.size, carried: carried.length, total: entries.length })}>`,
     intro,
     pointer,
     CONTEXT,
