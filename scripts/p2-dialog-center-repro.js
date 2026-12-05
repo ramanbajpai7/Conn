@@ -155,9 +155,10 @@ async function main() {
     await sleep(1000);
 
     const opens = [
-      ['usage-by-click', async () => {
+      // Usage is a page now, not a dialog; the list's Search opens the palette by a click.
+      ['palette-by-click', async () => {
         const at = await page.evaluate(() => {
-          const r = document.querySelector('[title^="Tokens, cost and plan limits"]').getBoundingClientRect();
+          const r = document.querySelector('[title^="Search chats, folders, files and commands"]').getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         });
         for (const type of ['mousePressed', 'mouseReleased']) {

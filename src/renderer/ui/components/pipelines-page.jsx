@@ -7,10 +7,12 @@
    run stopped at a gate is also on the Board, in Needs you, because that is
    where you look for what is waiting on you. */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { CheckIcon, CircleIcon, LoaderCircleIcon, PauseIcon, WorkflowIcon, XIcon } from 'lucide-react';
+import { CheckIcon, CircleIcon, LoaderCircleIcon, PauseIcon, PlayIcon, WorkflowIcon, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { PageHead, PageTop } from '@/components/page';
+import { ProviderTile } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { relative } from '../shell/rail-store';
 import { setPage } from '../shell/board-store';
@@ -26,31 +28,44 @@ const STATUS = {
 };
 
 function StageMark({ status }) {
-  if (status === 'done') return <CheckIcon className="size-3 text-working" />;
-  if (status === 'running') return <LoaderCircleIcon className="size-3 animate-spin text-working" />;
-  if (status === 'gated') return <PauseIcon className="size-3 text-needs" />;
-  if (status === 'failed') return <XIcon className="size-3 text-destructive" />;
-  return <CircleIcon className="size-2.5 text-muted-foreground/50" />;
+  if (status === 'done') return <CheckIcon className="size-3.5 text-working" />;
+  if (status === 'running') return <LoaderCircleIcon className="size-3.5 animate-spin text-working" />;
+  if (status === 'gated') return <PauseIcon className="size-3.5 text-needs" />;
+  if (status === 'failed') return <XIcon className="size-3.5 text-failed" />;
+  return null;
 }
 
 function RunCard({ run }) {
   const failedStage = run.stages.find((s) => s.status === 'failed');
+  const at = run.at || run.startedAt;
   return (
     <div
       data-slot="pipeline-run"
       data-status={run.status}
       aria-label={`${nameOf(run)} run`}
-      className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2', run.status === 'waiting' && 'border-needs/60')}>
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{nameOf(run)}</span>
-        {Number.isFinite(run.at || run.startedAt) && (
-          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums" title={`Started ${new Date(run.startedAt).toLocaleString()}`}>{relative(run.at || run.startedAt)}</span>
-        )}
+      className={cn('flex min-w-0 flex-col gap-4 rounded-[14px] border border-line bg-sheet px-[18px] py-4', run.status === 'waiting' && 'border-needs/50')}>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <WorkflowIcon className="size-4 shrink-0 text-fg-2" />
+        <span className="min-w-0 shrink truncate font-semibold text-[14px]">{nameOf(run)}</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-3" title={run.input || ''}>
+          {[run.input, Number.isFinite(at) && relative(at)].filter(Boolean).join(' · ')}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {run.status === 'waiting' && <Button size="xs" className="rounded-full" data-action="continue" onClick={() => continueRun(run.id)}>Continue</Button>}
+          {(run.status === 'running' || run.status === 'waiting') && <Button size="xs" variant="outline" className="rounded-full" data-action="stop" onClick={() => stopRun(run.id)}>Stop</Button>}
+          {(run.status === 'failed' || run.status === 'stopped') && <Button size="xs" variant="outline" className="rounded-full" data-action="retry" onClick={() => retryRun(run.id)}>Retry</Button>}
+          {(run.status === 'done' || run.status === 'failed' || run.status === 'stopped') && (
+            <Button size="icon-xs" variant="ghost" data-action="remove" aria-label={`Put away the ${nameOf(run)} run`} title="Put this run away" onClick={() => removeRun(run.id)}>
+              <XIcon />
+            </Button>
+          )}
+        </div>
       </div>
-      {run.input && <p className="truncate text-[12px] text-foreground/75" title={run.input}>{run.input}</p>}
-      <ol className="flex flex-wrap items-center gap-1">
-        {run.stages.map((s) => (
-          <li key={s.id}>
+      {/* The stages in order, joined by a hairline: each one opens its chat. */}
+      <ol className="flex min-w-0 flex-wrap items-center gap-y-2">
+        {run.stages.map((s, i) => (
+          <li key={s.id} className={cn('flex min-w-0 items-center', i > 0 && 'flex-1')}>
+            {i > 0 && <span aria-hidden className="h-px min-w-4 flex-1 bg-line-2" />}
             <button
               type="button"
               data-slot="pipeline-stage"
@@ -59,27 +74,24 @@ function RunCard({ run }) {
               disabled={!s.chat && !s.session}
               title={s.error || (s.chat || s.session ? `Open ${s.title}` : `${s.title} has not started`)}
               onClick={() => openStage(run, s)}
-              className="flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] hover:bg-secondary/60 disabled:cursor-default disabled:hover:bg-transparent">
+              className={cn(
+                'flex h-[34px] min-w-0 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-raised pr-3 pl-2 font-medium text-[12.5px] transition-colors hover:bg-hover',
+                'disabled:cursor-default disabled:bg-transparent disabled:text-fg-3 disabled:hover:bg-transparent',
+                s.status === 'running' && 'border-working/45',
+                s.status === 'gated' && 'border-needs/50',
+                s.status === 'failed' && 'border-failed/50',
+              )}>
+              {s.provider ? <ProviderTile provider={s.provider} size={20} /> : <CircleIcon className="size-2.5 text-fg-3" />}
+              <span className="truncate">{s.title}</span>
               <StageMark status={s.status} />
-              {s.title}
             </button>
           </li>
         ))}
       </ol>
-      <div className="flex items-center gap-1.5">
-        <span data-slot="pipeline-status" className={cn('min-w-0 flex-1 truncate text-[11px]', run.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} title={failedStage?.error || ''}>
-          {STATUS[run.status] || run.status}
-          {failedStage?.error ? `: ${failedStage.error}` : ''}
-        </span>
-        {run.status === 'waiting' && <Button size="xs" data-action="continue" onClick={() => continueRun(run.id)}>Continue</Button>}
-        {(run.status === 'running' || run.status === 'waiting') && <Button size="xs" variant="outline" data-action="stop" onClick={() => stopRun(run.id)}>Stop</Button>}
-        {(run.status === 'failed' || run.status === 'stopped') && <Button size="xs" variant="outline" data-action="retry" onClick={() => retryRun(run.id)}>Retry</Button>}
-        {(run.status === 'done' || run.status === 'failed' || run.status === 'stopped') && (
-          <Button size="icon-xs" variant="ghost" data-action="remove" aria-label={`Put away the ${nameOf(run)} run`} title="Put this run away" onClick={() => removeRun(run.id)}>
-            <XIcon />
-          </Button>
-        )}
-      </div>
+      <span data-slot="pipeline-status" className={cn('min-w-0 truncate text-[12px]', run.status === 'failed' ? 'text-failed' : 'text-fg-3')} title={failedStage?.error || ''}>
+        {STATUS[run.status] || run.status}
+        {failedStage?.error ? `: ${failedStage.error}` : ''}
+      </span>
     </div>
   );
 }
@@ -87,14 +99,12 @@ function RunCard({ run }) {
 function Runs({ label, runs }) {
   if (!runs.length) return null;
   return (
-    <section aria-label={label} className="flex flex-col gap-2">
-      <header className="flex items-center gap-2">
-        <span className="text-[12px] font-medium">{label}</span>
-        <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">{runs.length}</span>
+    <section aria-label={label} className="flex flex-col gap-3">
+      <header className="flex items-center gap-2 px-0.5">
+        <span className="font-medium text-[12px] text-fg-3">{label}</span>
+        <span className="text-[12px] text-fg-3 tabular-nums">{runs.length}</span>
       </header>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] gap-2">
-        {runs.map((r) => <RunCard key={r.id} run={r} />)}
-      </div>
+      {runs.map((r) => <RunCard key={r.id} run={r} />)}
     </section>
   );
 }
@@ -104,7 +114,7 @@ export function PipelinesPage() {
   const runs = runsState().runs;
   const going = runs.filter(isGoing);
   const over = runs.filter((r) => !isGoing(r));
-  usePageEscape(() => setPage(null));
+  usePageEscape(() => setPage(null), '120px');
 
   // Where saved pipelines live, for the empty page. Main knows the folder.
   const [userDir, setUserDir] = useState('');
@@ -114,24 +124,29 @@ export function PipelinesPage() {
   }, [runs.length]);
 
   return (
-    <div data-slot="pipelines-page" className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <div data-drag data-head-right className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
-        <WorkflowIcon className="size-4 text-muted-foreground" />
-        <span className="font-medium">Pipelines</span>
-        <Button variant="outline" size="xs" title="Start a saved pipeline" onClick={openRunDialog}>
-          Run pipeline
-        </Button>
-        <Button className="ml-auto shrink-0" variant="ghost" size="icon-xs" aria-label="Close pipelines" title="Back to the chat (Esc)" onClick={() => setPage(null)}>
-          <XIcon />
-        </Button>
+    <div data-slot="pipelines-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
+      <div data-drag className="flex-none">
+        <PageTop />
+        <PageHead
+          className="mx-auto w-full max-w-[1040px] px-10 pt-2"
+          title="Pipelines"
+          description="Agents in stages, each in its own chat, stopping between them for you when the pipeline says so.">
+          {/* Esc and the rail's Chats close it. */}
+          <Button size="sm" className="rounded-full" title="Start a saved pipeline" onClick={openRunDialog}>
+            <PlayIcon />
+            Run pipeline
+          </Button>
+        </PageHead>
       </div>
       {runs.length ? (
-        <div data-slot="pipeline-runs" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-          <Runs label="Going" runs={going} />
-          <Runs label="Finished" runs={over} />
+        <div data-slot="pipeline-runs" className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-7 px-10 pb-16">
+            <Runs label="Going" runs={going} />
+            <Runs label="Finished" runs={over} />
+          </div>
         </div>
       ) : (
-        <Empty className="flex-1">
+        <Empty className="flex-1 pb-24">
           <EmptyHeader>
             <EmptyMedia variant="icon"><WorkflowIcon /></EmptyMedia>
             <EmptyTitle>No pipeline runs yet</EmptyTitle>
@@ -141,7 +156,10 @@ export function PipelinesPage() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button size="sm" onClick={openRunDialog}>Run pipeline</Button>
+            <Button size="sm" className="rounded-full" onClick={openRunDialog}>
+              <PlayIcon />
+              Run pipeline
+            </Button>
           </EmptyContent>
         </Empty>
       )}

@@ -3,7 +3,6 @@ import { BotIcon, SquareSlashIcon, ZapIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { GlyphTile, HUES } from '@/components/brand-tile';
 import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
@@ -68,11 +67,11 @@ function Item({ item, icon, slug, dim, children }) {
       <GlyphTile icon={icon} hue={hueOf(item)} className={cn(dim && 'opacity-50')} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className={cn('truncate text-sm', dim && 'opacity-50')}>{titleOf(item)}</span>
+          <span className={cn('truncate font-medium text-[14px]', dim && 'opacity-50')}>{titleOf(item)}</span>
           {slug && <span className="shrink-0 font-mono text-muted-foreground text-xs">/{bare(item)}</span>}
           {item.plugin && <Badge variant="outline" className="h-4 px-1.5 py-0 font-normal text-[10px] text-muted-foreground">{item.plugin}</Badge>}
         </div>
-        <div className="truncate text-muted-foreground text-xs" title={item.description}>{item.description}</div>
+        <div className="truncate text-[13px] text-fg-2" title={item.description}>{item.description}</div>
       </div>
       {children}
     </div>
@@ -109,7 +108,7 @@ function Skills({ catalog, query, setQuery }) {
         )}
       </div>
 
-      <p className="border-t px-1 pt-2 text-muted-foreground text-xs">
+      <p className="mt-3 flex-none px-0.5 text-[12px] text-fg-3 leading-relaxed">
         Switching a skill off hides it from the agent in this folder. The files stay where they are, and
         the Claude CLI outside this app is not affected.
       </p>
@@ -148,7 +147,7 @@ function Agents({ catalog, query, setQuery }) {
         )}
       </div>
 
-      <p className="border-t px-1 pt-2 text-muted-foreground text-xs">
+      <p className="mt-3 flex-none px-0.5 text-[12px] text-fg-3 leading-relaxed">
         Agents come from .claude/agents here, ~/.claude/agents, and the plugins you have on. The agent
         picks one for itself; ask for a named agent in a message and it will use that one.
       </p>
@@ -164,27 +163,20 @@ const TABS = [
 ];
 export const CATALOG_SECTIONS = TABS.map(([id]) => id);
 
-// One search text for every tab, so switching tabs keeps what was typed.
-export function CatalogPanel({ catalog, section, onSection }) {
+// One search text for every tab, so switching tabs keeps what was typed. The
+// tabs themselves are the Customize page's nav.
+export function CatalogPanel({ catalog, section }) {
   const [query, setQuery] = useState('');
+  const Tab = (TABS.find(([id]) => id === section) || TABS[2])[2];
 
   return (
-    <Tabs value={section} onValueChange={onSection} className="h-full min-h-0 gap-4">
-      <TabsList>
-        {TABS.map(([id, label]) => <TabsTrigger key={id} value={id} className="px-3">{label}</TabsTrigger>)}
-      </TabsList>
-
+    <div className="flex h-full min-h-0 flex-col">
       {catalog.error && (
-        <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-destructive text-xs">
+        <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-destructive text-xs">
           {catalog.error}
         </p>
       )}
-
-      {TABS.map(([id, , Tab]) => (
-        <TabsContent key={id} value={id} className="flex min-h-0 flex-col">
-          <Tab catalog={catalog} query={query} setQuery={setQuery} />
-        </TabsContent>
-      ))}
-    </Tabs>
+      <Tab catalog={catalog} query={query} setQuery={setQuery} />
+    </div>
   );
 }

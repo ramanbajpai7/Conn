@@ -10,7 +10,7 @@ function Empty({
     <div
       data-slot="empty"
       className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
+        "flex min-w-0 flex-1 flex-col items-center justify-center gap-5 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
         className
       )}
       {...props} />
@@ -24,7 +24,7 @@ function EmptyHeader({
   return (
     <div
       data-slot="empty-header"
-      className={cn("flex max-w-sm flex-col items-center gap-2 text-center", className)}
+      className={cn("flex max-w-md flex-col items-center gap-1.5 text-center", className)}
       {...props} />
   );
 }
@@ -35,7 +35,7 @@ const emptyMediaVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        icon: "flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground [&_svg:not([class*='size-'])]:size-6",
+        icon: "mb-2.5 flex size-11 shrink-0 items-center justify-center rounded-[12px] border border-line bg-raised text-fg-2 [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {
@@ -65,7 +65,7 @@ function EmptyTitle({
   return (
     <div
       data-slot="empty-title"
-      className={cn("text-lg font-medium tracking-tight", className)}
+      className={cn("font-semibold text-[15px] tracking-[-0.01em]", className)}
       {...props} />
   );
 }
@@ -78,7 +78,7 @@ function EmptyDescription({
     <div
       data-slot="empty-description"
       className={cn(
-        "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+        "text-[13px]/relaxed text-fg-3 [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
         className
       )}
       {...props} />

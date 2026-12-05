@@ -1,41 +1,20 @@
-/* Customize: what the agent is offered in this folder, and how the app itself
-   behaves, on one page. It takes the chat's place rather than floating over
-   it, so the preview and the terminals beside it stay where they are, and a
-   server that needs signing in to can do it in a shell you can see. */
-import { useEffect, useRef } from 'react';
-import { ArrowLeft, StoreIcon } from 'lucide-react';
+/* Customize: what the agent is offered in this folder, its skills, agents and
+   MCP servers, picked from the marketplace or added by hand. It takes the
+   chat's place rather than floating over it, so the preview and the terminals
+   beside it stay where they are, and a server that needs signing in to can do
+   it in a shell you can see. How the app itself behaves is on Settings. */
+import { BotIcon, PlugIcon, SettingsIcon, ZapIcon } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
-import { CATALOG_SECTIONS, CatalogPanel } from '@/components/catalog-panel';
-import { AGENT_SECTIONS, SETTINGS_SECTIONS, SettingsPanel, updatesBehind } from '@/components/settings-panel';
+import { NavItem, NavLabel, PageNav, PageTop } from '@/components/page';
+import { CatalogPanel } from '@/components/catalog-panel';
 
-const IS_CATALOG = new Set(CATALOG_SECTIONS);
+const SECTIONS = [
+  ['skills', 'Skills', ZapIcon],
+  ['agents', 'Agents', BotIcon],
+  ['mcp', 'MCP servers', PlugIcon],
+];
 
-function NavItem({ on, icon: Icon, label, note, onClick }) {
-  return (
-    <Button
-      variant={on ? 'secondary' : 'ghost'}
-      onClick={onClick}
-      className={cn('h-8 w-full justify-start gap-2.5 font-normal', !on && 'text-muted-foreground')}>
-      <Icon />
-      {label}
-      {note}
-    </Button>
-  );
-}
-
-const Label = ({ children }) => (
-  <div className="px-3 pt-4 pb-1 font-medium text-muted-foreground text-xs first:pt-1">{children}</div>
-);
-
-export function CustomizePage({ section, onSection, onClose, catalog, settings, set, reset, agent, updates }) {
-  const panel = useRef(null);
-  const catalogSection = IS_CATALOG.has(section);
-
-  useEffect(() => { updates.check(); }, []);
-  useEffect(() => { panel.current?.scrollTo?.(0, 0); }, [section]);
-
+export function CustomizePage({ section, onSection, onClose, catalog }) {
   // Escape goes back to the chat, unless something inside the page is using it:
   // a menu, a select, a field being cleared.
   const onKeyDown = (e) => {
@@ -43,55 +22,27 @@ export function CustomizePage({ section, onSection, onClose, catalog, settings, 
   };
 
   return (
-    <div className="flex h-full min-h-0 bg-background text-foreground" onKeyDown={onKeyDown}>
-      <nav className="m-2 mr-0 flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto rounded-xl bg-muted/50 p-2 dark:bg-muted/30">
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onClose}
-          title="Back to the chat"
-          className="mb-2 w-full justify-start gap-2.5 font-normal">
-          <ArrowLeft />
-          Back
-        </Button>
-        <NavItem
-            on={catalogSection}
-            icon={StoreIcon}
-            label="Marketplace"
-            onClick={() => catalogSection || onSection('mcp')} />
-
-          <Label>Settings</Label>
-          {SETTINGS_SECTIONS.map(([id, label, icon]) => (
-            <NavItem
-              key={id}
-              on={section === id}
-              icon={icon}
-              label={label}
-              note={id === 'updates' && updatesBehind(updates) && <span className="ml-auto size-2 rounded-full bg-info" />}
-              onClick={() => onSection(id)} />
+    <div data-slot="customize-page" className="flex h-full min-h-0 bg-sheet text-foreground" onKeyDown={onKeyDown}>
+      <PageNav title="Customize" onBack={onClose}>
+        <NavLabel>Marketplace</NavLabel>
+        <div className="flex flex-col gap-px">
+          {SECTIONS.map(([id, label, icon]) => (
+            <NavItem key={id} on={section === id} icon={icon} label={label} onClick={() => onSection(id)} />
           ))}
+        </div>
+        <div className="flex-1" />
+        <div className="mt-3 border-line border-t pt-2">
+          <NavItem icon={SettingsIcon} label="Settings" onClick={() => window.connChat?.settings('appearance')} />
+        </div>
+      </PageNav>
 
-          <Label>Agents</Label>
-          {AGENT_SECTIONS.map(([id, label, icon]) => (
-            <NavItem
-              key={id}
-              on={section === id}
-              icon={icon}
-              label={label}
-              note={updates[id.slice(6)]?.behind && <span className="ml-auto size-2 rounded-full bg-info" />}
-              onClick={() => onSection(id)} />
-          ))}
-      </nav>
-
-      {/* The marketplace lists scroll inside themselves, under their tabs
-          and search box, so they get the height; the settings scroll as one
-          page. */}
-      <div
-        ref={panel}
-        className={cn('min-w-0 flex-1 px-8 py-6', catalogSection ? 'flex min-h-0 flex-col' : 'overflow-y-auto')}>
-        {catalogSection
-          ? <CatalogPanel catalog={catalog} section={section} onSection={onSection} />
-          : <SettingsPanel section={section} settings={settings} set={set} reset={reset} agent={agent} updates={updates} />}
+      {/* The lists scroll inside themselves, under their header and search
+          box, so they get the height. */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <PageTop />
+        <div className="mx-auto flex min-h-0 w-full max-w-[1040px] flex-1 flex-col px-10 pt-2 pb-6">
+          <CatalogPanel catalog={catalog} section={section} onSection={onSection} />
+        </div>
       </div>
     </div>
   );
