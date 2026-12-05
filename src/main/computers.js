@@ -520,6 +520,10 @@ class Computers extends EventEmitter {
       if (key) this.build.waiting.add(key);
       return this.build.done;
     }
+    // computer/ changed under a build still running (an update of Conn, or
+    // a developer editing it): that build is for an image nobody will start,
+    // and left alone it would be one quit could not find.
+    if (this.build) this.#stopBuild();
     const nonce = crypto.randomBytes(6).toString('hex');
     const waiting = new Set(key ? [key] : []);
     const build = { tag, nonce, waiting, child: null, done: null, fresh };
@@ -758,6 +762,34 @@ class Computers extends EventEmitter {
     if (this.ops.has(id) || ['running', 'starting', 'building'].includes(this.states.get(id)?.state)) await this.stopKey(id).catch(() => {});
     if (!this.#idsOf(SHARED).length) return this.stopKey(SHARED);
     return this.#statusOf(SHARED);
+  }
+
+  // Up, or on its way up: a start or a stop in flight, or a build for it.
+  #live(key) {
+    return this.ops.has(key) || ['running', 'starting', 'building'].includes(this.states.get(key)?.state) || !!this.build?.waiting.has(key);
+  }
+
+  /** Whether anything is up or on its way, which quitting has to end first. */
+  busy() {
+    return !!this.build || this.ops.size > 0 || [...this.states.keys()].some((k) => this.#live(k));
+  }
+
+  /* After the team changed (a teammate deleted, Computer switched off, the
+     mode switched): every computer nobody may use any more is stopped, or its
+     build or start cancelled, whatever state it is in. A teammate's own
+     computer goes when the teammate does or its switch goes off; the shared
+     one when nobody with Computer on is left; the other mode's leftovers go
+     too. Homes stay. */
+  async settle() {
+    const mode = this.modeNow();
+    const keys = new Set([...this.states.keys(), ...this.ops.keys(), ...(this.build ? this.build.waiting : [])]);
+    const stale = [...keys].filter((key) => {
+      if (!this.#live(key)) return false;
+      if (key === SHARED) return mode !== SHARED || !this.#idsOf(SHARED).length;
+      return mode === SHARED || !this.teammate(key)?.computer;
+    });
+    await Promise.all(stale.map((key) => this.stopKey(key).catch(() => {})));
+    return stale;
   }
 
   async restart(id) {

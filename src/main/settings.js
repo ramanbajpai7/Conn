@@ -71,9 +71,11 @@ const DEFAULTS = {
     reopenProject: true,
     checkUpdates: true,
   },
-  // Teammates' computers (computers.js). One nobody is watching and no agent
-  // has used for this long goes to sleep; its files stay.
+  // Teammates' computers (computers.js). `mode` is one computer the whole
+  // team shares (with an input lock) or one each. One nobody is watching and
+  // no agent has used for idleMinutes goes to sleep; its files stay.
   computers: {
+    mode: 'shared',
     idleMinutes: 15,
   },
   // Which editor the toolbar button opens. Empty until someone picks one, and
