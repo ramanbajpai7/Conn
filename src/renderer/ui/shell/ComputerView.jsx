@@ -11,7 +11,7 @@
    back in the place Take control was. The computer wakes when this tab comes
    on screen, and while the tab is showing it counts as in use, so it is never
    put to sleep under someone watching it. */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   EllipsisIcon, HandIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PowerIcon, RotateCcwIcon, SquareTerminalIcon, TriangleAlertIcon,
 } from 'lucide-react';
@@ -27,8 +27,8 @@ import { cn } from '@/lib/utils';
 import { runCommand } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import { useLayout } from './Shell';
-import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
-import { activeKey } from './rail-store';
+import { DOT, FixText, STATUS, Screen, buildLine } from './computer-screen.jsx';
+import { activeKind, subscribeTabs } from './tabs-store';
 import {
   getTeammatesVersion, openEditor, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
@@ -42,112 +42,6 @@ const subscribeTop = (fn) => {
   return () => { offTabs(); offFocus(); };
 };
 const onTop = () => activeKind(project.focused) === 'computer';
-
-/* The Screen opens on its own the first time a teammate's chat with a computer
-   comes on screen, first in the strip, and the column with it. Once per chat:
-   a Screen you closed stays closed. Checked a beat after the teammate changes,
-   because the chat on screen and its teammate settle in two steps. */
-const offered = new Set();
-let pending = 0;
-subscribeTeammates(() => {
-  clearTimeout(pending);
-  pending = setTimeout(() => {
-    const mate = teammateById(teammatesState().active);
-    const chat = activeKey();
-    const dir = project.focused;
-    if (!mate?.computer || !chat || offered.has(chat)) return;
-    offered.add(chat);
-    if (tabsOf(dir).some((t) => t.kind === 'computer')) return;
-    openTab(dir, 'computer', null, { chat });
-  }, 0);
-});
-
-const STATUS = {
-  starting: 'Starting…',
-  running: 'Running',
-  sleeping: 'Sleeping',
-  absent: 'Not started',
-  building: 'Setting up…',
-  unavailable: 'Unavailable',
-  error: 'Stopped',
-};
-
-const DOT = {
-  running: 'bg-[hsl(var(--success))]',
-  starting: 'bg-amber-500 animate-pulse motion-reduce:animate-none',
-  building: 'bg-amber-500 animate-pulse motion-reduce:animate-none',
-  error: 'bg-destructive',
-};
-
-/* The desktop itself. Connects with what main hands over for this one start
-   (a localhost address and a password that dies with the container), scales
-   the 1280x800 screen to the box, and reconnects if the link drops while the
-   computer is still up. */
-function Screen({ id, port, control }) {
-  const host = useRef(null);
-  const rfb = useRef(null);
-  const controlRef = useRef(control);
-  controlRef.current = control;
-  const [link, setLink] = useState('connecting');
-
-  useEffect(() => {
-    let dead = false;
-    let retry = 0;
-    let client = null;
-    const connect = async () => {
-      const info = await window.conn.computers.connectInfo(id).catch(() => null);
-      if (dead || !info || !host.current) return;
-      const { default: RFB } = await import('@novnc/novnc');
-      if (dead || !host.current) return;
-      setLink('connecting');
-      client = new RFB(host.current, info.url, { credentials: { password: info.password }, wsProtocols: ['binary'] });
-      client.scaleViewport = true;
-      client.resizeSession = false;
-      client.viewOnly = !controlRef.current;
-      client.focusOnClick = true;
-      client.background = 'transparent';
-      client.addEventListener('connect', () => { if (!dead) setLink('live'); });
-      client.addEventListener('disconnect', () => {
-        rfb.current = null;
-        if (dead) return;
-        setLink('lost');
-        retry = setTimeout(connect, 1500);
-      });
-      rfb.current = client;
-    };
-    connect();
-    return () => {
-      dead = true;
-      clearTimeout(retry);
-      try { client?.disconnect(); } catch {}
-      rfb.current = null;
-    };
-  }, [id, port]);
-
-  useEffect(() => {
-    const r = rfb.current;
-    if (!r) return;
-    r.viewOnly = !control;
-    if (control) r.focus();
-  }, [control, link]);
-
-  return (
-    <div className="relative min-h-0 flex-1 bg-muted/40">
-      <div
-        ref={host}
-        data-slot="computer-screen"
-        data-link={link}
-        data-control={control || undefined}
-        className={cn('absolute inset-0 overflow-hidden', control && 'ring-2 ring-primary ring-inset')} />
-      {link !== 'live' && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-muted-foreground text-xs">
-          <Spinner className="size-3.5" />
-          {link === 'lost' ? 'Reconnecting…' : 'Connecting…'}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Bar({ mate, st }) {
   const running = st.state === 'running';
@@ -226,14 +120,11 @@ function Body({ mate, st }) {
         // The tab is open because the person wants the computer, so once
         // Docker answers it goes straight on to starting it.
         <Notice icon={MonitorOffIcon} title={st.reason || 'Docker is not available.'} action={<Button size="sm" variant="outline" onClick={() => checkDocker().then((a) => (a?.ok ? wake(mate.id) : loadComputer(mate.id)))}>Check again</Button>}>
-          {st.fix}
+          <FixText>{st.fix}</FixText>
         </Notice>
       );
     case 'building': {
-      const { line: raw = '', step = 0, total = 0 } = st.progress || {};
-      // The step count is said once, ahead of the line, so the builder's own
-      // "Step 3/14 :" or "#7 [3/14]" comes off the front of it.
-      const line = raw.replace(/^(Step \d+\/\d+ :|#\d+ \[[^\]]*\])\s*/, '');
+      const { line, step, total, pct } = buildLine(st.progress);
       return (
         <Empty className="flex-1">
           <EmptyHeader>
@@ -242,7 +133,7 @@ function Body({ mate, st }) {
             <EmptyDescription>Conn builds the computer once, from the image it ships with. It takes a few minutes the first time.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="w-full max-w-sm gap-2">
-            <Progress value={total ? Math.round((step / total) * 100) : 4} className="h-1.5" />
+            <Progress value={total ? pct : 4} className="h-1.5" />
             <p data-slot="computer-progress" className="w-full truncate text-left font-mono text-[11px] text-muted-foreground" title={line}>
               {total ? `Step ${step} of ${total} · ` : ''}{line || 'Starting the build'}
             </p>

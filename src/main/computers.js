@@ -792,6 +792,17 @@ class Computers extends EventEmitter {
     return stale;
   }
 
+  /* Restart from Settings, by computer: stopped, then started again for a
+     teammate it serves, so it comes back with the folders as they are now. */
+  async restartKey(key) {
+    if (!KEY.test(String(key))) throw new Error('not a computer');
+    await this.stopKey(key);
+    const id = key === SHARED ? this.#idsOf(SHARED)[0] : key;
+    if (!id || !this.teammate(id)?.computer || this.keyOf(id) !== key) return this.#statusOf(key);
+    await this.#startKey(key, id);
+    return this.#statusOf(key);
+  }
+
   async restart(id) {
     const key = this.keyOf(id);
     await this.stopKey(key);

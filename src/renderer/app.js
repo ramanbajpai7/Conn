@@ -517,11 +517,18 @@ const toggleRail = () => setLayout({ railOpen: !state.railOpen });
 // above it. Anything centred on the window would come out sliced in half, so a
 // modal parks the pane the same way a closed preview is parked: offscreen, still
 // laying out, back in place the moment the dialog closes.
+//
+// More than one thing can want it parked at once (a dialog opened while the
+// computer viewer is up), so each says who it is, and the pane comes back only
+// when none of them still wants it away.
+const parkedBy = new Set();
 let previewParked = false;
 
-export function parkPreview(on) {
-  if (previewParked === !!on) return;
-  previewParked = !!on;
+export function parkPreview(on, who = 'modal') {
+  if (on) parkedBy.add(who);
+  else parkedBy.delete(who);
+  if (previewParked === parkedBy.size > 0) return;
+  previewParked = parkedBy.size > 0;
   syncBounds();
 }
 
@@ -760,6 +767,7 @@ const toggleAgents = () => toggleRight('agents');
 const toggleCanvas = () => toggleRight('canvas');
 const toggleWorktrees = () => toggleRight('worktrees');
 const toggleScreen = () => toggleRight('computer');
+const toggleTeammate = () => toggleRight('teammate');
 
 // The right column at full width: the chat collapses to nothing and whichever
 // tab is showing takes the whole content column. The rail is deliberately left
@@ -857,6 +865,11 @@ export function runCommand(name, arg) {
       if (arg === true) return showRight('computer');
       if (arg === false) return hideRight();
       return toggleScreen();
+    // The teammate panel: who the chat is with, its computer and its Library.
+    case 'teammate':
+      if (arg === true) return showRight('teammate');
+      if (arg === false) return hideRight();
+      return toggleTeammate();
     // A shell on the teammate's computer, from the Screen tab's menu. `arg`
     // is the teammate.
     case 'computerTerminal': return arg?.id ? newTerminalTab(null, { computer: { id: String(arg.id), name: String(arg.name || 'Teammate') } }) : undefined;

@@ -2927,7 +2927,7 @@ function registerIpc() {
   });
   ipcMain.handle('computers:restartKey', async (_e, { key } = {}) => {
     if (typeof key !== 'string' || !COMPUTER_KEY.test(key)) return { error: 'not a computer' };
-    try { await computers.stopKey(key); return { ok: true }; } catch (e) { return failed(e); }
+    try { return await computers.restartKey(key); } catch (e) { return failed(e); }
   });
   ipcMain.handle('computers:removeKey', async (_e, { key, volume = false } = {}) => {
     if (typeof key !== 'string' || !COMPUTER_KEY.test(key)) return { error: 'not a computer' };

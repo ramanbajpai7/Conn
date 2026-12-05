@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /* A teammate's computer in the real app, with a real container.
 
-   Ada is made with a computer and her chat opened. Her Screen tab opens on its
-   own and first finds Docker away (a docker shim that fails the way a stopped
+   Ada is made with a computer and her chat opened. Her teammate panel opens
+   on its own (its Computer card says Docker is away), and her Screen tab,
+   opened from the toolbar's command, first finds Docker away (a docker shim that fails the way a stopped
    daemon does), says so with the fix, and Check again goes on to build the
    image, start the computer and show the live desktop over noVNC. Then: the
    strip keeps its height and the preview its box beside the new tab, the rail
@@ -12,6 +13,17 @@
    container and keeps the home, Wake brings it back, the editor shows its
    Computer switch, and deleting Ada with "Also delete its computer" leaves no
    container or volume behind. Light and dark.
+
+   The teammate panel (02b section 4): the Computer card shows the live
+   thumbnail and refreshes it only while the panel is on screen (the thumb
+   calls are counted in main), the Library lists the screenshot the Claude
+   turn took, and the large viewer opens over the chat with the preview parked,
+   takes control and hands it back from its pill, and puts the preview back in
+   its box when Esc closes it.
+
+   The run uses one computer per teammate (computers.setMode('each')), so
+   everything it makes is named after Ada's id and nothing touches the shared
+   computer a real Conn on this machine may have.
 
    Booted through handoff-harness.mjs: Xvfb, HOME and CONN_CWD in a
    conn-verify-* folder, the stub ACP agents, claude against the local
@@ -106,18 +118,40 @@ try {
   const status = () => inPage(`document.querySelector('[data-slot=computer-status]')?.innerText || ''`);
   const stripHeight = () => inPage(`Math.round(document.querySelector('section#right [role=tablist]').getBoundingClientRect().height)`);
   const tabs = () => inPage(`[...document.querySelectorAll('section#right [role=tab]')].map((t) => t.innerText.trim())`);
+  const titles = () => inPage(`[...document.querySelectorAll('section#right [role=tab]')].map((t) => t.title)`);
   const name = (id) => `conn-computer-${id}`;
 
   // The app finds the shim, not /usr/bin/docker, ahead of anything else.
   const seen = await inMain(`req('child_process').execFileSync('sh', ['-c', 'command -v docker'], { env: process.env, encoding: 'utf8' }).trim()`);
   check('the app runs the docker shim', seen === path.join(SHIMS, 'docker'), seen);
 
-  // (a) Ada, with a computer, in Ask mode. Her chat opens her Screen tab.
+  // One computer each, so this run's are named after Ada and nothing else.
+  // Through the settings, which main's computers read; computers.setMode is
+  // Settings' button and is not what this run is about.
+  await inPage(`window.conn.settings.set({ computers: { mode: 'each' } })`);
+  const moded = await inPage(`window.conn.settings.get()`);
+  check('the run uses a computer per teammate', moded?.computers?.mode === 'each', moded?.computers);
+  // Every thumbnail main is asked for, counted, to see the panel poll only
+  // while it is on screen.
+  await inMain(`(() => { const C = req('./computers').Computers; if (!C.prototype.__counted) { const orig = C.prototype.thumb; C.prototype.thumb = function (...a) { globalThis.__thumbs = (globalThis.__thumbs || 0) + 1; return orig.apply(this, a); }; C.prototype.__counted = true; } globalThis.__thumbs = 0; return 1; })()`);
+  const thumbCalls = () => inMain('globalThis.__thumbs || 0');
+  const command = (name, open) => inMain(`(() => { const win = electron.BrowserWindow.getAllWindows().find((w) => /index\\.html/.test(w.webContents.getURL())); win.webContents.send('app:command', { name: ${J(name)}, open: ${J(open)} }); return 1; })()`);
+
+  // (a) Ada, with a computer, in Ask mode. Her chat opens her panel, and the
+  // Screen tab is a command away.
   ada = (await inPage(`window.conn.teammates.create({ name: 'Ada', dir: ${J(s.project)}, mode: 'ask', computer: true })`)).teammate;
   check('the teammate keeps computer: true', ada?.computer === true, ada);
   await inPage(`window.connChat.startTeammate(${J(ada)})`);
+  const panelOpened = await until(async () => (await titles())[0] === 'Ada' && inPage(`!document.querySelector('[data-slot=teammate-panel]')?.hidden`), 8000);
+  check('her chat opens her panel on its own, first in the strip', !!panelOpened, await titles());
+  const cardAway = await until(() => inPage(`document.querySelector('[data-slot=computer-card]')?.dataset.state === 'unavailable'`), 10000);
+  check('the Computer card says Docker is away, with the fix', !!cardAway && /systemctl start docker/.test(await inPage(`document.querySelector('[data-slot=computer-card]')?.innerText || ''`)),
+    await inPage(`document.querySelector('[data-slot=computer-card]')?.innerText || ''`));
+  check('the fix shows no raw backticks', !/`/.test(await inPage(`document.querySelector('[data-slot=computer-card]')?.innerText || ''`)));
+  await snap('panel-unavailable');
+  await command('screen', true);
   const opened = await until(async () => (await tabs()).some((t) => /Screen/.test(t)), 8000);
-  check('her chat opens a Screen tab on its own', !!opened, await tabs());
+  check('the Screen tab opens beside it', !!opened && (await titles())[1] === 'Screen', await titles());
 
   // (b) Docker away: the reason and the fix, and a way to look again.
   const away = await until(async () => /Docker is not running/.test(await view()), 10000);
@@ -133,7 +167,9 @@ try {
   const building = await until(async () => /^Step \d+ of \d+ · /.test(await inPage(`document.querySelector('[data-slot=computer-progress]')?.innerText || ''`)), 20000);
   check('the build shows its progress', !!building, await view());
   await snap('building');
-  const starting = await until(async () => /Starting Ada's computer/.test(await view()), 120000);
+  // From the cache that is quick; after a change under computer/ it is a
+  // real build, which takes minutes.
+  const starting = await until(async () => /Starting Ada's computer/.test(await view()), 20 * 60000);
   check('then Starting', !!starting, await view());
   await snap('starting');
   flag('slow', false);
@@ -152,7 +188,9 @@ try {
     const d = c.getContext('2d').getImageData(c.width - 30, c.height - 60, 1, 1).data;
     return [d[0], d[1], d[2], c.width, c.height];
   })()`);
-  check('the canvas shows the 1280x800 desktop', pixel && pixel[3] === 1280 && pixel[4] === 800 && Math.abs(pixel[0] - 0x33) < 6 && Math.abs(pixel[1] - 0x41) < 6 && Math.abs(pixel[2] - 0x55) < 6, pixel);
+  // The desktop has a wallpaper now (computer/ draws it), so the check is a
+  // 1280x800 picture that is not blank rather than one flat colour.
+  check('the canvas shows the 1280x800 desktop', pixel && pixel[3] === 1280 && pixel[4] === 800 && pixel[0] + pixel[1] + pixel[2] > 24, pixel);
   check('its container runs, labelled app=conn', realDocker('inspect', '--format', '{{index .Config.Labels "app"}}', name(ada.id)) === 'conn');
   check('the rail avatar wears the running glyph', await until(() => inPage(`!!document.querySelector('[data-teammate="${ada.id}"] [data-slot=computer-on]')`), 5000));
   await snap('running-light');
@@ -244,6 +282,122 @@ try {
   check('Wake brings the desktop back', !!woke, await view());
   await sleep(1500);
   await snap('woken');
+
+  // (g2) The teammate panel, the Library and the large viewer. Something on
+  // the desktop first, so the thumbnail has a picture worth looking at.
+  realDocker('exec', '--detach', '--user', 'conn', '--env', 'DISPLAY=:0', name(ada.id), 'xterm', '-geometry', '92x22+40+40', '-e', 'bash', '-lc', 'cd /workspace && ls -la && exec bash');
+  realDocker('exec', '--detach', '--user', 'conn', '--env', 'DISPLAY=:0', name(ada.id), 'pcmanfm', '/workspace');
+  await sleep(2500);
+  await inPage(`window.conn.settings.set({ appearance: { theme: 'dark' } })`);
+  await click(s, 'css=section#right [role=tab][title=Ada]');
+  const cardNow = () => inPage(`(() => { const c = document.querySelector('[data-slot=computer-card]'); const t = document.querySelector('[data-slot=computer-thumb]'); return c ? { state: c.dataset.state, at: Number(t?.dataset.at || 0), img: !!t?.querySelector('img')?.complete && (t.querySelector('img').naturalWidth > 0) } : null; })()`);
+  const awake = await until(async () => { const c = await cardNow(); return c?.state === 'running' && c.img && c.at ? c : null; }, 20000);
+  check('the Computer card is awake with a live thumbnail', !!awake, await cardNow());
+  check('it says Awake', /Awake/.test(await inPage(`document.querySelector('[data-slot=computer-state]')?.innerText || ''`)));
+  const firstAt = awake?.at || 0;
+  const callsShown = await thumbCalls();
+  const refreshed = await until(async () => ((await cardNow())?.at || 0) > firstAt, 16000);
+  check('the thumbnail refreshes while the panel is on screen', !!refreshed && (await thumbCalls()) > callsShown, { firstAt, now: await cardNow(), calls: await thumbCalls() });
+  await snap('side-panel');
+  // Hidden behind the Screen tab, the panel asks for nothing.
+  await click(s, 'css=section#right [role=tab][title=Screen]');
+  await sleep(400);
+  const callsHidden = await thumbCalls();
+  await sleep(12500);
+  check('no thumbnail is asked for while the panel is hidden', (await thumbCalls()) === callsHidden, { before: callsHidden, after: await thumbCalls() });
+  // Nor with the column shut.
+  await click(s, 'css=section#right [role=tab][title=Ada]');
+  await sleep(600);
+  await command('teammate', false);
+  await sleep(400);
+  const callsShut = await thumbCalls();
+  await sleep(12000);
+  check('no thumbnail is asked for while the column is shut', (await thumbCalls()) === callsShut, { before: callsShut, after: await thumbCalls() });
+  await command('teammate', true);
+  await until(() => inPage(`!document.querySelector('[data-slot=teammate-panel]')?.hidden`), 4000);
+
+  // The Library has the screenshot the Claude turn took.
+  await click(s, 'css=[data-slot=teammate-panel] [role=tab]:nth-child(2)');
+  const listed = await until(() => inPage(`(() => { const i = document.querySelector('[data-slot=library-item][data-kind=screenshot] img'); return !!i && i.complete && i.naturalWidth > 0; })()`), 15000);
+  check('the Library lists the screenshot, with its picture', !!listed, await inPage(`document.querySelector('[data-slot=library]')?.innerText || document.querySelector('[data-slot=teammate-panel]')?.innerText || ''`));
+  check('under Today', /TODAY|Today/.test(await inPage(`document.querySelector('[data-slot=library]')?.innerText || ''`)));
+  await snap('library');
+  await click(s, 'css=[data-slot=library-item][data-kind=screenshot] button');
+  const big = await until(() => inPage(`(() => { const i = document.querySelector('[data-slot=library-preview] img'); return !!i && i.complete && i.naturalWidth >= 1280; })()`), 8000);
+  check('a screenshot opens whole in a preview', !!big);
+  await key(s, 'Escape');
+  await sleep(400);
+  await click(s, 'css=[data-slot=teammate-panel] [role=tab]:nth-child(1)');
+
+  // The thumbnail opens the viewer; the collapse button shuts it.
+  await click(s, 'css=[data-slot=computer-thumb]');
+  const viewing = await until(() => inPage(`document.querySelector('[data-slot=computer-viewer-screen]')?.dataset.link === 'live'`), 15000);
+  check('the thumbnail opens the large viewer, live', !!viewing);
+  const cover = await inPage(`(() => { const v = document.querySelector('[data-slot=computer-viewer]').getBoundingClientRect(); const a = document.querySelector('section#agent').getBoundingClientRect(); const r = document.querySelector('section#right').getBoundingClientRect(); return { v: [v.left, v.top, v.right, v.bottom].map(Math.round), want: [Math.min(a.left, r.left), Math.min(a.top, r.top), Math.max(a.right, r.right), Math.max(a.bottom, r.bottom)].map(Math.round) }; })()`);
+  check('it covers the chat and the column', J(cover.v) === J(cover.want), cover);
+  check('its pill says Watching, with Take control', /Watching/.test(await inPage(`document.querySelector('[data-slot=viewer-pill]')?.innerText || ''`)) && /Take control/.test(await inPage(`document.querySelector('[data-slot=viewer-pill]')?.innerText || ''`)));
+  await snap('viewer');
+  await click(s, 'css=[data-slot=viewer-close]');
+  check('the collapse button shuts it', await until(() => inPage(`!document.querySelector('[data-slot=computer-viewer]')`), 4000));
+
+  // Over a preview: the page is parked while the viewer is up and back in
+  // its box, the same box, once Esc shuts it.
+  await key(s, 'Ctrl+Shift+B');
+  await until(() => inPage(`document.querySelector('section#right [role=tab][data-state=active]')?.title !== 'Ada'`), 4000);
+  await sleep(800);
+  const boxBefore = await bounds(s).catch((e) => ({ match: false, error: e.message }));
+  check('the preview is in its box before the viewer', boxBefore.match === true, boxBefore);
+  await inPage(`window.connViewer.open(${J(ada.id)})`);
+  await until(() => inPage(`document.querySelector('[data-slot=computer-viewer-screen]')?.dataset.link === 'live'`), 15000);
+  await sleep(500);
+  const parked = await inMain(`globalThis.__bounds.at(-1)`);
+  const width = await inPage('innerWidth');
+  check('the preview is parked while the viewer is up', parked && parked.x >= width, { parked, width });
+  // Take control from the pill: a click lands where it was aimed.
+  await click(s, 'css=[data-slot=viewer-pill] button');
+  const pillControl = await until(() => inPage(`!!document.querySelector('[data-slot=viewer-pill]')?.dataset.control`), 5000);
+  check('Take control in the pill gives you control', !!pillControl && /You have control/.test(await inPage(`document.querySelector('[data-slot=viewer-pill]').innerText`)));
+  check('main agrees', (await inPage(`window.conn.computers.status(${J(ada.id)})`))?.control === true);
+  const vaim = await inPage(`(() => {
+    const c = document.querySelector('[data-slot=computer-viewer-screen] canvas').getBoundingClientRect();
+    return { at: Math.round(c.x + c.width * 0.45) + ',' + Math.round(c.y + c.height * 0.55), want: { x: Math.round(1280 * 0.45), y: Math.round(800 * 0.55) } };
+  })()`);
+  await click(s, `xy=${vaim.at}`);
+  await sleep(600);
+  const vmoved = mouse();
+  check('a click in the viewer lands where it was aimed', Math.abs(vmoved.x - vaim.want.x) <= 4 && Math.abs(vmoved.y - vaim.want.y) <= 4, { vmoved, want: vaim.want });
+  await snap('viewer-control');
+  await click(s, 'Hand back');
+  const handed = await until(() => inPage(`!document.querySelector('[data-slot=viewer-pill]')?.dataset.control`), 5000);
+  check('Hand back in the pill returns it', !!handed && (await inPage(`window.conn.computers.status(${J(ada.id)})`))?.control === false);
+  const preClick = mouse();
+  const vaim2 = await inPage(`(() => { const c = document.querySelector('[data-slot=computer-viewer-screen] canvas').getBoundingClientRect(); return Math.round(c.x + c.width * 0.2) + ',' + Math.round(c.y + c.height * 0.3); })()`);
+  await click(s, `xy=${vaim2}`);
+  await sleep(600);
+  const postClick = mouse();
+  check('after Hand back a click in the viewer reaches nothing', postClick.x === preClick.x && postClick.y === preClick.y, { preClick, postClick });
+  await key(s, 'Escape');
+  check('Esc shuts the viewer', await until(() => inPage(`!document.querySelector('[data-slot=computer-viewer]')`), 4000));
+  const boxAfter = await bounds(s).catch((e) => ({ match: false, error: e.message }));
+  check('the preview is back in the same box', boxAfter.match === true && J(boxAfter.paneslot) === J(boxBefore.paneslot), { boxBefore, boxAfter });
+
+  // The panel in the light theme, for the record.
+  await click(s, 'css=section#right [role=tab][title=Ada]');
+  await inPage(`window.conn.settings.set({ appearance: { theme: 'light' } })`);
+  await sleep(1200);
+  await snap('side-panel-light');
+  await click(s, 'css=section#right [role=tab][title=Screen]');
+  await until(() => inPage(`document.querySelector('[data-slot=computer-screen]')?.dataset.link === 'live'`), 10000);
+
+  // Settings' Computer section, with this run's computer listed.
+  await inPage(`window.connChat.settings('computer')`);
+  const listedRow = await until(() => inPage(`!!document.querySelector('[data-slot=computer-row][data-key=${J(ada.id)}]')`), 20000);
+  check('Settings lists the computer with its home', !!listedRow, await inPage(`document.body.innerText.slice(0, 1500)`));
+  check('the mode reads one each', await inPage(`document.querySelector('#computer-mode-each')?.getAttribute('data-state') === 'checked'`));
+  await snap('settings-computer');
+  await inPage(`window.connChat.settings()`);
+  await sleep(600);
+  await click(s, 'css=section#right [role=tab][title=Screen]').catch(() => {});
 
   // (h) Dark.
   await inPage(`window.conn.settings.set({ appearance: { theme: 'dark' } })`);

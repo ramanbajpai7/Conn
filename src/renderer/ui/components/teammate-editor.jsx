@@ -33,6 +33,7 @@ import {
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
 import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../shell/computers-store.js';
+import { FixText } from '../shell/computer-screen.jsx';
 
 // Radix will not take an empty string as an item's value, and empty is what
 // "whatever the CLI picks" is stored as.
@@ -86,9 +87,25 @@ function EditorDialog({ editing }) {
   }, []);
   const computerOn = docker?.ok === false ? false : !!form.computer;
 
+  /* A folder a computer may not share (the home folder itself, a system
+     folder, anything holding keys) is said under the field as soon as it is
+     picked, not only on save: with Computer on it would be mounted read-write
+     into the container. Main judges it again before every start. Off, the
+     folder is only where the chats run, so it is not asked about. */
+  const [mount, setMount] = useState({ dir: null, problem: null });
+  useEffect(() => {
+    if (!computerOn || !form.dir) return undefined;
+    let live = true;
+    window.conn.computers?.checkFolder?.(form.dir)
+      .then((r) => { if (live) setMount({ dir: form.dir, problem: r?.problem || null }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [computerOn, form.dir]);
+  const mountProblem = computerOn && mount.dir === form.dir ? mount.problem : null;
+
   const others = teammatesState().list.filter((t) => t.id !== editing?.id);
   const local = tried ? problems(form, others) : null;
-  const errors = { ...(local || {}), ...(refused || {}) };
+  const errors = { ...(mountProblem && { dir: mountProblem }), ...(local || {}), ...(refused || {}) };
   const set = (key) => (value) => { setRefused(null); setForm((f) => ({ ...f, [key]: value })); };
 
   const known = Object.keys(PROVIDERS);
@@ -110,7 +127,7 @@ function EditorDialog({ editing }) {
   const save = async (e) => {
     e?.preventDefault?.();
     setTried(true);
-    if (problems(form, others) || saving) return;
+    if (problems(form, others) || mountProblem || saving) return;
     setSaving(true);
     const body = {
       name: form.name, provider: form.provider, model: form.model, mode: form.mode,
@@ -276,7 +293,7 @@ function EditorDialog({ editing }) {
               <FieldLabel htmlFor="teammate-computer">Computer</FieldLabel>
               <p className="text-muted-foreground text-[12px]">
                 {docker?.ok === false
-                  ? `${docker.reason} ${docker.fix}`
+                  ? <>{docker.reason} <FixText>{docker.fix}</FixText></>
                   : 'A Linux desktop of its own in Docker, with a browser and your folder, that you can watch and take over.'}
               </p>
             </div>
@@ -286,7 +303,7 @@ function EditorDialog({ editing }) {
 
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>
-            <Button type="submit" disabled={saving}>{editing ? 'Save' : 'Add teammate'}</Button>
+            <Button type="submit" disabled={saving || !!mountProblem}>{editing ? 'Save' : 'Add teammate'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
