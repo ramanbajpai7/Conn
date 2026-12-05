@@ -86,6 +86,11 @@ async function scenario({ sameProject = false, popout = false, missingTab = fals
     await call('preview', { open });
     assert.deepEqual(before(), original, `background browser_show(${open}) leaves the visible pane alone`);
     count++;
+    if (!sameProject) {
+      context.showPreview(open, projectB, null, tabB);
+      assert.deepEqual(before(), original, 'a caller without a chat cannot switch another project into view');
+      count++;
+    }
   }
   tabs.showPanel(projectB, chatB);
   assert.equal(tabs.activeTab(projectB).id, tabB);
