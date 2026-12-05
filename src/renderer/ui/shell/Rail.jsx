@@ -63,6 +63,7 @@ import { toast } from './toast';
 import { LeadChip, ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
 import { getRoutinesVersion, loadRoutines, runOfChat, subscribeRoutines, teammateRoutines } from './routines-store.js';
+import { getMemoryVersion, loadCounts, memoryCount, skillCount, startMemory, subscribeMemory } from './memory-store.js';
 import { andList } from '../../../shared/team-message.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -366,8 +367,22 @@ function routinesGone(teammate) {
   return <span data-slot="teammate-routines-gone"> {mine.length === 1 ? 'Its routine' : `Its ${mine.length} routines`} {list} {mine.length === 1 ? 'is' : 'are'} deleted with it.</span>;
 }
 
+/* Its notes and its own skills go with it: both are its alone, kept in
+   Conn's folder, never the project. Said with the counts, so nothing is a
+   surprise. */
+function memoryGone(teammate) {
+  if (!teammate) return null;
+  const n = memoryCount(teammate.id);
+  const k = skillCount(teammate.id);
+  if (!n && !k) return null;
+  const parts = [n && (n === 1 ? 'its 1 memory' : `its ${n} memories`), k && (k === 1 ? 'its 1 skill' : `its ${k} skills`)].filter(Boolean);
+  return <span data-slot="teammate-memory-gone"> {parts.join(' and ').replace(/^i/, 'I')} {n + k === 1 ? 'is' : 'are'} deleted with it.</span>;
+}
+
 function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  useEffect(() => { if (teammate) { startMemory(); loadCounts(); } }, [teammate?.id]);
   const [working, setWorking] = useState(false);
   const [home, setHome] = useState(null);
   const [dropHome, setDropHome] = useState(false);
@@ -395,6 +410,7 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
           <DialogDescription>
             Its chats are kept. They move back under the folders they ran in, as plain chats.
             {routinesGone(teammate)}
+            {memoryGone(teammate)}
           </DialogDescription>
         </DialogHeader>
         {home && (

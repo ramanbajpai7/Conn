@@ -47,7 +47,7 @@ import { useDictation } from '@/lib/dictation';
 import { editHunks, hunkStats } from '@/lib/diff';
 import { permPreview } from '@/lib/perm-preview';
 import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/components/perm-preview';
-import { MessagedLine, MetaLine, RoutineLine } from '@/components/meta-line';
+import { MemoryLine, MessagedLine, MetaLine, RoutineLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
 import { FOLD_AT_CALLS, runs } from '@/lib/runs';
@@ -67,6 +67,7 @@ import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
 import { SchedulePage } from '@/components/schedule-page';
 import { RoutineDialog } from '@/components/routine-dialog';
+import { TeammateSkillDialog } from '@/components/teammate-skill-dialog';
 import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
@@ -101,6 +102,12 @@ import { routineTool, idOf as routineIdOf, isRefusal as routineRefused, CREATE a
 import {
   getRoutinesVersion, loadHistory, loadRoutines, openRoutineDialog, pauseRoutines, routineById, setRoutineOn, startRoutines, subscribeRoutines,
 } from './shell/routines-store.js';
+import { memoryTool, idsOf as memoryIdsOf, isRefusal as memoryRefused, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../shared/memory-tool.js';
+import {
+  entriesOf, focusProfile, getMemoryVersion, loadMemory, reviewChat, startMemory, subscribeMemory, undoMemory,
+} from './shell/memory-store.js';
+import { openTab } from './shell/tabs-store';
+import { project as focusedDir } from '../project.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -443,6 +450,8 @@ export default function App() {
   const key = agent.activeKey;
   const chatsRef = useRef(agent.chats);
   chatsRef.current = agent.chats;
+  const activeKeyRef = useRef(key);
+  activeKeyRef.current = key;
   const activeChat = agent.chats.find((c) => c.key === key);
   const storageKey = activeChat ? ownedStorageKey(agent.chats, activeChat) : null;
   const draft = drafts[key] || restoredDraft(storageKey);
@@ -561,6 +570,20 @@ export default function App() {
       schedule: (show) => showSpace('schedule', show),
       newRoutine: (teammate) => openRoutineDialog({ teammate: typeof teammate === 'string' ? teammate : null }),
       pauseRoutines: () => pauseRoutines(),
+      /* A teammate's Profile, at a section of its Library: the editor's
+         counts link and the palette's Open Ada's memory. */
+      profile: (id, section = 'memory') => {
+        showChat();
+        focusProfile(id, section);
+        openTab(focusedDir.focused, 'teammate');
+      },
+      // The palette's Review this chat for memories.
+      reviewMemory: () => {
+        const chat = chatsRef.current.find((c) => c.key === activeKeyRef.current);
+        const mate = chat?.teammate ? teammateById(chat.teammate) : null;
+        if (!mate) return toast('Not a teammate\'s chat', 'Only a teammate keeps a memory. Open a chat with one first.');
+        return reviewChat({ key: chat.key, session: chat.session }, { name: mate.name });
+      },
       exportChat,
       copyLastReply,
       dictate: dictation.toggle,
@@ -791,6 +814,7 @@ export default function App() {
         <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
         <PipelineDialog />
         <RoutineDialog />
+        <TeammateSkillDialog />
         {CATALOG_SECTIONS.includes(customizeAt) ? (
           <CustomizePage
             section={customizeAt}
@@ -886,6 +910,7 @@ export default function App() {
       <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
       <PipelineDialog />
       <RoutineDialog />
+      <TeammateSkillDialog />
     </>
   );
 
@@ -997,7 +1022,7 @@ const Row = ({ children, ...props }) => <div className="conn-in" {...props}>{chi
 const TAIL = 30;
 
 function Transcript({ items, agent, who }) {
-  const total = runs(attachPerms(items).rest).length;
+  const total = runs(drawnRows(items)).length;
   const [pinnedStart, setPinnedStart] = useState(null);
   const start = pinnedStart ?? Math.max(0, total - TAIL);
   useEffect(() => { if (pinnedStart === null && total) setPinnedStart(start); }, [pinnedStart, total, start]);
@@ -1011,7 +1036,7 @@ function Transcript({ items, agent, who }) {
   itemsRef.current = items;
   useEffect(() => {
     const show = (e) => {
-      const all = runs(attachPerms(itemsRef.current).rest);
+      const all = runs(drawnRows(itemsRef.current));
       const at = all.findIndex((g) => g.item?.id === e.detail?.id);
       // Only ever earlier: rows already drawn stay drawn.
       if (at >= 0) setPinnedStart((s) => Math.min(s ?? Math.max(0, all.length - TAIL), at));
@@ -1026,7 +1051,7 @@ function Transcript({ items, agent, who }) {
   useEffect(() => {
     const show = (e) => {
       const { id, selector, done } = e.detail || {};
-      const all = runs(attachPerms(itemsRef.current).rest);
+      const all = runs(drawnRows(itemsRef.current));
       const at = all.findIndex((g) => g.item?.id === id || g.run?.some((it) => it.id === id));
       if (at >= 0) setPinnedStart((s) => Math.min(s ?? Math.max(0, all.length - TAIL), at));
       let tries = 0;
@@ -1109,7 +1134,10 @@ function Transcript({ items, agent, who }) {
    far apart. A subagent's sheet draws its rows without either: it is one
    agent's log, read because you asked to see the working. See lib/turn-fold. */
 export function Items({ items, agent, from = 0, fold = false, who = null }) {
-  const { marks, rest } = useMemo(() => attachPerms(items), [items]);
+  const { marks, rest: drawn } = useMemo(() => attachPerms(items), [items]);
+  // remember and update_memory draw no rows: the Memory line after the turn
+  // stands for them (see memoryTurns).
+  const { rest, memTurns, ids: allIds } = useMemo(() => memoryTurns(drawn), [drawn]);
   const groups = useMemo(() => runs(rest), [rest]);
   const turns = useMemo(() => turnEdits(rest), [rest]);
   const finished = (i) => i < turns.length - 1 || !agent.busy;
@@ -1147,7 +1175,19 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
     <Row data-turn={it.kind === 'user' ? it.id : undefined}><Item item={it} agent={agent} mark={marks.get(it.id)} calls={calls} who={who} /></Row>
   );
 
-  return groups.slice(from).flatMap((g) => {
+  // The Memory lines after the turn whose last row is in this group.
+  const memoryAfter = (members) => {
+    const t = fold && who?.teammate ? members.map((m) => memTurns.get(m.id)).find(Boolean) : null;
+    // A review whose last item this window cannot find (a live chat whose rows
+    // carry other ids than the transcript on disk) is said after the last turn
+    // of the chat it read.
+    const orphans = t?.final ? { session: agent.session, key: agent.activeKey, ids: allIds } : null;
+    return t ? [<TurnMemory key={`${t.id}:memory`} turn={t} teammate={who.teammate} orphans={orphans} />] : [];
+  };
+
+  return groups.slice(from).flatMap((g) => [...drawGroup(g), ...memoryAfter(g.run || [g.item])]);
+
+  function drawGroup(g) {
     const members = g.run || [g.item];
     const last = members[members.length - 1];
     const turn = footers.get(last.id);
@@ -1215,7 +1255,7 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
         {footer}
       </Fragment>
     )];
-  });
+  }
 }
 
 // Between two turns more than an hour apart: when the next one was said.
@@ -1320,7 +1360,7 @@ function ProviderTile({ provider }) {
 /* Who the replies in a chat come from: the teammate, by name and face, or for
    a plain chat the agent it runs on, by its mark. */
 function speaker(teammate, provider) {
-  if (teammate) return { name: teammate.name, avatar: <TeammateAvatar teammate={teammate} size={20} /> };
+  if (teammate) return { name: teammate.name, avatar: <TeammateAvatar teammate={teammate} size={20} />, teammate: teammate.id };
   return { name: providerLabel(provider), avatar: <ProviderTile provider={provider} /> };
 }
 
@@ -1514,6 +1554,111 @@ function TypedRow({ item, agent, split }) {
         </MessageContent>
       </Message>
       {shownOffer && <UndoEditsDialog offer={shownOffer} undo={() => agent.undoEdits(item.id)} onClose={() => setShownOffer(null)} />}
+    </>
+  );
+}
+
+// ------------------------------------------------ memory
+
+/* The transcript without its remember and update_memory rows, and each
+   turn's Memory facts by the id of the turn's last drawn row: the calls it
+   made (`tools`) and every item id in it (`ids`), which a review's notes name
+   as the place they were read up to. */
+// The rows a transcript draws, in the order Items groups them: what
+// attachPerms leaves, less the calls a Memory line stands for.
+const drawnRows = (items) => memoryTurns(attachPerms(items).rest).rest;
+
+function memoryTurns(items) {
+  const rest = [];
+  const memTurns = new Map();
+  let cur = null;
+  const close = () => {
+    if (cur?.last) memTurns.set(cur.last, cur);
+  };
+  for (const it of items) {
+    if (it.kind === 'user' && !it.parent) {
+      close();
+      cur = { id: it.id, tools: [], ids: new Set([it.id]), last: it.id };
+      rest.push(it);
+      continue;
+    }
+    if (!cur) cur = { id: 'start', tools: [], ids: new Set(), last: null };
+    if (!it.parent) cur.ids.add(it.id);
+    if (it.kind === 'tool' && !it.parent && MEMORY_LINE_TOOLS.has(memoryTool(it.name))) {
+      cur.tools.push(it);
+      continue;
+    }
+    rest.push(it);
+    if (!it.parent) cur.last = it.id;
+  }
+  if (cur) cur.final = true;
+  close();
+  return { rest, memTurns, ids: new Set(items.map((it) => it.id)) };
+}
+
+// A note's state as a line row: still as the call left it, undone since, or
+// edited by the person since (no Undo then).
+function rowState(m, action) {
+  if (!m) return action === 'forgotten' ? 'final' : 'undone';
+  if (action === 'forgotten') return m.deleted ? (m.was?.text ? 'done' : 'final') : 'undone';
+  if (m.deleted) return 'undone';
+  if (action === 'updated') {
+    if (!m.prev || !m.changedBy) return 'undone';
+    return m.personAt > (m.changedBy.at || 0) ? 'changed' : 'done';
+  }
+  return m.personAt > (m.createdAt || 0) ? 'changed' : 'done';
+}
+
+const quoted = (text) => /"(.+)"/.exec(String(text || ''))?.[1] || '';
+
+/* A turn's Memory lines: what its own calls saved, then what a review that
+   read up to it saved. Drawn from the memory store, not the items, so a
+   chat reopened from disk or after a restart reads the same. */
+function TurnMemory({ turn, teammate, orphans = null }) {
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  const entries = entriesOf(teammate);
+  useEffect(() => {
+    startMemory();
+    if (!entries) loadMemory(teammate);
+  }, [teammate, entries]);
+  const all = entries || [];
+  const byId = new Map(all.map((m) => [m.id, m]));
+
+  const rows = [];
+  let failed = '';
+  for (const it of turn.tools) {
+    if (it.output === undefined || it.state === 'input-streaming' || it.state === 'input-available') continue;
+    const out = toolText(it.output);
+    if (it.state === 'output-error' || memoryRefused(out)) {
+      failed = out.replace(/^error:\s*/, '').replace(/^Not saved:\s*/, '');
+      continue;
+    }
+    const which = memoryTool(it.name);
+    const action = which === 'update_memory' ? (it.input?.delete ? 'forgotten' : 'updated') : 'added';
+    for (const id of memoryIdsOf(out)) {
+      const m = byId.get(id);
+      rows.push({ id, action, state: rowState(m, action), text: m?.text || m?.was?.text || quoted(out) });
+    }
+  }
+
+  const review = [];
+  for (const m of all) {
+    const src = m.deleted ? m.was?.source : m.source;
+    const stray = orphans && src?.kind === 'review' && (!src.item || !orphans.ids.has(src.item))
+      && ((src.session && src.session === orphans.session) || (src.chat && src.chat === orphans.key));
+    if (src?.kind === 'review' && ((src.item && turn.ids.has(src.item)) || stray)) {
+      review.push({ id: m.id, action: 'added', state: rowState(m, 'added'), text: m.text || m.was?.text || '' });
+    } else if (!m.deleted && m.changedBy?.kind === 'review' && m.changedBy.item && turn.ids.has(m.changedBy.item)) {
+      review.push({ id: m.id, action: 'updated', state: rowState(m, 'updated'), text: m.text });
+    }
+  }
+
+  const undo = (list) => undoMemory(list.map((r) => ({ id: r.id, action: r.action })), teammate);
+  if (!rows.length && !failed && !review.length) return null;
+  return (
+    <>
+      {(rows.length > 0 || failed) && <MemoryLine kind="turn" rows={rows} failed={rows.length ? '' : failed} onUndo={undo} />}
+      {review.length > 0 && <MemoryLine kind="review" rows={review} onUndo={undo} />}
     </>
   );
 }
@@ -1795,6 +1940,8 @@ function Item({ item, agent, mark, calls, who }) {
   if (item.kind === 'plan') return <PlanRow item={item} />;
 
   if (item.kind === 'assistant') return <AssistantRow item={item} />;
+
+  if (item.kind === 'tool' && MEMORY_LINE_TOOLS.has(memoryTool(item.name))) return null;
 
   if (item.kind === 'tool' && teamTool(item.name)) return <TeamSentRow item={item} />;
 

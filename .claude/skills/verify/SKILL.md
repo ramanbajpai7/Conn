@@ -209,6 +209,8 @@ node .claude/skills/verify/drive.mjs click --session <session> Allow
 
 The last command answers the CLI's permission card, and `index.html` in the project now says `Your basket`. `decided` lists the answers you gave. `say`, `perm` and `invoke` refuse to run on a `--claude` instance. The CLI keeps its transcripts and checkpoints under `<session>/home/.claude`, and the stand-in API logs its port to `<session>/api.log`. `stop` ends the CLI and the stand-in API with the rest of the instance.
 
+Two more files let you check what a session was told and drive a teammate's memory review. The stand-in appends every request's system text to `<session>/system.log`, one `---` line before each, so `tail` of that file shows what the newest session was told (a teammate's `<conn-memory>` block, its skills note, its instructions). A request whose system text has the line `Conn memory review` is Conn's review pass (`src/shared/memory.js`): the stand-in answers it with the contents of `<session>/review.txt` when that file exists, such as `{"add":["The shop sells loose-leaf tea."],"replace":[]}`, and with `{"add":[],"replace":[]}` when it does not, and appends `review model=<the model asked for>` to `<session>/api.log`. Delete `review.txt` when the test is done with it.
+
 ## Evidence
 
 A proof shows the action and the state it caused, not only the last screen. Follow these rules.

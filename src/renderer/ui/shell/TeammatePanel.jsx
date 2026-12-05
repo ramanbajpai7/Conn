@@ -13,16 +13,18 @@
    card opens the large viewer (ComputerViewer.jsx). Recent runs: the
    teammate's newest chats as the rail knows them.
 
-   Library is what the teammate made on its computer: the screenshots it took
-   and the files in its Downloads, by day, newest first.
+   Library is what the teammate made: its Memory (the notes it keeps across
+   chats, phase 5) and its own Skills, then the screenshots it took and the
+   files in its Downloads, by day, newest first.
 
    Like every tab that is not a preview this is HTML in the preview's slot, so
    app.js parks the native view while it is in front, and the strip above is
    untouched. */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
-  ImagesIcon, ListTreeIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SendIcon, Trash2Icon, TriangleAlertIcon,
+  BookmarkIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
+  ImagesIcon, ListTreeIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SearchIcon,
+  SendIcon, SparklesIcon, Trash2Icon, TriangleAlertIcon, ZapIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -33,6 +35,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
@@ -48,12 +51,19 @@ import {
   getRoutinesVersion, loadRoutines, openRoutineDialog, routinesState, setRoutineOn, startRoutines, subscribeRoutines, teammateRoutines,
 } from './routines-store.js';
 import { soon, zoneOf } from '../../../shared/routine.js';
+import { LIMITS as MEMORY_LIMITS, order as memoryOrder, problems as memoryProblems, sourceLine } from '../../../shared/memory.js';
+import {
+  addMemory, editMemory, entriesOf, forgetEverything, getMemoryVersion, loadMemory, loadSkills, openSkill, openSkillDialog, pinMemory,
+  removeMemory, removeSkill, reviewChats, skillsOf, startMemory, subscribeMemory, takeFocus,
+} from './memory-store.js';
+import { openMemory } from './team-jump.js';
+import { useSettings } from '../useSettings';
 import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
 import {
   activeKey, getRailVersion, subscribeRail, teammateChats, teammateState,
 } from './rail-store';
 import {
-  getTeammatesVersion, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
+  getTeammatesVersion, openEditor, providerLabel, runsOn, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
 import {
   checkDocker, computerOf, getComputersVersion, libraryDelete, libraryFull, libraryOf, libraryOpen, libraryPicture,
@@ -422,6 +432,304 @@ function Activity({ mate, st, polling }) {
   );
 }
 
+// ------------------------------------------------------------------ Memory
+
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/* One note: its text (two lines, then folded), where it came from as a link
+   to that chat, and on hover Pin, Edit and Delete. Edit turns the row into a
+   field with the same checks the tool runs. */
+function MemoryRow({ m, mine, here }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(m.text);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const save = async () => {
+    const t = text.trim();
+    if (t === m.text) { setEditing(false); return; }
+    const wrong = memoryProblems(t, mine, { except: m.id });
+    if (wrong) { setError(cap(wrong.why)); return; }
+    const res = await editMemory(m, t);
+    if (res?.error) { setError(cap(res.error)); return; }
+    setEditing(false);
+  };
+  if (editing) {
+    return (
+      <div data-memory={m.id} data-editing="" className="flex flex-col gap-1 px-3 py-2 [&+&]:border-line [&+&]:border-t">
+        <Input
+          autoFocus
+          value={text}
+          maxLength={MEMORY_LIMITS.max}
+          aria-label="Edit the note"
+          data-slot="memory-edit"
+          className="h-8 text-[13px]"
+          onChange={(e) => { setError(''); setText(e.target.value); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); save(); }
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(false); setText(m.text); setError(''); }
+          }} />
+        {error ? <p data-slot="memory-error" className="text-[12px] text-failed">{error}</p>
+          : <p className="text-[11.5px] text-fg-3">Enter saves, Escape cancels.</p>}
+      </div>
+    );
+  }
+  return (
+    <div data-memory={m.id} data-pinned={m.pinned || undefined} className="group/mem relative flex items-start gap-2 px-3 py-2.5 [&+&]:border-line [&+&]:border-t">
+      {m.pinned && <PinIcon aria-label="Pinned" className="mt-[3px] size-3 shrink-0 text-fg-3" />}
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={cn('block w-full cursor-pointer text-left text-[13px] leading-[1.45] outline-none', !open && 'line-clamp-2')}>
+          {m.text}
+        </button>
+        {m.source?.kind === 'person' ? (
+          <span data-slot="memory-source" className="mt-0.5 block text-[12px] text-fg-3">{sourceLine(m)}</span>
+        ) : (
+          <button
+            type="button"
+            data-slot="memory-source"
+            title="Open the chat it came from"
+            className="mt-0.5 block max-w-full cursor-pointer truncate text-left text-[12px] text-fg-3 underline-offset-2 outline-none hover:text-fg-2 hover:underline focus-visible:underline"
+            onClick={() => openMemory(m)}>
+            {sourceLine(m, { here })}
+          </button>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/mem:opacity-100">
+        <Button variant="ghost" size="icon-xs" title={m.pinned ? 'Unpin' : 'Pin'} aria-label={m.pinned ? 'Unpin' : 'Pin'} className="text-fg-3" onClick={() => pinMemory(m, !m.pinned)}>
+          {m.pinned ? <PinOffIcon /> : <PinIcon />}
+        </Button>
+        <Button variant="ghost" size="icon-xs" title="Edit" aria-label="Edit" className="text-fg-3" onClick={() => { setText(m.text); setEditing(true); }}>
+          <PencilIcon />
+        </Button>
+        <Button variant="ghost" size="icon-xs" title="Delete" aria-label="Delete" className="text-fg-3 hover:text-failed" onClick={() => removeMemory(m)}>
+          <Trash2Icon />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function AddMemory({ mate, mine }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const add = async () => {
+    const t = text.trim();
+    if (!t) return;
+    const wrong = memoryProblems(t, mine);
+    if (wrong) { setError(cap(wrong.why)); return; }
+    if (mine.length >= MEMORY_LIMITS.count) { setError(`${mate.name} keeps at most ${MEMORY_LIMITS.count} notes. Delete one first.`); return; }
+    const res = await addMemory(mate.id, t);
+    if (res?.error) { setError(cap(res.error)); return; }
+    setText('');
+  };
+  return (
+    <div className="flex flex-col gap-1 px-3 py-2 [&+&]:border-line [&+&]:border-t">
+      <div className="flex items-center gap-2">
+        <PlusIcon className="size-4 shrink-0 text-fg-3" />
+        <input
+          id="memory-add"
+          value={text}
+          maxLength={MEMORY_LIMITS.max}
+          placeholder="Add a memory"
+          aria-label={`Add a note for ${mate.name}`}
+          className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-3"
+          onChange={(e) => { setError(''); setText(e.target.value); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+      </div>
+      {error && <p data-slot="memory-error" className="pl-6 text-[12px] text-failed">{error}</p>}
+    </div>
+  );
+}
+
+function MemorySection({ mate, showing }) {
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  const { settings } = useSettings();
+  const [query, setQuery] = useState('');
+  const [menu, setMenu] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  usePaneCover(menu);
+  useEffect(() => { startMemory(); }, []);
+  useEffect(() => { if (showing) loadMemory(mate.id); }, [showing, mate.id]);
+  const entries = entriesOf(mate.id);
+  const mine = useMemo(() => memoryOrder((entries || []).filter((m) => !m.deleted)), [entries]);
+  const q = query.trim().toLowerCase();
+  const shown = q ? mine.filter((m) => m.text.toLowerCase().includes(q)) : mine;
+  const offEveryone = settings?.memory?.on === false;
+  const off = offEveryone || mate.memory === false;
+  const here = activeKey();
+  const agentName = providerLabel(mate.provider);
+  // This teammate's chats this window holds, newest first, for Review recent chats.
+  const chats = teammateChats(mate.id).filter((c) => c.key).map((c) => ({ key: c.key, session: c.id || c.session || null }));
+
+  return (
+    <section data-slot="teammate-memory" className="mt-[22px]">
+      <div className={cn(SECTION_HEAD, 'mt-0 gap-2')}>
+        <span className="flex items-center gap-1.5"><BookmarkIcon className="size-3.5" />Memory · {mine.length}</span>
+        <div className="flex items-center gap-1">
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-fg-3" />
+            <input
+              data-slot="memory-search"
+              value={query}
+              placeholder="Search"
+              aria-label={`Search ${mate.name}'s memory`}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-6 w-[120px] rounded-md border border-line bg-sheet pr-2 pl-6 font-normal text-[12px] text-fg outline-none placeholder:text-fg-3 focus-visible:ring-[3px] focus-visible:ring-ring/50" />
+          </div>
+          <DropdownMenu open={menu} onOpenChange={setMenu}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-xs" aria-label="More for memory" title="More" className="text-fg-3">
+                <EllipsisIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={off} onSelect={() => reviewChats(chats, mate.name)}>
+                <SparklesIcon />
+                Review recent chats
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={!mine.length} onSelect={() => setConfirm(true)}>
+                <Trash2Icon />
+                Forget everything
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      {off && (
+        <p data-slot="memory-off" className="mb-2 flex items-start gap-1.5 text-[12px] text-fg-3">
+          <CircleAlertIcon className="mt-px size-3.5 shrink-0" />
+          {offEveryone
+            ? <span>Memory is off for every teammate. Turn it on in Settings › Teammates; the notes below stay as they are.</span>
+            : <span>Memory is off for {mate.name}. Turn it on in {mate.name}'s editor; the notes below stay as they are.</span>}
+        </p>
+      )}
+      <div className={GROUP}>
+        {entries === null && <div className="flex h-[42px] items-center justify-center"><Spinner className="size-3.5 text-fg-3" /></div>}
+        {entries !== null && !mine.length && (
+          <p className="px-3 py-2.5 text-[13px] text-fg-3">
+            No notes yet. {mate.name} saves one when you say something worth knowing next time.
+          </p>
+        )}
+        {entries !== null && mine.length > 0 && !shown.length && (
+          <p className="px-3 py-2.5 text-[13px] text-fg-3">No notes match “{query.trim()}”.</p>
+        )}
+        {shown.map((m) => <MemoryRow key={m.id} m={m} mine={mine} here={!!here && m.source?.chat === here} />)}
+        <AddMemory mate={mate} mine={mine} />
+      </div>
+      <p className="mt-2 px-0.5 text-[12px] text-fg-3 leading-relaxed">
+        Kept on this computer and sent only to {mate.name}'s agent ({agentName}) with each new chat. Changes reach {mate.name}'s next chat.
+      </p>
+
+      <Dialog open={confirm} onOpenChange={setConfirm}>
+        <DialogContent role="alertdialog" className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Forget all {mine.length} of {mate.name}'s memories?</DialogTitle>
+            <DialogDescription>{mate.name} starts the next chat knowing none of them. This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button variant="destructive" onClick={async () => { setConfirm(false); await forgetEverything(mate.id); }}>Forget everything</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ Skills
+
+const skillTitle = (name) => {
+  const words = String(name || '').split('-').filter(Boolean).join(' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+function SkillMenu({ mate, skill, onDelete }) {
+  const [open, setOpen] = useState(false);
+  usePaneCover(open);
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-xs" aria-label={`More for ${skill.name}`} title="More" className="shrink-0 text-fg-3">
+          <EllipsisIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => openSkillDialog(mate.id, skill.name)}>
+          <PencilIcon />
+          View and edit
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openSkill(mate.id, skill.name)}>
+          <ExternalLinkIcon />
+          Open
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openSkill(mate.id, skill.name, true)}>
+          <FolderOpenIcon />
+          Show in folder
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={() => onDelete(skill)}>
+          <Trash2Icon />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function SkillsSection({ mate, showing }) {
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  const [doomed, setDoomed] = useState(null);
+  useEffect(() => { startMemory(); }, []);
+  useEffect(() => { if (showing) loadSkills(mate.id); }, [showing, mate.id]);
+  const skills = skillsOf(mate.id);
+  return (
+    <section data-slot="teammate-skills">
+      <div className={SECTION_HEAD}>
+        <span className="flex items-center gap-1.5"><ZapIcon className="size-3.5" />Skills · {skills?.length || 0}</span>
+      </div>
+      <div className={GROUP}>
+        {skills === null && <div className="flex h-[42px] items-center justify-center"><Spinner className="size-3.5 text-fg-3" /></div>}
+        {skills?.length === 0 && (
+          <p className="px-3 py-2.5 text-[13px] text-fg-3">
+            {mate.name} has no skills yet. Ask {mate.name} to save one after a job you will want done the same way.
+          </p>
+        )}
+        {(skills || []).map((sk) => (
+          <div key={sk.name} data-skill={sk.name} className={cn(ROW, 'min-h-[50px] py-2 pr-1.5')}>
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 cursor-pointer flex-col items-start text-left outline-none"
+              title={`View ${sk.name}`}
+              onClick={() => openSkillDialog(mate.id, sk.name)}>
+              <span className="max-w-full truncate font-medium text-[13px]">{skillTitle(sk.name)}</span>
+              <span className="max-w-full truncate text-[12px] text-fg-3">{sk.description}</span>
+            </button>
+            <SkillMenu mate={mate} skill={sk} onDelete={setDoomed} />
+          </div>
+        ))}
+      </div>
+
+      <Dialog open={!!doomed} onOpenChange={(next) => { if (!next) setDoomed(null); }}>
+        <DialogContent role="alertdialog" className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete the skill {doomed?.name}?</DialogTitle>
+            <DialogDescription>Its folder goes from {mate.name}'s skills in Conn's data folder. {mate.name} stops being told about it from the next chat.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDoomed(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={async () => { const s = doomed; setDoomed(null); await removeSkill(mate.id, s.name); }}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
 // ----------------------------------------------------------------- Library
 
 // By day, newest first: Today, Yesterday, the weekdays before, then dates.
@@ -670,6 +978,18 @@ const SEG_TAB = cn(
 
 function Profile({ mate, st, showing, polling, tab, setTab }) {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  const memoryVersion = useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  // Asked to open at a section (the editor's counts, the palette's Open
+  // Ada's memory): Library, scrolled to it.
+  useEffect(() => {
+    const f = takeFocus(mate.id);
+    if (!f) return undefined;
+    setTab('library');
+    const t = setTimeout(() => {
+      document.querySelector(`#teammate-panel [data-slot=teammate-${f.section === 'skills' ? 'skills' : 'memory'}]`)?.scrollIntoView({ block: 'start' });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [memoryVersion, mate.id, setTab]);
   const { state } = teammateState(teammateChats(mate.id));
   const [word, tone] = STATE_WORD[state] || ['idle', ''];
   return (
@@ -699,6 +1019,8 @@ function Profile({ mate, st, showing, polling, tab, setTab }) {
         <Activity mate={mate} st={st} polling={polling} />
       </TabsContent>
       <TabsContent value="library">
+        <MemorySection mate={mate} showing={showing && tab === 'library'} />
+        <SkillsSection mate={mate} showing={showing && tab === 'library'} />
         <Library mate={mate} st={st} showing={showing && tab === 'library'} />
       </TabsContent>
     </Tabs>

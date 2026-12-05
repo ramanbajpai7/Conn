@@ -1,8 +1,20 @@
-import { useState } from 'react';
-import { BotIcon, SquareSlashIcon, ZapIcon } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { BotIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon, PencilIcon, SquareSlashIcon, Trash2Icon, ZapIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
+import { TeammateAvatar } from '@/components/teammate-avatar';
+import {
+  getMemoryVersion, loadAllSkills, memoryState, openSkill, openSkillDialog, removeSkill, startMemory, subscribeMemory,
+} from '../shell/memory-store.js';
+import { getTeammatesVersion, subscribeTeammates, teammateById } from '../shell/teammates-store.js';
 import { cn } from '@/lib/utils';
 import { GlyphTile, HUES } from '@/components/brand-tile';
 import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
@@ -10,6 +22,7 @@ import { Servers } from '@/components/mcp-servers';
 
 const SOURCES = [
   ['project', 'This project'],
+  ['teammate', 'Teammates'],
   ['user', 'Yours'],
   ['plugin', 'Plugins'],
   ['synced', 'Synced'],
@@ -61,6 +74,17 @@ function useSources(list, query) {
   return { pills, source, setSource, shown };
 }
 
+function TeammateChip({ id }) {
+  const mate = teammateById(id);
+  if (!mate) return null;
+  return (
+    <span data-slot="skill-teammate" data-teammate={id} className="flex shrink-0 items-center gap-1 text-[12px] text-fg-2">
+      <TeammateAvatar teammate={mate} size={16} />
+      {mate.name}
+    </span>
+  );
+}
+
 function Item({ item, icon, slug, dim, children }) {
   return (
     <div className={ROW}>
@@ -70,6 +94,7 @@ function Item({ item, icon, slug, dim, children }) {
           <span className={cn('truncate font-medium text-[14px]', dim && 'opacity-50')}>{titleOf(item)}</span>
           {slug && <span className="shrink-0 font-mono text-muted-foreground text-xs">/{bare(item)}</span>}
           {item.plugin && <Badge variant="outline" className="h-4 px-1.5 py-0 font-normal text-[10px] text-muted-foreground">{item.plugin}</Badge>}
+          {item.teammate && <TeammateChip id={item.teammate} />}
         </div>
         <div className="truncate text-[13px] text-fg-2" title={item.description}>{item.description}</div>
       </div>
@@ -78,39 +103,93 @@ function Item({ item, icon, slug, dim, children }) {
   );
 }
 
+// A Claude session reports a teammate's skills under the plugin Conn loads
+// them as (conn-teammate-tm-…:name); the Teammates source lists them already.
+const TEAMMATE_PLUGIN = /^conn-teammate-/;
+
+/* A teammate's own skill (phase 5), kept in its folder in Conn's data dir:
+   its face and name after the slug, and a menu to read, edit, open or
+   delete it, rather than a switch. */
+function TeammateSkillMenu({ skill }) {
+  const [doomed, setDoomed] = useState(false);
+  const mate = teammateById(skill.teammate);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-xs" aria-label={`More for ${skill.name}`} title="More" className="shrink-0 text-fg-3">
+            <EllipsisIcon />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => openSkillDialog(skill.teammate, skill.name)}><PencilIcon />View and edit</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openSkill(skill.teammate, skill.name)}><ExternalLinkIcon />Open</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openSkill(skill.teammate, skill.name, true)}><FolderOpenIcon />Show in folder</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={() => setDoomed(true)}><Trash2Icon />Delete</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={doomed} onOpenChange={setDoomed}>
+        <DialogContent role="alertdialog" className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete the skill {skill.name}?</DialogTitle>
+            <DialogDescription>It goes from {mate?.name || 'the teammate'}'s skills in Conn's data folder, and from what {mate?.name || 'it'} is told in the next chat.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDoomed(false)}>Cancel</Button>
+            <Button variant="destructive" onClick={() => { setDoomed(false); removeSkill(skill.teammate, skill.name); }}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function Skills({ catalog, query, setQuery }) {
-  const { pills, source, setSource, shown } = useSources(catalog.skills, query);
-  const off = catalog.skills.filter((s) => !s.enabled).length;
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  useEffect(() => { startMemory(); loadAllSkills(); }, []);
+  const mates = (memoryState().allSkills || []).filter((s) => teammateById(s.teammate)).map((s) => ({
+    kind: 'skill', name: s.name, description: s.description, source: 'teammate', teammate: s.teammate, enabled: true, path: s.path,
+  }));
+  const list = [...catalog.skills.filter((s) => !TEAMMATE_PLUGIN.test(s.plugin || s.name)), ...mates];
+  const { pills, source, setSource, shown } = useSources(list, query);
+  const off = list.filter((s) => !s.enabled).length;
 
   return (
     <>
       <TabHeader
         title="Skills"
-        subtitle={`${catalog.skills.length - off} of ${catalog.skills.length} on. Skills and commands the agent can use in this folder.`}>
+        subtitle={`${list.length - off} of ${list.length} on. Skills and commands the agent can use in this folder, and each teammate's own.`}>
         <Pills value={source} onChange={setSource} options={pills} />
         <SearchBox value={query} onChange={setQuery} placeholder="Search skills and commands" />
       </TabHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {shown.length === 0 ? (
-          <Empty>{catalog.skills.length ? 'Nothing matches that.' : 'No skills in this folder or your home directory yet.'}</Empty>
+          <Empty>{list.length ? 'Nothing matches that.' : 'No skills in this folder or your home directory yet.'}</Empty>
         ) : (
           <RowList>
-            {shown.map((s) => (
+            {shown.map((s) => (s.source === 'teammate' ? (
+              <Item key={`${s.teammate}:${s.name}`} item={s} icon={ZapIcon} slug>
+                <TeammateSkillMenu skill={s} />
+              </Item>
+            ) : (
               <Item key={s.name} item={s} icon={s.kind === 'command' ? SquareSlashIcon : ZapIcon} slug dim={!s.enabled}>
                 <Switch
                   checked={s.enabled}
                   title={s.enabled ? 'Hide this from the agent' : 'Offer this to the agent again'}
                   onCheckedChange={(enabled) => catalog.setSkill(s.name, enabled)} />
               </Item>
-            ))}
+            )))}
           </RowList>
         )}
       </div>
 
       <p className="mt-3 flex-none px-0.5 text-[12px] text-fg-3 leading-relaxed">
         Switching a skill off hides it from the agent in this folder. The files stay where they are, and
-        the Claude CLI outside this app is not affected.
+        the Claude CLI outside this app is not affected. A teammate's own skills are kept in Conn's folder and
+        reach only that teammate, in any folder it works in.
       </p>
     </>
   );

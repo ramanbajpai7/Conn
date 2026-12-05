@@ -1203,8 +1203,13 @@ export function useAgent() {
     const teamNote = mate && conn().settings.snapshot()?.team?.messaging !== false
       ? teamInstructions({ me: mate, team: teammatesState().list })
       : '';
-    const told = mate && !resumes && !takesInstructions(chat.provider || providerRef.current)
-      ? [computerNote, teamNote, routinesNote(), (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
+    const preamble = mate && !resumes && !takesInstructions(chat.provider || providerRef.current);
+    // Its notes and skills (phase 5), from main, which keeps them: the same
+    // note, skills note and <conn-memory> block Claude and codex get, after
+    // the routines sentence and before the teammate's own instructions.
+    const memoryNote = preamble ? await conn().memory?.note(mate.id, '').catch(() => '') || '' : '';
+    const told = preamble
+      ? [computerNote, teamNote, routinesNote(), memoryNote, (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
       : '';
     // The bubble parses the attachment preamble into badges, so it keeps the
     // whole text. A note typed against an element lives in that preamble.

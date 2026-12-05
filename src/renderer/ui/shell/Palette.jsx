@@ -17,7 +17,7 @@
    first keystroke. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  CalendarClockIcon, ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
+  BookmarkIcon, CalendarClockIcon, ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
   GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
   MessageSquareOffIcon, PauseIcon, PlusIcon, RepeatIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon,
 } from 'lucide-react';
@@ -179,7 +179,14 @@ export default function Palette() {
 
   const folderRows = (window_.projects || []).filter((p) => hit(`${p.name} ${p.dir}`));
   const recentRows = recents.filter((r) => hit(`${r.name} ${r.path}`));
-  const commandRows = COMMANDS.filter((c) => hit(c.label));
+  /* In a teammate's chat, two more: review it for memories now, and open
+     that teammate's memory in its Profile. */
+  const active = teammateById(teammatesState().active);
+  const memoryRows = active ? [
+    { name: 'reviewMemory', bind: 'reviewMemory', label: 'Review this chat for memories', icon: BookmarkIcon },
+    { name: 'openMemory', label: `Open ${active.name}'s memory`, icon: BookmarkIcon, arg: active.id },
+  ] : [];
+  const commandRows = [...COMMANDS, ...memoryRows].filter((c) => hit(c.label));
   const teammateRows = teammatesState().list.filter((t) => hit(`${t.name} ${t.role || ''}`)).slice(0, q ? 4 : 6);
   const findFolder = hit('find a folder on this machine');
   const nothing = !teammateRows.length && !chatRows.length && !files.length && !folderRows.length
@@ -314,7 +321,7 @@ export default function Palette() {
                   <CommandItem
                     key={c.name}
                     value={`command ${c.name}`}
-                    onSelect={() => run(() => runCommand(c.name))}>
+                    onSelect={() => run(() => runCommand(c.name, c.arg))}>
                     <c.icon />
                     <span>{c.label}</span>
                     {formatChord(keyOf(settings?.keybindings, c.bind)) && (

@@ -839,6 +839,10 @@ export function runCommand(name, arg) {
     case 'schedule': return window.connChat?.schedule?.(arg);
     case 'newRoutine': return window.connChat?.newRoutine?.();
     case 'pauseRoutines': return window.connChat?.pauseRoutines?.();
+    // Memory (teammates phase 5): review the chat on screen now, and open a
+    // teammate's Profile at its Memory (`arg` its id).
+    case 'reviewMemory': return window.connChat?.reviewMemory?.();
+    case 'openMemory': return arg ? window.connChat?.profile?.(arg, 'memory') : undefined;
     case 'board':
       if (arg === true) return window.connChat?.board?.(true);
       if (arg === false) return window.connChat?.board?.(false);
