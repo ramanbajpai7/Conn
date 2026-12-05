@@ -26,7 +26,7 @@ import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
-import { COLORS, INSTRUCTIONS_MAX, NAME_MAX, problems } from '../../../shared/teammate.js';
+import { COLORS, INSTRUCTIONS_MAX, NAME_MAX, clip, problems } from '../../../shared/teammate.js';
 import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
 } from '../shell/teammates-store.js';
@@ -139,10 +139,11 @@ function EditorDialog({ editing }) {
                 id="teammate-name"
                 autoFocus
                 value={form.name}
-                maxLength={NAME_MAX}
                 placeholder="Ada"
                 aria-invalid={!!errors.name || undefined}
-                onChange={(e) => set('name')(e.target.value)} />
+                // Held to the limit in characters, the unit main counts in;
+                // maxLength counts UTF-16 units and lets half an emoji through.
+                onChange={(e) => set('name')(clip(e.target.value, NAME_MAX))} />
               {errors.name && <FieldError className="text-[12px]">{errors.name}</FieldError>}
             </Field>
           </div>
@@ -240,11 +241,10 @@ function EditorDialog({ editing }) {
             <Textarea
               id="teammate-instructions"
               value={form.instructions}
-              maxLength={INSTRUCTIONS_MAX}
               rows={5}
               placeholder="What this teammate should always know: its role, how terse to be, what to check before it says done."
               className="max-h-60 resize-none text-[13px]"
-              onChange={(e) => set('instructions')(e.target.value)} />
+              onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
           </Field>
 
           {errors.form && <FieldError data-slot="teammate-save-error" className="text-[12px]">{errors.form}</FieldError>}

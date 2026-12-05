@@ -59,7 +59,13 @@ function initials(name) {
   return out.toUpperCase().normalize('NFC');
 }
 
-const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/* Lengths are counted in characters (code points), everywhere: here, in
+   main and in the editor. Counting UTF-16 units instead let a name of fifty
+   emoji pass the check and then be cut to half of one. `clip` never cuts a
+   character in two. */
+const length = (s) => Array.from(s).length;
+const clip = (s, max) => (s.length <= max ? s : Array.from(s).slice(0, max).join(''));
+const clean = (v, max) => (typeof v === 'string' ? clip(v.trim(), max) : '');
 
 /* What is wrong with a teammate about to be saved, by field, or null. `others`
    is every teammate already saved except the one being edited, because a name
@@ -69,7 +75,7 @@ function problems(input, others = []) {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
   const dir = typeof input?.dir === 'string' ? input.dir.trim() : '';
   if (!name) out.name = 'Give your teammate a name.';
-  else if (Array.from(name).length > NAME_MAX) out.name = `Keep the name to ${NAME_MAX} characters.`;
+  else if (length(name) > NAME_MAX) out.name = `Keep the name to ${NAME_MAX} characters.`;
   else if (others.some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) out.name = `${name} is already on your team.`;
   if (!dir) out.dir = 'Pick the folder its chats run in.';
   else if (!isAbsolute(dir)) out.dir = 'Pick the folder by its full path.';
@@ -98,7 +104,7 @@ function normalize(raw) {
     mode: MODES.has(raw.mode) ? raw.mode : 'ask',
     effort: clean(raw.effort, 40),
     dir,
-    instructions: typeof raw.instructions === 'string' ? raw.instructions.slice(0, INSTRUCTIONS_MAX) : '',
+    instructions: typeof raw.instructions === 'string' ? clip(raw.instructions, INSTRUCTIONS_MAX) : '',
     createdAt: Number(raw.createdAt) || 0,
   };
 }
@@ -137,7 +143,7 @@ function splitInstructions(text) {
 }
 
 module.exports = {
-  COLORS, hexOf, NAME_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize,
+  COLORS, hexOf, NAME_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize, clip,
   NATIVE_INSTRUCTIONS, takesInstructions, withInstructions, splitInstructions,
   INSTRUCTIONS_OPEN: OPEN, INSTRUCTIONS_CLOSE: CLOSE,
 };
