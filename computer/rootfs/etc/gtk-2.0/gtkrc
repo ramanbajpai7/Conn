@@ -1,0 +1,6 @@
+# GTK 2 here is pcmanfm. Adwaita-dark from gnome-themes-extra, so the file
+# manager matches the terminal instead of drawing GTK 2's grey default.
+gtk-theme-name = "Adwaita-dark"
+gtk-icon-theme-name = "Adwaita"
+gtk-font-name = "Inter 10"
+gtk-cursor-theme-name = "Adwaita"

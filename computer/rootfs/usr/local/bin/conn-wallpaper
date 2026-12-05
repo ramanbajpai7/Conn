@@ -1,0 +1,5 @@
+#!/bin/sh
+# Paints the wallpaper drawn when the image was built. hsetroot also sets
+# _XROOTPMAP_ID, which is what tint2 copies to look translucent.
+hsetroot -fill /usr/share/conn/wallpaper.png >/dev/null 2>&1 \
+  || xsetroot -solid '#0b0f17'

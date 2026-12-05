@@ -1,0 +1,13 @@
+# Chromium opens maximised even when it starts from a profile that last
+# closed at another size. The terminal and the file manager open in the middle
+# of the screen, where a screenshot shows them whole.
+[app] (name=chromium) (class=Chromium)
+  [Maximized]	{yes}
+[end]
+[app] (class=Xfce4-terminal)
+  [Position]	(CENTER)	{0 0}
+[end]
+[app] (class=Pcmanfm)
+  [Dimensions]	{900 560}
+  [Position]	(CENTER)	{0 0}
+[end]

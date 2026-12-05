@@ -9,3 +9,4 @@ OnLeftGrip Move1 :StartResizing bottomleft
 OnRightGrip Move1 :StartResizing bottomright
 Mod1 Tab :NextWindow {groups} (workspace=[current])
 Mod1 F4 :Close
+OnWindow Mod1 Mouse3 :MacroCmd {Raise} {Focus} {StartResizing NearestCorner}

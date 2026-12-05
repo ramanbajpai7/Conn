@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=A shell in the shared folder
+Exec=xfce4-terminal --disable-server --default-working-directory=/workspace
+Path=/workspace
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;

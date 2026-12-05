@@ -1,5 +1,6 @@
 #!/bin/sh
-# Fluxbox calls fbsetbg to restore a wallpaper at start. The image ships no
-# wallpaper setter, and the real fbsetbg says so in a dialog over the desktop
-# the agent then has to close. This one paints the desktop one colour instead.
-exec xsetroot -solid '#334155'
+# Fluxbox calls fbsetbg to restore a wallpaper at start. The real fbsetbg
+# looks for a setter it knows and, finding none it likes, says so in a dialog
+# over the desktop the agent then has to close. This one never asks: it paints
+# the computer's own wallpaper, and one flat colour if even that fails.
+exec /usr/local/bin/conn-wallpaper

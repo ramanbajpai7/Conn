@@ -1,12 +1,11 @@
-! The terminal the computer opens: a readable size, dark, no scrollbar.
-XTerm*faceName: DejaVu Sans Mono
-XTerm*faceSize: 11
-XTerm*background: #111827
-XTerm*foreground: #e5e7eb
-XTerm*cursorColor: #93c5fd
-XTerm*scrollBar: false
-XTerm*saveLines: 5000
-XTerm*selectToClipboard: true
-XTerm*termName: xterm-256color
-XTerm*internalBorder: 8
-XTerm*geometry: 100x30
+! Xft defaults for whatever asks X rather than fontconfig: the same
+! greyscale antialiasing and light hinting as etc/fonts/local.conf, at the
+! 96 dpi Xvfb runs at. The terminal's colours are in
+! /etc/xdg/xfce4/terminal/terminalrc.
+Xft.dpi: 96
+Xft.antialias: true
+Xft.hinting: true
+Xft.hintstyle: hintslight
+Xft.rgba: none
+Xcursor.theme: Adwaita
+Xcursor.size: 24
