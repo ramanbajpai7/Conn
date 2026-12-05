@@ -91,6 +91,7 @@ class Teammates extends EventEmitter {
       lead: pick('lead'),
       memory: pick('memory'),
       review: pick('review'),
+      history: pick('history'),
       createdAt: base.createdAt,
     });
   }

@@ -35,7 +35,8 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 2 | Each teammate's computer, with the hosted feel | Merged (PR #105, 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
 | 3 | Teammates message each other | Merged (PR #115, 2026-12-06) | `specs/03-messaging.md` |
 | 4 | Routines and the schedule | Merged (PR #116, 2026-12-06) | `specs/04-routines.md` |
-| 5 | Memory and skills | In review: built and driven | `specs/05-memory.md` |
+| 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
+| 5b | Recall: full history kept, searched locally, sessions kept small | In progress: built, not yet driven | `specs/05b-recall.md`, `research/` |
 | 6 | Apps, vault and approval rules | Not started | |
 | 7 | Self-hosted: computers and routines on your own server | Not started | |
 | 8 | Reach: voice, phone companion, inbound triggers, usage | Not started | |
@@ -191,6 +192,27 @@ Notes from the implementer (2026-12-06, branch `feat/teammates-p5-memory`):
   Review this chat for memories and Open Ada's memory, the rail's delete confirm.
 - Stand-in: `review.txt`, `review model=` in `api.log`, `system.log`. Fast check:
   `scripts/memory-check.mjs` (25). Deviations are in the spec's section 13.
+
+## Phase 5b: recall
+
+Notes from the implementer (2026-12-06, branch `feat/teammates-p5b-recall`):
+- Shared: `recall-record.js` (the record, `createTurn`, `normalizeTurn`, `recordsFromItems`,
+  `chunksOf`, `filesOf`), `recall-text.js` (tokenizer, BM25, RRF, recency, spread, snippets,
+  masking), `recall-tool.js` (search_history, read_history, work), `context-policy.js`, `usage.js`;
+  `memory.js` version 2 (tiers, dates, open work, `migrate`, `memoryDelta`, review v2),
+  `handoff.js` `buildRollover`, `chat-segments.js` `rolled`.
+- Main: `recall/` (`mirror.js` the tap, backfill and repair; `segments.js` the index; `worker.js`
+  and `embedder.js` the forked worker with the fake embedder; `recall.js` the lock, search, read and
+  status), `file-lock.js`, `context-watch.js`, `session-size.js`, `memory.js` v2,
+  `memory-review.js` v2 (cursor over the mirror, plan skip, cleanupPeriodDays), the tools on every
+  path (`agent.js`, `mcp/server.js`, the bridge, `conn history`, `modes.js`, ACP `OWN_NAME`).
+- Window: `recall-store.js`, `KeptChat.jsx`, the Profile's History and Memory v2, Settings' Recall
+  group, Keep history, the seam lines, the meter's next step and Session size, By teammate.
+- Fast checks: `scripts/recall-check.mjs` (21, runs `recall-session-check.mjs`, 18);
+  `scripts/recall-bench.mjs` measured the heavy case (spec section 15). Deviations are in the
+  spec's section 15.
+- Not done yet: driving it in the app (spec section 14), the real model download and a paraphrase
+  on the real model, and whether an SDK-started Claude sweeps transcripts.
 
 ## Phase 6: apps, vault and approval rules
 

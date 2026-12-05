@@ -107,6 +107,23 @@ const DEFAULTS = {
     on: true,
     every: 6,
   },
+  // Recall (phase 5b): Conn's own copy of every teammate chat, searched on
+  // this machine, and sessions kept small. `model` is the embedding model
+  // (english, multilingual, or off for keyword search only). `shrinkAt` is
+  // the share of the context window at which Conn compacts or starts fresh,
+  // and `shrink` how: auto (compact where the agent can), fresh, or off
+  // (Conn only watches). `reviewPauseAt` skips review passes while a plan
+  // is at least that full; 0 means never. `indexPaused` holds the
+  // embedding backlog.
+  recall: {
+    on: true,
+    model: 'english',
+    shrinkAt: 70,
+    shrink: 'auto',
+    idleFresh: true,
+    reviewPauseAt: 90,
+    indexPaused: false,
+  },
   // Which editor the toolbar button opens. Empty until someone picks one, and
   // ignored if that editor is no longer installed.
   editor: {
@@ -215,6 +232,10 @@ function normalize(raw) {
   out.team.perHour = Number.isFinite(perHour) ? Math.min(PER_HOUR_MAX, Math.max(0, perHour)) : DEFAULTS.team.perHour;
   const every = Math.round(Number(out.memory.every));
   out.memory.every = Number.isFinite(every) ? Math.min(20, Math.max(3, every)) : DEFAULTS.memory.every;
+  if (!['english', 'multilingual', 'off'].includes(out.recall.model)) out.recall.model = DEFAULTS.recall.model;
+  if (![50, 60, 70, 80, 90].includes(out.recall.shrinkAt)) out.recall.shrinkAt = DEFAULTS.recall.shrinkAt;
+  if (!['auto', 'fresh', 'off'].includes(out.recall.shrink)) out.recall.shrink = DEFAULTS.recall.shrink;
+  if (![0, 80, 90, 95].includes(out.recall.reviewPauseAt)) out.recall.reviewPauseAt = DEFAULTS.recall.reviewPauseAt;
   // Starting at login only means something while background mode is on.
   if (!out.routines.background) out.routines.openAtLogin = false;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;

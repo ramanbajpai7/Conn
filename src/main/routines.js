@@ -48,11 +48,7 @@ const newId = () => `rt_${crypto.randomBytes(6).toString('hex')}`;
 const newRunId = () => `rr_${crypto.randomBytes(5).toString('hex')}`;
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 
-function alive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  if (pid === process.pid) return true;
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
-}
+const { alive, takeLock, readLock } = require('./file-lock');
 
 // ----------------------------------------------------------------- files
 
@@ -109,26 +105,8 @@ function prune(list, now = Date.now()) {
   return list.filter((e) => e.at > now - KEEP_MS).sort((a, b) => a.at - b.at).slice(-KEEP);
 }
 
-/* Taking the scheduler (spec section 7.2). `wx` makes the file's creation
-   the test, so two processes starting together cannot both win. A file left
-   by a process that is gone is taken over. Answers whether this process
-   holds it now. */
-function takeLock(file, info, isAlive = alive) {
-  const create = () => {
-    const fd = fs.openSync(file, 'wx', 0o600);
-    try { fs.writeSync(fd, JSON.stringify(info)); } finally { fs.closeSync(fd); }
-    return true;
-  };
-  try { return create(); } catch (e) { if (e.code !== 'EEXIST') return false; }
-  const held = readJson(file).data;
-  if (held?.pid === info.pid) return true;
-  if (held && isAlive(held.pid)) return false;
-  // Its owner is gone (or the file is unreadable): clear it and try once.
-  try { fs.unlinkSync(file); } catch {}
-  try { return create(); } catch { return false; }
-}
-
-const readLock = (file) => readJson(file).data;
+/* Taking the scheduler (spec section 7.2) is file-lock.js's takeLock, shared
+   with the recall indexer. */
 
 // ------------------------------------------------------------ the module
 
