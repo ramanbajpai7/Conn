@@ -1,0 +1,8 @@
+#!/bin/bash
+# The whole screen as a PNG on stdout, for computer_screenshot. Written to a
+# file first because scrot has no stdout of its own.
+set -euo pipefail
+out="$(mktemp /tmp/conn-shot-XXXXXX.png)"
+trap 'rm -f "$out"' EXIT
+scrot --overwrite --pointer "$out" >/dev/null 2>&1
+cat "$out"

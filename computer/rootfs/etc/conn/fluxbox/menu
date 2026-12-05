@@ -1,0 +1,7 @@
+[begin] (Computer)
+  [exec] (Browser) {conn-browser}
+  [exec] (Terminal) {xterm}
+  [exec] (Files) {pcmanfm /workspace}
+  [separator]
+  [workspaces] (Windows)
+[end]

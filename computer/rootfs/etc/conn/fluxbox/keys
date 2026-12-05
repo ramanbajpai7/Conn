@@ -1,0 +1,11 @@
+OnDesktop Mouse1 :HideMenus
+OnDesktop Mouse3 :RootMenu
+OnTitlebar Double Mouse1 :Maximize
+OnTitlebar Mouse1 :MacroCmd {Raise} {Focus} {ActivateTab}
+OnTitlebar Move1 :StartMoving
+OnWindow Mod1 Mouse1 :MacroCmd {Raise} {Focus} {StartMoving}
+OnWindowBorder Move1 :StartMoving
+OnLeftGrip Move1 :StartResizing bottomleft
+OnRightGrip Move1 :StartResizing bottomright
+Mod1 Tab :NextWindow {groups} (workspace=[current])
+Mod1 F4 :Close

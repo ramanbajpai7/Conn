@@ -1,0 +1,15 @@
+#!/bin/bash
+# Chromium as the computer runs it.
+#
+# --no-sandbox because the container is the sandbox: it runs with every
+# capability dropped and no-new-privileges, under Docker's default seccomp
+# profile, which leaves Chromium neither the user namespaces nor the setuid
+# helper its own sandbox needs. --test-type keeps it from drawing a warning bar
+# about that flag over every page the agent screenshots.
+exec chromium \
+  --no-sandbox --test-type \
+  --no-first-run --no-default-browser-check \
+  --password-store=basic \
+  --user-data-dir="$HOME/.config/chromium" \
+  --window-position=0,0 --window-size=1280,770 \
+  "$@"
