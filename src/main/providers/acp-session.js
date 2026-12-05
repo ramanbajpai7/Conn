@@ -116,6 +116,58 @@ function callInput(update) {
   return raw;
 }
 
+/* Whether a call an ACP agent reports is one of Conn's own conn MCP tools,
+   and which: the browser_* or computer_* name, or null. This is what the
+   permission decision trusts, so it trusts only what the agent cannot dress
+   up: the server-qualified name the CLI itself puts on an MCP call
+   (mcp__conn__browser_click, conn-computer_exec from Copilot, conn_ the way
+   OpenCode joins server and tool), and never
+   on a call whose kind says it runs, edits or deletes something on this
+   machine. A title is text the model can choose (a shell tool's description
+   becomes its title), so "Run a command on the computer" or "Open a URL"
+   alone names nothing; toolOf below still uses titles, for the row's label. */
+const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+)$/;
+const HOST_KINDS = new Set(['execute', 'edit', 'delete', 'move']);
+function ownTool(call) {
+  const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
+  if (HOST_KINDS.has(kind)) return null;
+  const raw = call?.rawInput && typeof call.rawInput === 'object' ? call.rawInput : null;
+  for (const n of [call?.title, raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool]) {
+    const m = typeof n === 'string' ? OWN_NAME.exec(n) : null;
+    if (!m) continue;
+    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1])) return m[1];
+  }
+  return null;
+}
+
+/* How a permission request is answered: 'allow' or 'deny' at once, or
+   'card' for the person. `ownCalls` is the session's map of call ids whose
+   row named a conn tool (Copilot asks under the title alone). */
+function permissionOf(mode, call, ownCalls = new Map()) {
+  // Ours only by a name the agent cannot choose (see ownTool). Anything else
+  // that merely looks like ours by its title is judged as what it is, an
+  // unknown tool: refused in Plan, asked about in Ask and Auto.
+  const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
+  const own = ownTool(call) || (!HOST_KINDS.has(kind) && call?.toolCallId ? ownCalls.get(call.toolCallId) : null) || null;
+  const shown = toolOf(call);
+  const looksOurs = browserTool(shown) || BROWSER_NAME.test(shown) || computerTool(shown);
+  const tool = own || (looksOurs ? ((kind && kind !== 'other' && KIND_TOOL[kind]) || 'Tool') : shown);
+  const input = callInput(call);
+  const verdict = decideCodex(mode, tool, input);
+  const browser = own && browserTool(tool);
+  // A page change is asked once, on the preview bridge, so Grok, Cursor and
+  // OpenCode get the same card a Claude chat gets. Approving here as well
+  // would ask twice. The same for a teammate's computer: the bridge asks, with
+  // the command or the action on the card, by the same mode. Only for calls
+  // that really are the conn server's: the bridge never sees anyone else's.
+  const pageChange = browser && !READS.has(browser);
+  const computerInput = !!(own && computerTool(tool));
+  let answer = 'card';
+  if (verdict.action === 'allow' || (verdict.action === 'ask' && (pageChange || computerInput))) answer = 'allow';
+  else if (verdict.action === 'deny') answer = 'deny';
+  return { tool, input, verdict, answer };
+}
+
 function toolOf(call) {
   const title = typeof call?.title === 'string' ? call.title : '';
   const raw = call?.rawInput && typeof call.rawInput === 'object' ? call.rawInput : null;
@@ -199,6 +251,7 @@ class AcpSession extends EventEmitter {
     this.busy = false;
     this.pending = new Map();
     this.openCalls = new Set();
+    this.ownCalls = new Map();         // tool call id -> the conn tool its row named
     this.planSeq = 0;
     this.sessionId = null;
     this.rpc = null;
@@ -509,6 +562,11 @@ class AcpSession extends EventEmitter {
       const id = update.toolCallId;
       this.openCalls.add(id);
       const name = toolOf(update);
+      // Copilot names a conn call conn-browser_navigate on the row and then
+      // asks permission under the server's title alone, so the row's own name
+      // is what the request is matched to later, by its call id.
+      const own = ownTool(update);
+      if (own && id) this.ownCalls.set(id, own);
       const input = callInput(update);
       this.#emit({
         type: 'assistant',
@@ -566,30 +624,16 @@ class AcpSession extends EventEmitter {
 
   #permission(params, respond) {
     const call = params.toolCall || {};
-    const tool = toolOf(call);
-    const input = callInput(call);
+    const { tool, input, verdict, answer } = permissionOf(this.mode, call, this.ownCalls);
     // OpenCode sends an edit's diff on the permission request and the finished
     // update only (opencode 2.0.15, scripts/fixtures/acp-real/opencode.json), so
     // the row would wait for the answer before it could show what it asks.
     if (input.files?.length && call.toolCallId) {
       this.#emit({ type: 'tool_input', tool_use_id: call.toolCallId, input: { files: input.files } });
     }
-    const verdict = decideCodex(this.mode, tool, input);
     const options = params.options || [];
-    const browser = browserTool(tool);
-    // A page change is asked once, on the preview bridge, so Grok, Cursor and
-    // OpenCode get the same card a Claude chat gets. Approving here as well
-    // would ask twice.
-    const pageChange = browser && !READS.has(browser);
-    // The same for a teammate's computer: the bridge asks, with the command
-    // or the action on the card, by the same mode.
-    const computerInput = !!computerTool(tool);
-    if (verdict.action === 'allow' || (verdict.action === 'ask' && (pageChange || computerInput))) {
-      const opt = optionFor(options, 'allow');
-      return respond.result({ outcome: opt ? { outcome: 'selected', optionId: opt.optionId } : { outcome: 'cancelled' } });
-    }
-    if (verdict.action === 'deny') {
-      const opt = optionFor(options, 'deny');
+    if (answer !== 'card') {
+      const opt = optionFor(options, answer);
       return respond.result({ outcome: opt ? { outcome: 'selected', optionId: opt.optionId } : { outcome: 'cancelled' } });
     }
     const id = `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
@@ -631,6 +675,6 @@ class AcpSession extends EventEmitter {
 }
 
 module.exports = {
-  AcpSession, CLIENT, mcpEnv, toolOf, callInput, textOf, followAgent, ACP_INSTRUCTIONS, ACP_PREFACES,
+  AcpSession, CLIENT, mcpEnv, toolOf, ownTool, permissionOf, callInput, textOf, followAgent, ACP_INSTRUCTIONS, ACP_PREFACES,
   readingOf, readingMessage, turnTokens,
 };

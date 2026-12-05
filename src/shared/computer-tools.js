@@ -62,7 +62,7 @@ function computerTools(z) {
     },
     {
       name: 'computer_open', label: 'Open on the computer', title: 'Open a page on the computer',
-      description: 'Open a URL in the computer\'s own Chromium, in a new window.',
+      description: 'Open a URL in the computer\'s own Chromium: a new tab when it is already open, otherwise a new window.',
       schema: { url: z.string() },
     },
   ];
@@ -80,25 +80,47 @@ const NAMES = new Set(TABLE.map((t) => t.name));
 /** computer_* name -> what the transcript calls it. */
 const COMPUTER_LABEL = new Map(TABLE.map((t) => [t.name, t.label]));
 
-/** The title the MCP server gives a tool -> its name. Display only: a title
-    never makes a call one of ours (see connComputerTool). */
-const COMPUTER_BY_TITLE = new Map(TABLE.map((t) => [t.title, t.name]));
-
 /* The bare computer_* name a tool is called by, however it arrives: bare on
    the bridge route, mcp__preview__ from Claude, mcp__conn__ from codex, conn-
    from Copilot. Null for anything else. Titles are not names: an agent can
-   give its own tools any title it likes. */
+   give its own tools any title it likes, so no title maps to a tool here.
+   Whether an ACP agent's call is really the conn server's is ownTool's
+   question, in providers/acp-session.js. */
 function computerTool(raw) {
   const name = String(raw || '').replace(/^mcp__(?:preview|conn)__/, '').replace(/^conn-(?=computer_)/, '');
   return NAMES.has(name) ? name : null;
 }
 
-/* The same for a call an ACP agent reports, which is ours only when it names
-   the conn server: mcp__conn__computer_click or conn-computer_click. A bare
-   computer_click there could be any tool of the agent's own. */
-function connComputerTool(raw) {
-  const s = String(raw || '');
-  return /^(?:mcp__conn__|conn-)computer_\w+$/.test(s) ? computerTool(s) : null;
+/* What an Always on a computer card covers, inside the one session or chat
+   it was given in: the tool, and for computer_exec the exact command, the way
+   a Bash rule names its command. A click approved once never stands in for a
+   command, and `ls` approved once never stands in for `rm`. */
+function computerGrant(name, input) {
+  return name === 'computer_exec' ? `computer_exec\0${String(input?.command ?? '').trim()}` : name;
+}
+
+/* The Always answers of the bridge's computer cards (codex and the ACP
+   agents), per chat and per computerGrant, in memory only. Cleared for a chat
+   when its mode changes. */
+function computerGrants() {
+  const byChat = new Map();
+  const keyOf = (tool, input) => {
+    const name = computerTool(tool);
+    return name ? computerGrant(name, input) : null;
+  };
+  return {
+    add(chat, tool, input) {
+      const k = keyOf(tool, input);
+      if (!k) return;
+      if (!byChat.has(chat)) byChat.set(chat, new Set());
+      byChat.get(chat).add(k);
+    },
+    has(chat, tool, input) {
+      const k = keyOf(tool, input);
+      return !!k && !!byChat.get(chat)?.has(k);
+    },
+    clear(chat) { byChat.delete(chat); },
+  };
 }
 
 // Only the screenshot leaves the screen as it was.
@@ -125,6 +147,6 @@ function computerInstructions(prefix = '') {
 const COMPUTER_INSTRUCTIONS = computerInstructions();
 
 module.exports = {
-  computerTools, computerTool, connComputerTool, computerInstructions, COMPUTER_LABEL, COMPUTER_BY_TITLE, COMPUTER_INSTRUCTIONS, LOOKS, NAMES,
+  computerTools, computerTool, computerGrant, computerGrants, computerInstructions, COMPUTER_LABEL, COMPUTER_INSTRUCTIONS, LOOKS, NAMES,
 };
 

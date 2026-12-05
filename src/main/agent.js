@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { browserTools, toolContent, planBatch, runBatch, batchContent, INSTRUCTIONS, ALWAYS_LOADED } = require('../shared/browser-tools');
 const threadTool = require('../shared/thread-tool');
-const { computerTools, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
+const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
 const { ruleFor, hookWatch, toolLists } = require('./permission-rules');
@@ -31,6 +31,10 @@ class AgentSession extends EventEmitter {
     this.busy = false;
     this.pending = new Map();          // permission id -> resolve
     this.grants = new Set();           // browser tools the human chose Always for
+    // Always on a computer card, kept here and nowhere else: by tool, and for
+    // computer_exec by the exact command. Never written to a settings file,
+    // where it would outlive this session and reach every chat in the folder.
+    this.computerGrants = new Set();
     // Aborted by interrupt() and stop(). A running batch checks it between
     // steps, because the CLI does not abort a tool call it stops the turn on.
     this.halt = new AbortController();
@@ -130,7 +134,7 @@ class AgentSession extends EventEmitter {
         // and leaves thinking on or off to the person's settings. The SDK's
         // `thinking` option sets the display only along with a mode.
         ...(takesThinkingDisplay(this.cliVersion) ? { extraArgs: { 'thinking-display': 'summarized' } } : {}),
-        canUseTool: (name, input, opts) => this.#permission(name, input, opts),
+        canUseTool: (name, input, opts) => this.canUse(name, input, opts),
         // Continue an earlier session in place. forkSession stays off so the
         // transcript keeps one id and one file on disk.
         ...(this.resume ? { resume: this.resume, forkSession: false } : {}),
@@ -379,9 +383,14 @@ class AgentSession extends EventEmitter {
   // `agentID` is the subagent's id, the same value task_started calls task_id,
   // so a permission card can say which agent is asking. `title` and
   // `displayName` are the CLI's own wording for the prompt.
-  #permission(name, input, { suggestions, agentID, title, displayName, toolUseID } = {}) {
+  canUse(name, input, { suggestions, agentID, title, displayName, toolUseID } = {}) {
     if (agentID && toolUseID) this.#setOwner(toolUseID, agentID);
     const verdict = decide(this.mode, name, input);
+    // A computer call the person already said Always to, in this session.
+    const computer = computerTool(name);
+    if (computer && verdict.action === 'ask' && this.computerGrants.has(computerGrant(computer, input))) {
+      return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    }
     if (verdict.action === 'allow') {
       return Promise.resolve({ behavior: 'allow', updatedInput: input });
     }
@@ -392,7 +401,9 @@ class AgentSession extends EventEmitter {
       });
     }
     return this.#ask(name, input, {
-      suggestions, reason: verdict.reason, title, displayName, toolUseID,
+      // The CLI's own suggestion for a computer card is an unscoped allow
+      // rule in .claude/settings.local.json; it is never handed back.
+      suggestions: computer ? undefined : suggestions, reason: verdict.reason, title, displayName, toolUseID,
       from: agentID ? this.#actor(agentID) : null,
     });
   }
@@ -438,7 +449,9 @@ class AgentSession extends EventEmitter {
     // Always on a browser tool covers that tool when a batch runs it too,
     // until the person picks another mode or removes a rule in Settings.
     if (decision === 'always' && entry.tool?.startsWith('mcp__preview__browser_')) this.grants.add(entry.tool);
-    if (decision === 'allow') entry.resolve({ behavior: 'allow', updatedInput });
+    const computer = computerTool(entry.tool);
+    if (decision === 'always' && computer) this.computerGrants.add(computerGrant(computer, updatedInput));
+    if (decision === 'allow' || (decision === 'always' && computer)) entry.resolve({ behavior: 'allow', updatedInput });
     else if (decision === 'always') {
       entry.resolve({ behavior: 'allow', updatedInput, updatedPermissions: entry.suggestions });
     } else entry.resolve({ behavior: 'deny', message: 'The human declined this action.' });
@@ -664,6 +677,7 @@ class AgentSession extends EventEmitter {
     if (!isMode(mode)) return this.mode;
     this.mode = mode;
     this.grants.clear();
+    this.computerGrants.clear();
     this.permissionMode = SDK_MODE[mode];
     this.preface = null;
     try { await this.query?.setPermissionMode(this.permissionMode); } catch {}
