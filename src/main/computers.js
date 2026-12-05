@@ -208,6 +208,8 @@ class Computers extends EventEmitter {
     this.ops = new Map();        // id -> the start or stop in flight
     this.available = null;       // { ok, reason, fix, at }
     this.build = null;           // the image build in flight, shared
+    this.builder = null;         // its docker process
+    this.closing = false;        // set by stopAll: nothing new starts after it
     this.timer = null;
   }
 
@@ -324,6 +326,7 @@ class Computers extends EventEmitter {
       await new Promise((resolve, reject) => {
         const child = spawn(this.docker, ['build', '--label', 'app=conn', '--label', `conn.image=${tag}`, '--tag', tag, this.imageDir],
           { env: dockerEnv(), windowsHide: true });
+        this.builder = child;
         let step = 0;
         let total = 0;
         let tail = '';
@@ -344,7 +347,10 @@ class Computers extends EventEmitter {
         child.stdout.on('data', read);
         child.stderr.on('data', (d) => { err = (err + d).slice(-4000); read(d); });
         child.on('error', reject);
-        child.on('close', (code) => (code === 0 ? resolve() : reject(Object.assign(new Error(`docker build failed (exit ${code})`), { stderr: err }))));
+        child.on('close', (code) => {
+          if (this.builder === child) this.builder = null;
+          return code === 0 ? resolve() : reject(Object.assign(new Error(`docker build failed (exit ${code})`), { stderr: err }));
+        });
       });
       return tag;
     })();
@@ -374,6 +380,7 @@ class Computers extends EventEmitter {
     try {
       if (!fs.existsSync(t.dir)) throw new Error(`${t.name}'s folder is gone: ${t.dir}`);
       const image = await this.ensureImage(id);
+      if (this.closing) throw new Error('Conn is closing.');
       this.#set(id, 'starting');
       // Anything left from an earlier run goes first; its password is not ours.
       await this.#discard(id);
@@ -460,9 +467,14 @@ class Computers extends EventEmitter {
     } catch { return null; }
   }
 
-  // Quitting Conn stops every computer it started. Asleep is the default.
+  /* On quit. A build is stopped where it is, and a start still on its way
+     is let finish its docker run before everything up is removed, so no
+     container outlives Conn. */
   async stopAll() {
-    const ids = [...this.states.values()].filter((s) => ['running', 'starting'].includes(s.state)).map((s) => s.id);
+    this.closing = true;
+    this.builder?.kill();
+    await Promise.allSettled([...this.ops.values()]);
+    const ids = [...this.states.values()].filter((s) => ['running', 'starting', 'building'].includes(s.state)).map((s) => s.id);
     await Promise.all(ids.map((id) => this.#discard(id)));
     clearInterval(this.timer);
     this.timer = null;
