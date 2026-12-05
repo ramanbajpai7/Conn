@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-import { ArrowUpCircleIcon, FileDownIcon, HistoryIcon, PencilIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
+import { ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
 
 import { AgentPeek } from '@/components/agent-peek';
 import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-elements/conversation';
@@ -74,6 +74,18 @@ import { imageHead, plainText } from '../../shared/attachments.js';
 import { markUp } from '@/lib/attachments';
 import { withAnswers } from '../../shared/ask-answers.js';
 import { isInternalAnswerArtifact } from '../../shared/assistant-output.js';
+import { splitInstructions } from '../../shared/teammate.js';
+import { activityLine, daySeparators, doingNow, failedIn, turnFolds } from '@/lib/turn-fold';
+import { cn } from '@/lib/utils';
+import { ProviderLogo } from '@/components/provider-logo';
+import { TeammateAvatar } from '@/components/teammate-avatar';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  getTeammatesVersion, openEditor, providerLabel, setActiveTeammate, subscribeTeammates, teammateById,
+} from './shell/teammates-store.js';
+import { getRailVersion, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -310,6 +322,11 @@ export default function App() {
   chatDocRef.current = chatDoc;
   // The Agents tab draws from this chat's state but mounts in the right column.
   useEffect(() => publish(agent));
+  // Which teammate the chat on screen is with, for the rail's highlight and
+  // the right column's label.
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const teammate = teammateById(agent.teammate);
+  useEffect(() => { setActiveTeammate(teammate?.id || null); }, [teammate?.id]);
   // The Canvas shows the chat on screen's board, in the folder that chat runs in.
   useEffect(() => { setBoard(agent.project, agent.canvas); }, [agent.project, agent.canvas]);
   const sheet = useSyncExternalStore(subscribeAgents, getSheet, getSheet);
@@ -473,6 +490,8 @@ export default function App() {
       // the Board stays. Everything else opening a chat wants it on screen.
       open: (chat, { keepPage = false } = {}) => { if (!keepPage) showChat(); return agent.open(chat); },
       newChat: (dir) => { showChat(); return agent.reset(dir); },
+      // A new conversation with a teammate, from the rail or the editor.
+      startTeammate: (tm) => { showChat(); return agent.startTeammate(tm); },
       // The folder changed under us, so every chat here goes with it.
       clearChats: agent.clear,
       // Deleting one, transcript and all. The draft goes with it: half a
@@ -534,7 +553,7 @@ export default function App() {
       },
     };
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
-  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, openUsage, showChat, dictation.toggle, exportChat, copyLastReply]);
+  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, openUsage, showChat, dictation.toggle, exportChat, copyLastReply]);
 
   // Escape also stops the turn when focus is nowhere or in the transcript,
   // wherever the transcript is drawn. Customize hides the chat, and its own
@@ -776,7 +795,7 @@ export default function App() {
               onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
           </>
         ) : (
-          <Transcript key={agent.activeKey} items={agent.items} agent={agent} />
+          <Transcript key={agent.activeKey} items={agent.items} agent={agent} who={speaker(teammate, agent.provider)} />
         )}
         {thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
       </ConversationContent>
@@ -866,9 +885,30 @@ export default function App() {
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background text-foreground">
       {dialogs}
-      <div className="flex h-[38px] flex-none items-center border-b border-border/60 px-4 text-sm text-foreground/90">
-        <span className="truncate">{agent.title}</span>
-        {agent.busy && <TurnClock since={agent.startedAt} />}
+      <div className="relative flex h-[38px] flex-none items-center border-b border-border/60 px-4 text-sm text-foreground/90">
+        {teammate ? (
+          <>
+            <Conversations teammate={teammate} agent={agent} />
+            {/* The pill names who this chat is with, centred over the
+                conversation the way a messenger heads one. It opens the
+                teammate's editor, since that is what the name stands for. */}
+            <button
+              type="button"
+              data-teammate-pill={teammate.id}
+              title={`Edit ${teammate.name}`}
+              onClick={() => openEditor(teammate)}
+              className="absolute top-1/2 left-1/2 flex max-w-[45%] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center gap-2 rounded-full border border-border/70 bg-background py-0.5 pr-3 pl-0.5 text-[13px] shadow-xs transition-colors hover:bg-muted">
+              <TeammateAvatar teammate={teammate} size={24} />
+              <span className="truncate font-medium">{teammate.name}</span>
+              {agent.busy && <TurnClock since={agent.startedAt} />}
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="truncate">{agent.title}</span>
+            {agent.busy && <TurnClock since={agent.startedAt} />}
+          </>
+        )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!empty && (
             <Button
@@ -911,7 +951,7 @@ const Row = ({ children, ...props }) => <div className="conn-in" {...props}>{chi
 
 const TAIL = 30;
 
-function Transcript({ items, agent }) {
+function Transcript({ items, agent, who }) {
   const total = runs(attachPerms(items).rest).length;
   const [pinnedStart, setPinnedStart] = useState(null);
   const start = pinnedStart ?? Math.max(0, total - TAIL);
@@ -983,20 +1023,41 @@ function Transcript({ items, agent }) {
           <span className="text-muted-foreground/70">{agent.earlier.toLocaleString('en-US')} earlier</span>
         </Button>
       )}
-      <Items items={items} agent={agent} from={start} />
+      <Items items={items} agent={agent} from={start} fold who={who} />
     </>
   );
 }
 
-export function Items({ items, agent, from = 0 }) {
+/* The rows of a transcript. `fold` is the chat's own transcript, drawn as a
+   conversation: each turn's working folds into one line under the agent's
+   name and face, and a line with the day and time sits between turns that are
+   far apart. A subagent's sheet draws its rows without either: it is one
+   agent's log, read because you asked to see the working. See lib/turn-fold. */
+export function Items({ items, agent, from = 0, fold = false, who = null }) {
   const { marks, rest } = useMemo(() => attachPerms(items), [items]);
   const calls = useMemo(() => new Set(rest.filter((it) => it.kind === 'tool').map((it) => it.id)), [rest]);
   const turns = useMemo(() => turnEdits(rest), [rest]);
   const finished = (i) => i < turns.length - 1 || !agent.busy;
   const sources = useMemo(() => turnSources(rest), [rest]);
   const footers = new Map(turns.flatMap((t, i) => (t.files.length && finished(i) ? [[t.end, t]] : [])));
+  const plan = useMemo(() => (fold ? turnFolds(rest, { busy: agent.busy }) : null), [fold, rest, agent.busy]);
+  const days = useMemo(() => (fold ? daySeparators(rest) : null), [fold, rest]);
+  // Which turns the reader has opened. Shut is the default, and the set lives
+  // as long as the transcript does, which is keyed on the chat.
+  const [opened, setOpened] = useState(() => new Set());
+  const toggle = useCallback((id) => setOpened((cur) => {
+    const next = new Set(cur);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  }), []);
+  const row = (it) => (
+    <Row data-turn={it.kind === 'user' ? it.id : undefined}><Item item={it} agent={agent} mark={marks.get(it.id)} calls={calls} /></Row>
+  );
+
   return runs(rest).slice(from).flatMap((g) => {
-    const last = g.run ? g.run[g.run.length - 1] : g.item;
+    const members = g.run || [g.item];
+    const last = members[members.length - 1];
     const turn = footers.get(last.id);
     const used = sources.get(last.id);
     const footer = (turn || used) && (
@@ -1005,22 +1066,49 @@ export function Items({ items, agent, from = 0 }) {
         {turn && <TurnEdits turn={turn} transcript={rest} />}
       </>
     );
+
+    // What stands in front of these rows: the time, the agent's name, the
+    // fold's line. A run never spans two turns, since a message ends a run.
+    const lead = [];
+    let shut = null;
+    if (plan) {
+      const t = plan.turns.get(plan.byItem.get(members[0].id));
+      for (const it of members) {
+        const day = days.get(it.id);
+        if (day) lead.push(<DayLine key={`${it.id}:day`} label={day} />);
+        if (t && it.id === t.head && who) lead.push(<TurnHead key={`${t.id}:head`} who={who} />);
+        if (t && it.id === t.first) {
+          lead.push(<FoldLine key={`${t.id}:fold`} turn={t} open={opened.has(t.id)} onToggle={() => toggle(t.id)} />);
+        }
+      }
+      if (t?.items.length && !opened.has(t.id)) shut = t;
+    }
+
+    if (shut) {
+      const shown = members.filter((it) => !shut.ids.has(it.id));
+      return [
+        ...lead,
+        ...shown.map((it) => <Fragment key={it.id}>{row(it)}</Fragment>),
+        ...(footer ? [<Fragment key={`${last.id}:foot`}>{footer}</Fragment>] : []),
+      ];
+    }
+
     if (!g.run || g.calls < FOLD_AT_CALLS) {
       // Every row is a keyed Fragment, footer or not: if a footer arriving
       // changed the element type here, React would remount the row and replay
       // its conn-in animation.
-      return (g.run || [g.item]).map((it) => (
+      return [...lead, ...members.map((it) => (
         <Fragment key={it.id}>
-          <Row data-turn={it.kind === 'user' ? it.id : undefined}><Item item={it} agent={agent} mark={marks.get(it.id)} calls={calls} /></Row>
+          {row(it)}
           {it === last && footer}
         </Fragment>
-      ));
+      ))];
     }
     // The last one is the live one while the turn runs, and the one that just
     // finished once it stops. Either way it is the one worth reading.
     const done = g.run.slice(0, -1);
     const current = g.run[g.run.length - 1];
-    return (
+    return [...lead, (
       <Fragment key={g.id}>
         <div className="flex flex-col gap-px">
           <ToolStrip items={done.filter((it) => it.kind === 'tool')}>
@@ -1034,9 +1122,127 @@ export function Items({ items, agent, from = 0 }) {
         </div>
         {footer}
       </Fragment>
-    );
+    )];
   });
 }
+
+// Between two turns more than an hour apart: when the next one was said.
+function DayLine({ label }) {
+  return (
+    <div data-day-line role="separator" aria-label={label} className="flex justify-center pt-3 pb-1">
+      <span className="text-[11px] text-muted-foreground/80 tabular-nums">{label}</span>
+    </div>
+  );
+}
+
+// Who is speaking, once at the top of each turn, as a messenger heads a run
+// of bubbles from one person.
+function TurnHead({ who }) {
+  return (
+    <div data-turn-head className="mt-2 -mb-1 flex items-center gap-2 text-[12px] text-muted-foreground">
+      {who.avatar}
+      <span className="font-medium text-foreground/80">{who.name}</span>
+    </div>
+  );
+}
+
+/* A turn's working, as one quiet line. Shut, it says how much of what; open,
+   the rows it stands for are drawn under it as they always were, and the line
+   stays as the way to shut them. A live turn says what is running now. A call
+   that failed is counted beside the line in red, so folding never hides that
+   something went wrong. */
+function FoldLine({ turn, open, onToggle }) {
+  const live = turn.live && turn.items.some((it) => it.kind === 'tool' && (it.state === 'input-streaming' || it.state === 'input-available'));
+  const doing = live ? doingNow(turn.items) : '';
+  const summary = activityLine(turn.items);
+  const failed = failedIn(turn.items);
+  return (
+    <button
+      type="button"
+      data-fold-line={turn.id}
+      aria-expanded={open}
+      title={open ? 'Fold the working back into one line' : 'Show each step'}
+      onClick={onToggle}
+      className="flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+      {live
+        ? <Spinner className="size-3 shrink-0 motion-reduce:animate-none" />
+        : <ChevronRightIcon className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />}
+      <span className="truncate">{doing || summary}</span>
+      {doing && summary && <span className="shrink-0 truncate text-muted-foreground/60">{summary}</span>}
+      {failed > 0 && <span className="shrink-0 text-destructive">{failed} failed</span>}
+    </button>
+  );
+}
+
+/* Who the replies in a chat come from: the teammate, by name and face, or for
+   a plain chat the agent it runs on, by its mark. */
+function speaker(teammate, provider) {
+  if (teammate) return { name: teammate.name, avatar: <TeammateAvatar teammate={teammate} size={20} /> };
+  return {
+    name: providerLabel(provider),
+    avatar: (
+      <span className="flex size-5 shrink-0 items-center justify-center rounded-full border bg-background">
+        <ProviderLogo id={provider} className="size-3" />
+      </span>
+    ),
+  };
+}
+
+/* A teammate's instructions as they went ahead of a first message, for an
+   agent that had no other way to be told them. They are not something the
+   person typed, so they are one quiet line that opens on a click. */
+function InstructionsFold({ text }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-instructions className="ml-auto flex max-w-[85%] flex-col items-end gap-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+        <ChevronRightIcon className={cn('size-3 transition-transform', open && 'rotate-90')} />
+        Instructions
+      </button>
+      {open && <div className="whitespace-pre-wrap rounded-xl border border-dashed px-3 py-2 text-[12px] text-muted-foreground">{text}</div>}
+    </div>
+  );
+}
+
+/* A teammate's chats, to move between them and to start another. Read from the
+   rail's store, which already merges what is on disk with what is open. */
+function Conversations({ teammate, agent }) {
+  useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  const chats = teammateChats(teammate.id);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="xs" className="-ml-2 gap-1.5 text-muted-foreground" title={`${teammate.name}'s conversations`}>
+          <MessagesSquareIcon />
+          Conversations
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        <DropdownMenuItem onSelect={() => window.connChat?.startTeammate(teammate)}>
+          <PlusIcon />
+          New conversation
+        </DropdownMenuItem>
+        {chats.length > 0 && <DropdownMenuSeparator />}
+        {chats.length > 0 && <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">With {teammate.name}</DropdownMenuLabel>}
+        {chats.slice(0, 20).map((c) => {
+          const here = c.key ? c.key === agent.activeKey : c.id === agent.head;
+          return (
+            <DropdownMenuItem key={c.key || c.id} onSelect={() => window.connChat?.open(c)}>
+              {here ? <CheckIcon /> : <span className="size-4" />}
+              <span className="min-w-0 flex-1 truncate">{c.title}</span>
+              {c.at > 0 && <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{relative(c.at)}</span>}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 
 function useMountOnHover() {
   const [hot, setHot] = useState(false);
@@ -1053,6 +1259,11 @@ const RESENT = { retry: 'Sent again as a new message', edit: 'Edited and sent ag
 // The actions sit beside the bubble rather than under it, so having them makes
 // no row taller.
 function UserRow({ item, agent }) {
+  // A teammate's instructions that rode ahead of this message, as the window
+  // sent it or as the transcript stored it. Drawn folded above the bubble;
+  // the bubble, an edit and a retry all work on what was typed.
+  const split = item.instructions ? { instructions: item.instructions, text: item.text } : splitInstructions(item.text);
+  const said = split.text;
   const [draft, setDraft] = useState(null);
   const input = useRef(null);
   const editing = draft !== null;
@@ -1074,6 +1285,7 @@ function UserRow({ item, agent }) {
   // up its component tree, and the row would take focus in the dialog as its own.
   return (
     <>
+      {split.instructions && <InstructionsFold text={split.instructions} />}
       <Message from="user" className="mt-1.5 flex-row items-end" {...bind}>
         {!editing && (
           <MessageActions className="relative ml-auto shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -1082,7 +1294,7 @@ function UserRow({ item, agent }) {
                 <Undo2Icon className="size-3.5" />{offer.files.length}
               </MessageAction>
             )}
-            <MessageAction label="Edit" title="Edit this message" size="icon-xs" disabled={agent.busy} onClick={() => setDraft(item.text)}>
+            <MessageAction label="Edit" title="Edit this message" size="icon-xs" disabled={agent.busy} onClick={() => setDraft(said)}>
               <PencilIcon className="size-3.5" />
             </MessageAction>
             <MessageAction
@@ -1090,13 +1302,15 @@ function UserRow({ item, agent }) {
               title="Send this message again"
               size="icon-xs"
               disabled={agent.busy}
-              onClick={() => agent.redo(item.id, 'retry', item.text, images)}>
+              onClick={() => agent.redo(item.id, 'retry', said, images)}>
               <RotateCcwIcon className="size-3.5" />
             </MessageAction>
-            {hot && item.text && <CopyButton text={plainText(item.text)} label="Copy" className="absolute top-1/2 right-full -translate-y-1/2" />}
+            {hot && said && <CopyButton text={plainText(said)} label="Copy" className="absolute top-1/2 right-full -translate-y-1/2" />}
           </MessageActions>
         )}
-        <MessageContent className={editing ? 'w-full' : 'whitespace-pre-wrap group-[.is-user]:ml-0'}>
+        {/* A messenger's bubble: rounder than a card, its tail corner tucked
+            in toward the side it came from. */}
+        <MessageContent className={cn('group-[.is-user]:rounded-[18px] group-[.is-user]:rounded-br-md group-[.is-user]:px-3.5 group-[.is-user]:py-2', editing ? 'w-full' : 'whitespace-pre-wrap group-[.is-user]:ml-0')}>
           {images.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
               {images.map((img, i) => (
@@ -1126,7 +1340,7 @@ function UserRow({ item, agent }) {
                 <Button type="button" size="xs" disabled={empty || agent.busy} onClick={resend}>Send</Button>
               </div>
             </>
-          ) : <TokenText text={item.text} />}
+          ) : <TokenText text={said} />}
           {item.resent && <span className="text-muted-foreground text-xs">{RESENT[item.resent]}</span>}
           {item.undone && <span className="text-muted-foreground text-xs">{undoneCaption(item.undone)}</span>}
         </MessageContent>
@@ -1164,7 +1378,9 @@ function AssistantRow({ item }) {
   if (isInternalAnswerArtifact(item.text)) return null;
   return (
     <Message from="assistant" aria-busy={item.streaming || undefined} className="relative mt-2 w-fit" {...bind}>
-      <MessageContent>
+      {/* A soft surface, so a reply reads as said by someone and the working
+          folded around it reads as the working. */}
+      <MessageContent className="rounded-[18px] rounded-tl-md bg-muted/55 px-4 py-2.5 dark:bg-muted/40">
         {/* The caret rides the last paragraph while text is still coming.
             Prose that pauses for a second between chunks looks finished
             without it, and the reader reaches for the composer mid-answer. */}
