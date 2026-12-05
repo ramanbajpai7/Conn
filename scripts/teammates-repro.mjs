@@ -168,8 +168,8 @@ try {
   check('folded, the rows are not drawn', hidden, 'a folded row is on screen');
   const head = await inPage(`[...document.querySelectorAll('[data-turn-head]')].map((e) => e.innerText.trim())`);
   check('her name heads the turn', head.length === 1 && head[0].endsWith('Ada'), J(head));
-  const day = await inPage(`document.querySelector('[data-day-line]')?.innerText || ''`);
-  check('a day line heads the chat', /^Today \d+:\d\d$/.test(day), J(day));
+  const day = await inPage(`document.querySelectorAll('[data-day-line]').length`);
+  check('no day line over the first message', day === 0, J(day));
   await snap('chat-fold-collapsed');
   await click(s, 'css=[data-fold-line]');
   const opened = await until(() => inPage(`!!document.querySelector('#row-t_c1') && document.querySelector('[data-fold-line]').getAttribute('aria-expanded') === 'true'`));
@@ -198,7 +198,7 @@ try {
     const st = await inPage(`Object.fromEntries([...document.querySelectorAll('[data-teammate]')].map((b) => [b.title, b.dataset.activity]))`);
     return st['Bob Stone'] === 'waiting' && st.Cy === 'working' ? st : null;
   }, 6000) || await inPage(`Object.fromEntries([...document.querySelectorAll('[data-teammate]')].map((b) => [b.title, b.dataset.activity]))`);
-  check('the rail shows one waiting and one working', states['Bob Stone'] === 'waiting' && states.Cy === 'working', J(states));
+  check('the rail shows one waiting and one working', states['Bob Stone'] === 'waiting' && states.Cy === 'working', `${J(states)} decided ${J(await inMain('globalThis.__decided'))}`);
   const preview = await inPage(`document.querySelector('[data-teammate="${ada.id}"] [data-slot=teammate-line]').innerText`);
   check('Ada\'s row previews her last reply', preview === 'The coupon applies and the total drops to $36.00. Tests pass.', J(preview));
   await snap('rail-three-teammates');
@@ -275,6 +275,40 @@ try {
   await snap('dark-editor-error');
   await key(s, 'Escape');
   await inPage(`window.conn.settings.set({ appearance: { theme: 'light' } })`);
+
+  // (h2) A teammate whose folder the window has closed is still reached: the
+  // row keeps its preview and time, and a click opens the folder and its
+  // newest chat rather than starting a new one. The stand-in session writes
+  // no transcript, so one is written the way the claude CLI would.
+  const second = path.join(s.dir, 'second');
+  fs.mkdirSync(second, { recursive: true });
+  await inPage(`window.conn.project.open({ dir: ${J(second)} })`);
+  const gus = (await inPage(`window.conn.teammates.create({ name: 'Gus', dir: ${J(second)} })`)).teammate;
+  await inPage(`window.connChat.startTeammate(${J(gus)})`);
+  const g = await agents();
+  await send('Tidy the notes', g);
+  await play(g, [A([{ type: 'text', text: 'Notes tidied.' }]), RESULT]);
+  const gusSession = await inMain(`globalThis.__agents[${g}].sessionId`);
+  const slug = second.replace(/[^a-zA-Z0-9]/g, '-');
+  fs.mkdirSync(path.join(s.home, '.claude/projects', slug), { recursive: true });
+  const at = new Date().toISOString();
+  fs.writeFileSync(path.join(s.home, '.claude/projects', slug, `${gusSession}.jsonl`), [
+    { type: 'user', message: { role: 'user', content: 'Tidy the notes' }, cwd: second, sessionId: gusSession, uuid: 'u-1', timestamp: at },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Notes tidied.' }] }, cwd: second, sessionId: gusSession, uuid: 'u-2', timestamp: at },
+  ].map((l) => J(l)).join('\n') + '\n');
+  const gusLine = `document.querySelector('[data-teammate="${gus.id}"] [data-slot=teammate-line]')?.innerText`;
+  check('the new teammate previews its reply', !!await until(() => inPage(`${gusLine} === 'Notes tidied.'`)), await inPage(gusLine));
+  await sleep(600);
+  await click(s, `css=[data-teammate="${ada.id}"]`);
+  await inPage(`window.conn.project.close(${J(second)})`);
+  await sleep(800);
+  await inPage('window.connRail.refresh()');
+  const closedLine = await until(() => inPage(`(() => { const open = window.conn.project.info().then((i) => i.projects.some((p) => p.dir === ${J(second)})); return open.then((o) => !o && ${gusLine} === 'Notes tidied.'); })()`), 6000);
+  check('with its folder closed, the row keeps its preview', !!closedLine, await inPage(gusLine));
+  await click(s, `css=[data-teammate="${gus.id}"]`);
+  const reopened = await until(() => inPage(`document.querySelector('[data-teammate-pill]')?.innerText.includes('Gus') && document.querySelector('#agent-root [role=log]')?.innerText.includes('Notes tidied.')`), 10000);
+  check('a click opens its folder and its newest chat, not a new one', !!reopened, await inPage(`document.querySelector('#agent-root')?.innerText.slice(0, 300)`));
+  await snap('closed-folder-teammate-reopened');
 
   // (i) Deleting Cy keeps the chat, back under its folder.
   await inPage(`window.conn.teammates.remove(${J(cy.id)})`);
