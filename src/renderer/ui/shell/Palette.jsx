@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
   GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
-  PlusIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon,
+  MessageSquareOffIcon, PlusIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon,
 } from 'lucide-react';
 import {
   Command, CommandGroup, CommandInput, CommandItem, CommandList,
@@ -63,6 +63,7 @@ const COMMANDS = [
   { name: 'updates', bind: 'updates', label: 'Check for updates', icon: DownloadIcon },
   { name: 'exportChat', bind: 'exportChat', label: 'Export chat', icon: FileDownIcon },
   { name: 'copyLastReply', bind: 'copyLastReply', label: 'Copy last reply', icon: CopyIcon },
+  { name: 'stopTeamMessages', bind: 'stopTeamMessages', label: 'Stop teammate messages', icon: MessageSquareOffIcon },
   { name: 'restart', bind: 'restart', label: 'Restart Conn', icon: RotateCwIcon },
   { name: 'about', bind: 'about', label: 'About Conn', icon: InfoIcon },
 ];

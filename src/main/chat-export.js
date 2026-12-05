@@ -5,6 +5,7 @@ const path = require('path');
 const { plainText } = require('../shared/attachments');
 const { typedText } = require('../shared/handoff');
 const { splitInstructions } = require('../shared/teammate');
+const { splitTeamMessage } = require('../shared/team-message');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -88,6 +89,13 @@ function toMarkdown({ title, project, messages, now = new Date(), instructionsIn
       // Nor the instructions a teammate on an ACP agent was handed first.
       const typed = typedText(textOf(content));
       const said = plainText(instructionsIn(m) ? splitInstructions(typed).text : typed);
+      // A teammate's message or reply is theirs, not the person's.
+      const team = splitTeamMessage(said);
+      if (team.team) {
+        const who = team.team.terminal ? 'A terminal agent' : team.team.from;
+        say(team.team.kind === 'reply' ? `Reply from ${who}` : `Message from ${who}`, nestMessage(team.text));
+        continue;
+      }
       if (said) say('You', nestMessage(said));
       continue;
     }

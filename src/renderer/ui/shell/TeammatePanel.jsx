@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
-  ImagesIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, RepeatIcon, RotateCcwIcon, SendIcon, Trash2Icon, TriangleAlertIcon,
+  ImagesIcon, ListTreeIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, RepeatIcon, RotateCcwIcon, SendIcon, Trash2Icon, TriangleAlertIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -36,7 +36,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { TeammateAvatar } from '@/components/teammate-avatar';
+import { LeadChip, TeammateAvatar } from '@/components/teammate-avatar';
 import { sizeLabel } from '@/lib/attachments';
 import { cn } from '@/lib/utils';
 import { runCommand, toast } from '../../app.js';
@@ -143,6 +143,8 @@ function Suggested({ mate, onHide }) {
     || teammatesState().list.find((t) => t.id !== mate.id);
   const prefill = (words) => window.connChat?.prefill?.(words);
   const rows = [
+    // The lead's own job first: plan a piece of work and hand it out.
+    ...(mate.lead ? [[ListTreeIcon, 'Hand out work', 'Plan this and hand the parts to the team: ']] : []),
     [RepeatIcon, 'Create a routine', 'Set up a routine: every weekday at 9am, '],
     [SendIcon, 'Message another teammate', other ? `Message ${other.name}: ` : 'Message another teammate: '],
   ];
@@ -633,8 +635,9 @@ function Profile({ mate, st, showing, polling, tab, setTab }) {
         </Button>
         <TeammateAvatar teammate={mate} size={72} state={state} computer={st.state === 'running' && !!mate.computer} className="mb-3" />
         <h3 data-slot="teammate-panel-name" className="max-w-full truncate font-semibold text-[18px] tracking-[-0.01em]">{mate.name}</h3>
-        <p data-slot="teammate-panel-role" className="max-w-full truncate text-[13px] text-fg-3">
-          {mate.role || runsOn(mate)} · <span data-slot="teammate-panel-state" className={tone}>{word}</span>
+        <p data-slot="teammate-panel-role" className="flex max-w-full items-center justify-center gap-1.5 truncate text-[13px] text-fg-3">
+          {mate.lead && <LeadChip />}
+          <span className="truncate">{mate.role || runsOn(mate)} · <span data-slot="teammate-panel-state" className={tone}>{word}</span></span>
         </p>
         <TabsList className={SEG_LIST}>
           <TabsTrigger value="activity" className={SEG_TAB}>Activity</TabsTrigger>

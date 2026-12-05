@@ -58,6 +58,7 @@ function blank() {
     instructions: '',
     // Settled once Docker has answered: on where it can run, off where not.
     computer: null,
+    lead: false,
   };
 }
 
@@ -148,7 +149,7 @@ function EditorDialog({ editing }) {
     setSaving(true);
     const body = {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
-      effort: form.effort, dir: form.dir, instructions: form.instructions,
+      effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead,
       // Docker being away today does not take the computer off a teammate
       // that had one; only the switch does.
       computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
@@ -380,6 +381,25 @@ function EditorDialog({ editing }) {
                   ? <>{docker.reason} <FixText>{docker.fix}</FixText></>
                   : 'A Linux desktop of its own in Docker, with a browser and your folder, that you can watch and take over.'}
               </p>
+            </div>
+          </Field>
+
+          {/* The lead plans and hands out work; there is at most one, so
+              turning it on here says whom it takes over from, and saving
+              moves it (main clears it on the other in the same save). */}
+          <Field orientation="horizontal" className="items-start gap-3">
+            <Switch
+              id="teammate-lead"
+              data-slot="teammate-lead-switch"
+              checked={!!form.lead}
+              onCheckedChange={(v) => set('lead')(v === true)}
+              className="mt-0.5" />
+            <div className="flex flex-col gap-0.5">
+              <FieldLabel htmlFor="teammate-lead">Lead</FieldLabel>
+              <p className="text-muted-foreground text-[12px]">Plans the work and hands it out. The others report back to it.</p>
+              {form.lead && others.find((t) => t.lead) && (
+                <p data-slot="teammate-lead-takes-over" className="text-[12px] text-fg-2">Takes over from {others.find((t) => t.lead).name}</p>
+              )}
             </div>
           </Field>
 

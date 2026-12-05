@@ -76,7 +76,10 @@ await client.connect(new StdioClientTransport({
   // Listing needs no window; nothing here is ever called.
   env: { ...process.env, CONN_BRIDGE_URL: 'http://127.0.0.1:9', CONN_TOKEN: 'unused' },
 }));
-const { tools: listed } = await client.listTools();
+// message_teammate is listed for a server started from a shell too
+// (teammates phase 3), and is not a browser tool, so the browser's cost is
+// measured without it.
+const { tools: listed } = await client.listTools().then((r) => ({ tools: r.tools.filter((t) => t.name !== 'message_teammate') }));
 const listChars = J(listed).length;
 const serverInstructions = client.getInstructions() || '';
 await client.close();

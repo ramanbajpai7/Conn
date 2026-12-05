@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { chatActivity } from '@/lib/activity';
 import { lastTurnFailed } from '@/lib/board';
 import { chatCovered, subscribeBoard } from './shell/board-store.js';
-import { chatsGone, turnEnded } from '@/lib/turn-events';
+import { chatsGone, onTurnEnd, turnEnded } from '@/lib/turn-events';
 import { moveDraft, ownedStorageKey } from '@/lib/drafts';
 import { planOf, withPlan } from '@/lib/plan';
 import { settle } from '@/lib/reasoning';
@@ -24,11 +24,13 @@ import { NAME as THREAD_TOOL } from '../../shared/thread-tool';
 import { cutFor, headOf, persistable, providerAt, switchChat, withSession } from '../../shared/chat-segments';
 import { createSerial, modelEntry } from '../../shared/model-pick';
 import { deleteNote } from '../../shared/delete-note';
-import { takesInstructions, withInstructions } from '../../shared/teammate';
+import { splitInstructions, takesInstructions, withInstructions } from '../../shared/teammate';
 import { computerInstructions } from '../../shared/computer-tools';
 import { dockerAvailable } from './shell/computers-store.js';
 import { lastReply, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
+import { refreshRail, teammateChats, teammateLatest } from './shell/rail-store.js';
+import { splitTeamMessage, teamInstructions } from '../../shared/team-message';
 
 const conn = () => window.conn;
 
@@ -56,6 +58,26 @@ const toastEnd = (chat, failed) => toast(`${chat.title} ${failed ? 'ended with a
 }], { duration: 10000 });
 
 const OPEN_CALL = new Set(['input-streaming', 'input-available']);
+
+/* A teammate's message riding in a queue or on a user row: { id, kind, from,
+   teammate } for one the window was handed, or read back off the wrapped
+   text of a row replayed from disk. */
+const teamOf = (it) => it?.team || (it?.kind === 'user' && it.text ? splitTeamMessage(splitInstructions(it.text).text).team : null) || null;
+
+/* The last thing the agent said in the turn a teammate's message started: the
+   newest top-level reply after that message's row, whole. */
+function teamTurnText(items, id) {
+  const at = items.findLastIndex((it) => it.kind === 'user' && !it.parent && teamOf(it)?.id === id);
+  if (at < 0) return '';
+  const said = items.slice(at + 1).findLast((it) => it.kind === 'assistant' && !it.parent && it.text && !isInternalAnswerArtifact(it.text));
+  return said?.text || '';
+}
+
+// Every teammate message still waiting in these chats' queues, told to main
+// as taken out: the chats are going and their queues with them.
+function dropTeamQueues(chats) {
+  for (const c of chats) for (const m of c.queued || []) if (m.team?.id) conn().team?.removed(m.team.id);
+}
 
 function outlivingIds(items) {
   const out = new Set();
@@ -296,6 +318,7 @@ export function useAgent() {
     if (keep.length === all.length) return;
 
     const gone = new Set(all.filter((c) => !keep.includes(c)).map((c) => c.key));
+    dropTeamQueues(all.filter((c) => gone.has(c.key)));
     chatsGone([...gone]);
     for (const [k, st] of streams.current) {
       if (!gone.has(k.split('\0')[0])) continue;
@@ -790,7 +813,9 @@ export function useAgent() {
             stopped: false,
             busy: false,
             endedUnseen: away,
-            toastDue: away ? (failed ? 'error' : 'done') : null,
+            // A turn a teammate's message started ends quietly: the reply line
+            // in the sender's chat is the signal. A failure still says so.
+            toastDue: away && (failed || !c.teamTurn) ? (failed ? 'error' : 'done') : null,
             usage: account(c.usage, msg),
             // A blocking agent cannot outlive the turn that was waiting on it. If
             // its notification went missing, the turn ending says the same thing,
@@ -806,7 +831,8 @@ export function useAgent() {
           };
         });
         window.connRail?.refresh();
-        if (msg.duration_ms >= LONG_TURN_MS && !chatsRef.current.find((c) => c.key === chat)?.quiet) notify(chat, failed ? 'Ended with an error' : `Done in ${secs}`);
+        const ended = chatsRef.current.find((c) => c.key === chat);
+        if (msg.duration_ms >= LONG_TURN_MS && !ended?.quiet && (failed || !ended?.teamTurn)) notify(chat, failed ? 'Ended with an error' : `Done in ${secs}`);
         turnEnded({ chat, failed, error: failed ? (msg.turnError?.message || (msg.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : null });
       }
     }));
@@ -1088,13 +1114,15 @@ export function useAgent() {
   // chatsRef has not caught up. `resent` marks a message sent again at the end.
   // `committed` is the chat as React last committed it, from the queue's flush;
   // anything else reads the ref.
-  const sendTo = useCallback(async (key, text, images = [], { session, resent, committed } = {}) => {
+  // `team` is a teammate's message or reply this sends ({ id, kind, from,
+  // teammate }): it rides on the row and tells main which turn this is.
+  const sendTo = useCallback(async (key, text, images = [], { session, resent, committed, team } = {}) => {
     if (!text.trim() && !(images || []).length) return;
     // Mid-switch, the session this would go to is the one being left; while
     // the rest of a transcript is read in, the handoff is about to go with the
     // message ahead of this one. Either way it waits in the queue.
     if (switching.current.has(key) || reading.current.has(key)) {
-      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images }] }));
+      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images, ...(team && { team }) }] }));
       return;
     }
     let chat = committed || chatsRef.current.find((c) => c.key === key);
@@ -1141,8 +1169,12 @@ export function useAgent() {
        names, so the names go bare. */
     const mate = chat?.teammate ? teammateById(chat.teammate) : null;
     const computerNote = mate?.computer && dockerAvailable()?.ok !== false ? computerInstructions('') : '';
+    // Who else is on the team, the same words main gives Claude and codex.
+    const teamNote = mate && conn().settings.snapshot()?.team?.messaging !== false
+      ? teamInstructions({ me: mate, team: teammatesState().list })
+      : '';
     const told = mate && !resumes && !takesInstructions(chat.provider || providerRef.current)
-      ? [computerNote, (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
       : '';
     // The bubble parses the attachment preamble into badges, so it keeps the
     // whole text. A note typed against an element lives in that preamble.
@@ -1156,12 +1188,16 @@ export function useAgent() {
       stopped: false,
       title: c.title === 'New chat' ? chatTitle(text).slice(0, TITLE_MAX) : c.title,
       handoff: carry ? null : c.handoff,
+      // Which teammate's message this turn is answering, if any: the header
+      // says "for Milo" while it runs, and its end goes back to main. A
+      // message the person adds to a running turn leaves that as it was.
+      teamTurn: team ? { ...team } : c.busy ? c.teamTurn : null,
       // Where this stretch starts in its session, counted now that the whole
       // chat is read in. See cutFor.
       ...(carry && c.segments?.length > 1 && { segments: recut(c) }),
       items: [
         ...(carry ? c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry }) : it)) : c.items),
-        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }) },
+        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }), ...(team && { team }) },
       ],
     }));
     // What main said about the handoff, kept through a failure: one that went
@@ -1175,6 +1211,7 @@ export function useAgent() {
         key, session === undefined ? chat?.session || null : session, told ? withInstructions(text, told) : text, images,
         chat?.project || focusedProject.current, chat?.provider || providerRef.current,
         carry ? { text: carry.text, items: handoffItems(carry), ...(whole && { whole: whole.text }) } : undefined,
+        team ? { id: team.id } : undefined,
       );
       // Which way the handoff went, on its row, which says so from now on.
       if (carry && res?.delivery) edit(key, (c) => ({ ...c, items: c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry, whole, res }) : it)) }));
@@ -1282,6 +1319,10 @@ export function useAgent() {
   }, [edit]);
 
   const unqueue = useCallback((id) => {
+    // A teammate's message taken out unsent: its line in the sender's chat
+    // says removed, and no reply is owed for it.
+    const gone = chatsRef.current.find((c) => c.key === activeRef.current)?.queued.find((m) => m.id === id);
+    if (gone?.team?.id) conn().team?.removed(gone.team.id);
     edit(activeRef.current, (c) => ({ ...c, queued: c.queued.filter((m) => m.id !== id) }));
   }, [edit]);
 
@@ -1331,7 +1372,7 @@ export function useAgent() {
     flushing.current.add(key);
     edit(key, (c) => ({ ...c, queued: c.queued.filter((m) => m.id !== head.id) }));
     try {
-      if (head.text?.trim() || (head.images || []).length) await sendTo(key, head.text, head.images, { committed: chat });
+      if (head.text?.trim() || (head.images || []).length) await sendTo(key, head.text, head.images, { committed: chat, team: head.team });
     } finally {
       flushing.current.delete(key);
     }
@@ -1426,6 +1467,9 @@ export function useAgent() {
       busy: false,
       usage: withStop(c.usage),
       stopped: true,
+      // The person stopped a turn a teammate's message started: the sender is
+      // told so rather than handed half an answer.
+      teamTurn: c.teamTurn && { ...c.teamTurn, stopped: true },
       items: interrupted(c.items),
     }));
     await conn().agent.interrupt(key);
@@ -1446,6 +1490,7 @@ export function useAgent() {
       ...c,
       queued: c.queued.map((m) => (m.id === head.id ? { ...m, now: true } : m)),
       stopped: true,
+      teamTurn: c.teamTurn && { ...c.teamTurn, stopped: true },
       items: interrupted(c.items),
     }));
     await conn().agent.interrupt(key);
@@ -1503,21 +1548,24 @@ export function useAgent() {
      window does not have it, because a chat in a folder the window has not
      got is swept away as soon as it is made. An unsent chat with the same
      teammate is reused, the way New chat reuses a blank one. */
-  const startTeammate = useCallback(async (tm) => {
+  /* `background` is for a teammate's message: the chat is made, and its
+     folder opened, without the window moving to either. */
+  const startTeammate = useCallback(async (tm, { background = false } = {}) => {
     if (!tm?.dir) return null;
     const info = await conn().project.info().catch(() => null);
     if (info && !(info.projects || []).some((p) => p.dir === tm.dir)) {
-      const res = await conn().project.open({ dir: tm.dir }).catch((e) => ({ error: e.message }));
+      const res = await conn().project.open({ dir: tm.dir, ...(background && { focus: false }) }).catch((e) => ({ error: e.message }));
       if (!res || res.error || res.canceled) {
+        if (background) throw new Error(res?.error || `${tm.dir} could not be opened`);
         toast(`Could not open ${tm.name}'s folder`, res?.error || tm.dir, [{ label: 'OK' }]);
         return null;
       }
-    } else if (tm.dir !== focusedProject.current) {
+    } else if (tm.dir !== focusedProject.current && !background) {
       conn().project.focus(tm.dir).catch(() => {});
     }
     const unsent = chatsRef.current.find((c) => c.teammate === tm.id && !c.items.length && !c.session);
     if (unsent) {
-      switchTo(unsent.key);
+      if (!background) switchTo(unsent.key);
       return unsent.key;
     }
     const next = { ...blankChat(tm.dir, tm.provider || providerRef.current, tm.mode || startMode.current), teammate: tm.id, effort: tm.effort || '' };
@@ -1528,7 +1576,7 @@ export function useAgent() {
       // No model is Default: the CLI's own pick, not the composer's last one.
       mode: next.mode, model: tm.model || undefined, cliDefault: !tm.model, provider: next.provider, effort: tm.effort || '', teammate: tm.id,
     }).catch(() => {});
-    switchTo(next.key);
+    if (!background) switchTo(next.key);
     return next.key;
   }, [switchTo]);
 
@@ -1582,6 +1630,7 @@ export function useAgent() {
     }
 
     if (key) {
+      dropTeamQueues(chatsRef.current.filter((c) => c.key === key));
       for (const [k, st] of streams.current) {
         if (!k.startsWith(`${key}\0`)) continue;
         if (st.raf) cancelAnimationFrame(st.raf);
@@ -1692,12 +1741,14 @@ export function useAgent() {
   // Open a stored chat. One already in memory is just brought forward, live
   // turn and all. One off disk is replayed here and resumed on the next
   // message, so clicking through the rail costs nothing.
-  const open = useCallback(async (s) => {
+  // Answers the chat's key once it is in, its stored turns read in.
+  // `background` opens it for a teammate's message: no switch, no focus.
+  const open = useCallback(async (s, { background = false } = {}) => {
     // A row for a chat that is already open here names it by our key: it may
     // have no session id yet, and two new chats would both match on null.
     // Opening a chat moves the window to its folder: the files, the changes and
     // the shells beside it should be the ones that chat is talking about.
-    if (s.project && s.project !== focusedProject.current && s.project !== chatsDir.current) {
+    if (!background && s.project && s.project !== focusedProject.current && s.project !== chatsDir.current) {
       conn().project.focus(s.project).catch(() => {});
     }
 
@@ -1710,7 +1761,10 @@ export function useAgent() {
     }
 
     const known = chatsRef.current.find((c) => (s.key ? c.key === s.key : headOf(c) === s.id));
-    if (known) return switchTo(known.key);
+    if (known) {
+      if (!background) switchTo(known.key);
+      return known.key;
+    }
 
     // A chat that changed agent opens on the one it was last on.
     const segs = s.segments?.length > 1 ? s.segments : null;
@@ -1727,14 +1781,17 @@ export function useAgent() {
       // Still the teammate's, and its next session starts with its
       // instructions like the first did.
       ...(s.teammate && teammateById(s.teammate) && { teammate: s.teammate }),
-      title: s.title.slice(0, TITLE_MAX),
+      title: String(s.title || 'Chat').slice(0, TITLE_MAX),
     };
     addChat(chat);
     if (chat.teammate) conn().agent.prefs?.(chat.key, { teammate: chat.teammate }).catch(() => {});
-    switchTo(chat.key);
+    if (!background) switchTo(chat.key);
 
     push(chat.key, { id: 'opening', kind: 'note', text: 'opening this chat…' });
-    if (segs) return openSegments(chat, segs);
+    if (segs) {
+      await openSegments(chat, segs);
+      return chat.key;
+    }
     try {
       const t = await conn().agent.transcript(s.id, chat.project);
       const span = storedWindow(t);
@@ -1757,6 +1814,7 @@ export function useAgent() {
         items: [...c.items.filter((it) => it.id !== 'opening'), { id: uid('e'), kind: 'note', error: true, text: `could not open that chat: ${e.message}` }],
       }));
     }
+    return chat.key;
   }, [edit, push, switchTo, openSegments]);
 
   // Reading further back into a chat opened off disk. The wider window is
@@ -2037,6 +2095,134 @@ export function useAgent() {
     return res || {};
   }, [edit]);
 
+  // ------------------------------------------------ teammates' messages
+
+  /* Which chat a teammate's message lands in (spec section 3): the chat it
+     names, if this window has it; else that teammate's newest chat, the one
+     its list row opens, opened in the background if it is only on disk (its
+     folder too); else a new chat with the teammate. A chat another window is
+     running is not resumed here a second time: a new one starts instead. */
+  const openRef = useRef(null);
+  const startRef = useRef(null);
+  openRef.current = open;
+  startRef.current = startTeammate;
+  const teamTarget = useCallback(async (to, elsewhere) => {
+    const mem = chatsRef.current;
+    if (to.chat && mem.some((c) => c.key === to.chat)) return to.chat;
+    if (to.session) {
+      const held = mem.find((c) => headOf(c) === to.session || c.session === to.session);
+      if (held) return held.key;
+    }
+    const tm = teammateById(to.teammate);
+    if (!tm) throw new Error('that teammate is no longer on the team');
+    // One here first, newest by its last activity: a chat started this
+    // session may not be written down anywhere yet.
+    const lastActive = (c) => Math.max(c.startedAt || 0, ...c.items.map((it) => it.sentAt || 0), 0);
+    const here = mem.filter((c) => c.teammate === tm.id).sort((a, b) => lastActive(b) - lastActive(a))[0];
+    if (here) return here.key;
+    let newest = teammateChats(tm.id)[0] || null;
+    if (!newest) {
+      // Its newest chat may be in a folder this window has not got open.
+      const stored = teammateLatest(tm.id);
+      if (stored?.dir && !elsewhere.has(stored.id)) {
+        const res = await conn().project.open({ dir: stored.dir, focus: false }).catch((e) => ({ error: e.message }));
+        if (!res?.error && !res?.canceled) {
+          await refreshRail();
+          newest = teammateChats(tm.id)[0] || null;
+        }
+      }
+    }
+    if (newest?.key && mem.some((c) => c.key === newest.key)) return newest.key;
+    if (newest && !elsewhere.has(newest.id)) return openRef.current(newest, { background: true });
+    return startRef.current(tm, { background: true });
+  }, []);
+
+  // A message or a reply main hands over. It joins the chat's queue like a
+  // phone message, and goes at once when the chat is idle.
+  useEffect(() => conn().team?.onDeliver?.(async ({ id, to = {}, text, team, elsewhere } = {}) => {
+    try {
+      if (typeof text !== 'string' || !team?.id) throw new Error('nothing to deliver');
+      const key = await teamTarget(to, new Set(Array.isArray(elsewhere) ? elsewhere : []));
+      const chat = key && chatsRef.current.find((c) => c.key === key);
+      if (!chat) throw new Error('no chat to put it in');
+      const ahead = chat.queued.length;
+      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images: [], team }] }));
+      conn().team.taken(id, { ok: true, chat: key, session: headOf(chat) || chat.session || null, ahead, busy: !!chat.busy });
+    } catch (e) {
+      conn().team.taken(id, { ok: false, error: e.message });
+    }
+  }) ?? undefined, [edit, teamTarget]);
+
+  // A turn ended. One a teammate's message started is reported to main once
+  // the chat has settled (below), with the whole of its last reply.
+  useEffect(() => onTurnEnd(({ chat, failed, error }) => {
+    edit(chat, (c) => (c.teamTurn && !c.teamTurn.ended
+      ? { ...c, teamTurn: { ...c.teamTurn, ended: { failed: !!failed, error: error || '' } } }
+      : c));
+  }), [edit]);
+  const teamReported = useRef(new Set());
+  useEffect(() => {
+    for (const c of chats) {
+      const t = c.teamTurn;
+      const mark = t && `${c.key}\0${t.id}`;
+      if (!t?.ended || c.busy || teamReported.current.has(mark)) continue;
+      teamReported.current.add(mark);
+      conn().team?.turnEnded(c.key, t.id, {
+        text: teamTurnText(c.items, t.id),
+        failed: !!t.ended.failed && !t.stopped,
+        stopped: !!t.stopped,
+        error: t.ended.error,
+      });
+      edit(c.key, (x) => (x.teamTurn?.id === t.id ? { ...x, teamTurn: null } : x));
+    }
+  }, [chats, edit]);
+
+  /* A request that keeps going round is paused by main, with a card in the
+     sender's chat. It counts as needing the person, so the row goes amber. */
+  useEffect(() => {
+    const offs = [
+      conn().team?.onPause?.(({ id, chat, title, why }) => {
+        const c = chatsRef.current.find((x) => x.key === chat);
+        if (!c) return;
+        push(chat, { id, kind: 'teampause', title, why, at: Date.now() });
+        conn().agent.notify({ chat, title: c.title || 'Conn', body: title });
+      }),
+      conn().team?.onPauseGone?.(({ id, chat }) => patch(chat, id, { decided: 'stop' })),
+    ];
+    return () => offs.forEach((off) => { try { off?.(); } catch {} });
+  }, [push, patch]);
+
+  // Let them carry on: the person's own "Carry on." goes to the sender once
+  // it is free. Stop here sends nothing.
+  const decidePause = useCallback(async (id, go) => {
+    const key = activeRef.current;
+    patch(key, id, { decided: go ? 'go' : 'stop' });
+    const res = await conn().team?.carryOn(id, go).catch((e) => ({ error: e.message }));
+    if (res?.error) return toast('Could not answer that', res.error);
+    if (go) edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text: 'Carry on.', images: [] }] }));
+    return undefined;
+  }, [edit, patch]);
+
+  /* Stop teammate messages: the setting goes off, and every teammate message
+     waiting in any chat's queue is taken out. Turns already running go on. */
+  const stopTeamMessages = useCallback(async () => {
+    setChats((cur) => cur.map((c) => {
+      const waiting = c.queued.some((m) => m.team);
+      const paused = c.items.some((it) => it.kind === 'teampause' && !it.decided);
+      if (!waiting && !paused) return c;
+      return {
+        ...c,
+        queued: c.queued.filter((m) => !m.team),
+        items: paused ? c.items.map((it) => (it.kind === 'teampause' && !it.decided ? { ...it, decided: 'stop' } : it)) : c.items,
+      };
+    }));
+    const res = await conn().team?.stopAll().catch((e) => ({ error: e.message }));
+    if (res?.error) return toast('Could not stop teammate messages', res.error);
+    const n = res?.removed?.length || 0;
+    toast('Teammate messages are off', `${n ? `${n} waiting ${n === 1 ? 'message was' : 'messages were'} taken out. ` : ''}Turn them back on in Settings, under Teammates.`);
+    return undefined;
+  }, []);
+
   return {
     items: tree,
     rowProviders,
@@ -2054,6 +2240,8 @@ export function useAgent() {
     canvas: active.canvas,
     // The teammate the chat on screen is with, by id, or null.
     teammate: active.teammate || null,
+    // The teammate's message the running turn is answering, for the header.
+    teamTurn: active.busy ? active.teamTurn || null : null,
     folderless: !!active.project && active.project === chatsDir.current,
     title: active.title,
     mode: active.mode,
@@ -2069,5 +2257,6 @@ export function useAgent() {
     changeProvider, changeMode, recheck,
     changeEffort, changeLongContext,
     stopAgent, backgroundAgent, openAgent, peekAgent, loadEarlier,
+    decidePause, stopTeamMessages,
   };
 }

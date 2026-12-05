@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { browserTools, toolContent, planBatch, runBatch, batchContent, INSTRUCTIONS, ALWAYS_LOADED } = require('../shared/browser-tools');
 const threadTool = require('../shared/thread-tool');
+const teamTool = require('../shared/team-message');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
@@ -20,7 +21,7 @@ const shellEnv = require('./shell-env');
 const OWNER_WAIT = 400;
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -56,6 +57,10 @@ class AgentSession extends EventEmitter {
     // Whether the chat's teammate has a computer Docker can run, settled when
     // the session starts: the tools a session is offered are fixed then.
     this.computer = computer === true;
+    // Whether the chat is a teammate's on a team of two or more with messaging
+    // on, so it is offered message_teammate. Settled at the start like the
+    // computer; what it is told about the team comes in with `instructions`.
+    this.team = team === true;
     // Skills switched off and project servers rejected, in the shape the CLI's
     // own settings use. catalog.js works these out; see sessionSettings there.
     this.settings = settings && Object.keys(settings).length ? settings : null;
@@ -197,6 +202,24 @@ class AgentSession extends EventEmitter {
         }
       },
     })) : [];
+    // A message to another teammate. Main knows which chat is sending, so
+    // nothing the agent passes can send as someone else; a refusal comes
+    // back as an error whose text starts "Not sent:".
+    const team = this.team ? [{
+      name: teamTool.NAME,
+      description: teamTool.DESCRIPTION,
+      schema: teamTool.schema(z),
+      alwaysLoad: true,
+      handler: async (args, extra) => {
+        const actor = await this.#actorFor(extra);
+        try {
+          const { result } = await this.invoke(teamTool.ROUTE, args, actor, { report: true });
+          return { content: [{ type: 'text', text: String(result?.text ?? '') }], ...(result?.isError && { isError: true }) };
+        } catch (e) {
+          return { content: [{ type: 'text', text: teamTool.notSent(e.message) }], isError: true };
+        }
+      },
+    }] : [];
     return [...table.map((t) => ({
       name: t.name,
       description: t.description,
@@ -212,7 +235,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread, ...computer];
+    })), thread, ...computer, ...team];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through

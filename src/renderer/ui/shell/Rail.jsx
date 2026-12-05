@@ -60,7 +60,9 @@ import {
   teammateState,
 } from './rail-store';
 import { toast } from './toast';
-import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
+import { LeadChip, ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
+import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
+import { andList } from '../../../shared/team-message.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
@@ -101,7 +103,7 @@ function useRail() {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
   // The store owns which folders are open and what is in them, including the
   // fold state, which has to survive a restart.
-  useEffect(() => { refreshRail(); loadTeammates(); }, []);
+  useEffect(() => { refreshRail(); loadTeammates(); loadTeam(); }, []);
 }
 
 // The pinned strip holds this many; a fifth pin waits for a free place.
@@ -183,15 +185,25 @@ function TeammateMenu({ teammate, onDelete, pinFull }) {
    failing that what it runs on, for a teammate nobody has talked to yet. */
 function TeammateRow({ teammate, current, onDelete, pinFull }) {
   useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
+  useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
   const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open, so
   // the row still says when it last spoke and what it said.
   const stored = teammateLatest(teammate.id);
   const latest = chats[0] || (stored ? { ...stored, project: stored.dir } : null);
   const { state, chat: loud } = teammateState(chats);
+  /* A teammate's messages say where it is when nothing else does: idle while
+     a message it sent is unanswered ("Waiting on Ada", not amber: nothing is
+     needed from the person), or a message for it that has not started yet
+     ("Message from Milo"). */
+  const idle = state !== 'working' && state !== 'waiting';
+  const owed = idle ? waitingOn(teammate.id) : [];
+  const incoming = idle ? waitingFor(teammate.id) : null;
+  const teamLine = owed.length ? `Waiting on ${andList(owed)}`
+    : incoming ? `${incoming.kind === 'reply' ? 'Reply from' : 'Message from'} ${incoming.from?.label || 'a teammate'}` : '';
   const line = (state === 'working' || state === 'waiting') && loud?.activity?.line
     ? loud.activity.line
-    : latest?.reply || latest?.title || runsOn(teammate);
+    : teamLine || latest?.reply || latest?.title || runsOn(teammate);
 
   return (
     <ContextMenu>
@@ -213,6 +225,7 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
                     <span className="truncate">{teammate.role}</span>
                   </span>
                 )}
+                {teammate.lead && <LeadChip />}
                 {latest?.at > 0 && (
                   <span className="ml-auto shrink-0 pl-1.5 text-[11.5px] text-fg-3 tabular-nums">{relative(latest.at)}</span>
                 )}
@@ -220,6 +233,7 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
               <span className="flex min-w-0 items-center gap-2">
                 <span
                   data-slot="teammate-line"
+                  data-team-line={teamLine && line === teamLine ? (owed.length ? 'waiting-on' : 'message-from') : undefined}
                   className={cn('min-w-0 flex-1 truncate text-[13px]', LINE_TONE[state] || (state === 'finished' ? 'text-fg' : 'text-fg-2'))}>
                   {line}
                 </span>

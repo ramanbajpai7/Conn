@@ -193,8 +193,10 @@ contextBridge.exposeInMainWorld('conn', {
     // because each chat has its own, whatever the picker last said elsewhere.
     // `handoff`, when the message carries one, is { text, items, whole }: see
     // sendTo in useAgent.js. `text` is then only what was typed.
-    send: (chat, session, text, images, project, provider, handoff) =>
-      ipcRenderer.invoke('agent:send', { chat, session, text, images, project, provider, ...(handoff && { handoff }) }),
+    // `team` is { id } for a teammate's message or reply, so main knows which
+    // turn this is (see main/team-messages.js).
+    send: (chat, session, text, images, project, provider, handoff, team) =>
+      ipcRenderer.invoke('agent:send', { chat, session, text, images, project, provider, ...(handoff && { handoff }), ...(team && { team }) }),
     interrupt: (chat) => ipcRenderer.invoke('agent:interrupt', { chat }),
     // A Claude chat cut back to just before one of its messages, as a new
     // session. Null when nothing came before it.
@@ -333,6 +335,22 @@ contextBridge.exposeInMainWorld('conn', {
     pickFolder: (dir) => ipcRenderer.invoke('teammates:pickFolder', { dir }),
     tag: (session, teammate, reply, dir) => ipcRenderer.invoke('teammates:tag', { session, teammate, reply, dir }),
     onChange: on('teammates:changed'),
+  },
+
+  // Teammates messaging each other (main/team-messages.js). Main hands a
+  // message over on onDeliver and hears back with taken; the window says
+  // when a turn a message started ends, and when one leaves a queue unsent.
+  team: {
+    onDeliver: on('team:deliver'),
+    taken: (id, result) => ipcRenderer.send('team:taken', { id, ...result }),
+    turnEnded: (chat, id, result) => ipcRenderer.send('team:turnEnded', { chat, id, ...result }),
+    removed: (id) => ipcRenderer.send('team:removed', { id }),
+    carryOn: (id, go = true) => ipcRenderer.invoke('team:carryOn', { id, go }),
+    stopAll: () => ipcRenderer.invoke('team:stopAll'),
+    ledger: () => ipcRenderer.invoke('team:ledger'),
+    onChanged: on('team:changed'),
+    onPause: on('team:pause'),
+    onPauseGone: on('team:pauseGone'),
   },
 
   // Each teammate's computer, a desktop in a local container. See
