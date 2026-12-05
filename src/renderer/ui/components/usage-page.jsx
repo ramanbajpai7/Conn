@@ -81,7 +81,9 @@ function Stacked({ title, rows }) {
             key={x.key}
             className="h-full first:rounded-l-[4px] last:rounded-r-[4px]"
             title={`${typeof x.label === 'string' ? x.label : x.key}: ${byCost ? money(x.t.cost) : `${compact(tokensOf(x.t))} tokens`}`}
-            style={{ flex: `${x.size} 1 0`, background: x.color, minWidth: 3 }} />
+            // By share, not raw size: grow factors that add up to less than 1
+            // only fill that fraction of the bar, and costs are fractions of a cent.
+            style={{ flex: `${x.size / total} 1 0`, background: x.color, minWidth: 3 }} />
         ))}
       </div>
       <div className="mt-3.5 flex flex-wrap gap-x-7 gap-y-2 text-[13px]">
