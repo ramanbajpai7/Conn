@@ -25,9 +25,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { drive, watchNet, providerAddresses, cleanupShims, STUB_LOG } from './handoff-harness.mjs';
+import { drive, watchNet, providerAddresses, cleanupShims, STUB_LOG, SHIMS } from './handoff-harness.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/* This run is about the messenger, not the computer, and must never reach
+   Docker: a `docker` first on PATH answers every call the way a stopped
+   daemon does, so the editor's Computer switch comes up off and nothing is
+   built, started or left behind (specs/02-review-findings.md, finding 8).
+   Every docker call is logged, and the run fails if one ever got past this. */
+const DOCKER_LOG = path.join(SHIMS, 'docker-calls.log');
+fs.writeFileSync(path.join(SHIMS, 'docker'), `#!/bin/sh
+echo "$*" >> ${JSON.stringify(DOCKER_LOG)}
+echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+exit 1
+`, { mode: 0o755 });
 const OUT = process.env.CONN_TEAMMATES_SHOTS || path.join(os.tmpdir(), 'conn-teammates');
 const J = JSON.stringify;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -325,6 +337,8 @@ try {
   await stop(s).catch((e) => console.log(`stop: ${e.message}`));
   for (const c of standIns) c.kill();
   fs.rmSync(side, { recursive: true, force: true });
+  const dockerCalls = fs.existsSync(DOCKER_LOG) ? fs.readFileSync(DOCKER_LOG, 'utf8').split('\n').filter(Boolean) : [];
+  check('nothing tried to build or start a computer', !dockerCalls.some((l) => /^(run|build|create|volume create|network create)\b/.test(l)), J(dockerCalls));
   cleanupShims();
 }
 console.log(failures.length ? `teammates-repro: ${failures.length} failed` : `teammates-repro: all passed, shots in ${OUT}`);
