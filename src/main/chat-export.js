@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { plainText } = require('../shared/attachments');
 const { typedText } = require('../shared/handoff');
+const { splitInstructions } = require('../shared/teammate');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -58,7 +59,11 @@ function lastTodoPerTurn(messages) {
   return new Set(last.values());
 }
 
-function toMarkdown({ title, project, messages, now = new Date() }) {
+/* `instructionsIn(m)` says whether a stored message went to an ACP agent,
+   the only kind sent a teammate's instructions ahead of a first message (see
+   shared/teammate.js). Only those have the block taken out. To Claude or
+   codex a message that looks like one is just what was typed. */
+function toMarkdown({ title, project, messages, now = new Date(), instructionsIn = () => false }) {
   const failed = new Set();
   for (const m of messages) {
     if (!Array.isArray(m.message?.content)) continue;
@@ -80,7 +85,9 @@ function toMarkdown({ title, project, messages, now = new Date() }) {
     const content = m.message?.content;
     if (m.type === 'user') {
       // What was typed, not the history a switch sent along with it.
-      const said = plainText(typedText(textOf(content)));
+      // Nor the instructions a teammate on an ACP agent was handed first.
+      const typed = typedText(textOf(content));
+      const said = plainText(instructionsIn(m) ? splitInstructions(typed).text : typed);
       if (said) say('You', nestMessage(said));
       continue;
     }
@@ -139,13 +146,13 @@ async function readLanded({ read, want, landsWithin, every }) {
   return messages;
 }
 
-async function exportChat({ title, project, lastText, dropsCommands = false, read, pick, landsWithin = 3000, every = 250 }) {
+async function exportChat({ title, project, lastText, dropsCommands = false, read, pick, landsWithin = 3000, every = 250, instructionsIn }) {
   const file = await pick(fileNameFor(title));
   if (!file) return { canceled: true };
 
   const want = wanted(lastText, dropsCommands);
   const messages = await readLanded({ read, want, landsWithin, every });
-  await fs.promises.writeFile(file, toMarkdown({ title, project, messages }));
+  await fs.promises.writeFile(file, toMarkdown({ title, project, messages, instructionsIn }));
   return want && !landed(messages, want) ? { path: file, incomplete: true } : { path: file };
 }
 

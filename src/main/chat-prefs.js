@@ -50,6 +50,17 @@ function createChatPrefs() {
     return provider;
   }
 
+  // The teammate a chat was started as, whose instructions every session the
+  // chat starts is given. Null clears it: the chat is a plain one again.
+  function teammateOf(chat) {
+    return byChat.get(chat)?.teammate ?? null;
+  }
+
+  function setTeammate(chat, teammate) {
+    entry(chat).teammate = teammate || null;
+    return teammate || null;
+  }
+
   function resolve(chat, defaults = {}) {
     return {
       mode: modeOf(chat, defaults.mode),
@@ -69,7 +80,7 @@ function createChatPrefs() {
 
   return {
     modeOf, modelOf, effortOf, providerOf, setMode, setModel, setEffort, setProvider,
-    resolve, forget, clear,
+    teammateOf, setTeammate, resolve, forget, clear,
   };
 }
 

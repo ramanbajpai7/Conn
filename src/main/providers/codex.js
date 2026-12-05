@@ -30,6 +30,7 @@ function create({ cacheDir, settings }) {
       bridgeEnv: opts.bridgeEnv,
       previews: opts.mcp || null,
       shared: opts.shared,
+      instructions: opts.instructions,
     }),
     has: () => !!driver.current({ refresh: false }).installed,
     install: 'npm install -g @openai/codex',

@@ -872,6 +872,7 @@ export function runCommand(name, arg) {
       return undefined;
     }
     case 'newChat': return window.connRail?.newChat?.();
+    case 'hideRight': return hideRight();
     case 'newChatNoFolder': return window.conn.project.info().then((i) => window.connChat?.newChat(i.chats));
     case 'exportChat': return window.connChat?.exportChat?.();
     case 'copyLastReply': return window.connChat?.copyLastReply?.();

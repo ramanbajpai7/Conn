@@ -24,6 +24,9 @@ import { NAME as THREAD_TOOL } from '../../shared/thread-tool';
 import { cutFor, headOf, persistable, providerAt, switchChat, withSession } from '../../shared/chat-segments';
 import { createSerial, modelEntry } from '../../shared/model-pick';
 import { deleteNote } from '../../shared/delete-note';
+import { takesInstructions, withInstructions } from '../../shared/teammate';
+import { lastReply, sentTo } from '@/lib/turn-fold';
+import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 
 const conn = () => window.conn;
 
@@ -209,6 +212,10 @@ const blankChat = (project = null, provider = 'claude', mode = 'ask') => ({
   // started. Null only until the window has told us which folders are open.
   project,
   session: null,
+  // The teammate this chat is with, by id, or null for a plain chat. It says
+  // whose name and face the chat wears and whose instructions its sessions
+  // start with. Written against the first session once there is one.
+  teammate: null,
   // One per stretch on one CLI, once the chat has changed CLI. Empty for a
   // chat that never has. See shared/chat-segments.
   segments: [],
@@ -336,6 +343,17 @@ export function useAgent() {
   const covered = useSyncExternalStore(subscribeBoard, chatCovered, chatCovered);
   const activeRef = useRef(activeKey);
   useEffect(() => { chatsRef.current = chats; }, [chats]);
+  /* A teammate deleted while its chats are open leaves them as plain chats,
+     here as on disk. Kept, the tag would be written straight back the next
+     time a turn ended, filing the chat under a teammate nobody has. */
+  useEffect(() => subscribeTeammates(() => {
+    if (!teammatesState().loaded) return;
+    const orphans = chatsRef.current.filter((c) => c.teammate && !teammateById(c.teammate));
+    if (!orphans.length) return;
+    const keys = new Set(orphans.map((c) => c.key));
+    for (const key of keys) conn().agent.prefs?.(key, { teammate: null }).catch(() => {});
+    setChats((cur) => cur.map((c) => (keys.has(c.key) ? { ...c, teammate: null } : c)));
+  }), []);
 
   // Chats being moved to another CLI right now, and the CLI each chat's last
   // pick put it on. Both are read before state has caught up, which is the
@@ -358,7 +376,7 @@ export function useAgent() {
      switched chat is made of, which keeps it one row in the rail; a name given
      before the first session existed; and the board, which belongs to the
      chat's first session only. Each is sent again only when it changes. */
-  const written = useRef({ segments: new Map(), titles: new Map(), boards: new Map(), started: new Set() });
+  const written = useRef({ segments: new Map(), titles: new Map(), boards: new Map(), started: new Set(), tags: new Map() });
   // The sessions each chat here ran on, the one it is on now included, for
   // conn_thread_read: a switch not yet written to disk is still this chat's.
   const threadSent = useRef(null);
@@ -388,7 +406,7 @@ export function useAgent() {
   }, [chats]);
 
   useEffect(() => {
-    const { segments, titles, boards, started } = written.current;
+    const { segments, titles, boards, started, tags } = written.current;
     for (const c of chats) {
       const head = headOf(c);
       if (!head) continue;
@@ -410,6 +428,19 @@ export function useAgent() {
       if (c.canvas && started.has(c.key) && boards.get(c.key) !== `${head}\0${c.canvas}`) {
         boards.set(c.key, `${head}\0${c.canvas}`);
         conn().canvas.bind(head, c.canvas);
+      }
+      // A teammate's chat is filed under it by its first session, with the
+      // latest reply beside it for the rail. Written between turns only: mid
+      // turn the reply is still being written.
+      if (c.teammate && !c.busy && teammateById(c.teammate)) {
+        const reply = lastReply(c.items);
+        const tag = `${head}\0${c.teammate}\0${reply}`;
+        if (tags.get(c.key) !== tag) {
+          tags.set(c.key, tag);
+          conn().teammates?.tag(head, c.teammate, reply, c.project)
+            .then((res) => { if (res?.error) tags.delete(c.key); })
+            .catch(() => tags.delete(c.key));
+        }
       }
     }
   }, [chats]);
@@ -449,6 +480,17 @@ export function useAgent() {
 
   const edit = useCallback((key, fn) => {
     setChats((cur) => cur.map((c) => (c.key === key ? fn(c) : c)));
+  }, []);
+
+  /* A new chat joins the list. The ref moves at once, so code right after can
+     find it; the state moves by an updater, so an update already queued for
+     another chat is kept. Setting the state to a copy of the ref instead lost
+     whatever had been queued since the last render: a permission card that
+     had just arrived for the chat being left went with it, and that chat sat
+     on "working" with nothing to answer. */
+  const addChat = useCallback((chat) => {
+    chatsRef.current = [...chatsRef.current, chat];
+    setChats((cur) => (cur.some((c) => c.key === chat.key) ? cur : [...cur, chat]));
   }, []);
 
   const push = useCallback((key, item) => {
@@ -947,6 +989,11 @@ export function useAgent() {
   // Back into a tree for drawing. Items keep their arrival order inside each
   // agent, so a nested run reads top to bottom the way it happened, and an
   // agent that spawned its own agents nests again.
+  // Which agent each message went to, so the transcript can tell a row an
+  // ACP agent was sent (which may carry a teammate's instructions) from one
+  // Claude or codex was.
+  const rowProviders = useMemo(() => sentTo(active.items, active.segments), [active.items, active.segments]);
+
   const tree = useMemo(() => {
     const kids = new Map();
     for (const it of active.items) {
@@ -997,6 +1044,8 @@ export function useAgent() {
         failed: lastTurnFailed(c.items),
         provider: c.provider,
         activity: chatActivity(c.items, c.busy, !c.endedUnseen),
+        teammate: c.teammate || null,
+        reply: c.teammate ? lastReply(c.items) : '',
       })),
     });
   }, [chats, activeKey]);
@@ -1078,6 +1127,14 @@ export function useAgent() {
     // An agent handed only what it missed may have to take it on a new thread
     // (see CodexSession.sendHandoff), which needs the whole chat instead.
     const whole = carry && owed.since ? handoffFor(chat, text, images, { thread, reader, whole: true }) : null;
+    /* A teammate's instructions, for an agent with no channel of its own for
+       them, ride ahead of the first message of each new session it starts. The
+       row keeps what was typed and carries the instructions beside it, so the
+       transcript can draw them folded; the agent gets them in front. */
+    const resumes = session === undefined ? chat?.session : session;
+    const told = chat?.teammate && !resumes && !takesInstructions(chat.provider || providerRef.current)
+      ? (teammateById(chat.teammate)?.instructions || '').trim()
+      : '';
     // The bubble parses the attachment preamble into badges, so it keeps the
     // whole text. A note typed against an element lives in that preamble.
     edit(key, (c) => ({
@@ -1095,7 +1152,7 @@ export function useAgent() {
       ...(carry && c.segments?.length > 1 && { segments: recut(c) }),
       items: [
         ...(carry ? c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry }) : it)) : c.items),
-        { id, kind: 'user', text, images, ...(resent && { resent }) },
+        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }) },
       ],
     }));
     // What main said about the handoff, kept through a failure: one that went
@@ -1106,7 +1163,7 @@ export function useAgent() {
       // it to an agent that takes thread items as items; any other is handed
       // the text in front of the message, the same as before.
       res = await conn().agent.send(
-        key, session === undefined ? chat?.session || null : session, text, images,
+        key, session === undefined ? chat?.session || null : session, told ? withInstructions(text, told) : text, images,
         chat?.project || focusedProject.current, chat?.provider || providerRef.current,
         carry ? { text: carry.text, items: handoffItems(carry), ...(whole && { whole: whole.text }) } : undefined,
       );
@@ -1420,17 +1477,51 @@ export function useAgent() {
     const dir = project || focusedProject.current;
     // The sidebar lists only chats with a message in them, so a second unsent
     // chat in a folder would leave the first, and its draft, out of reach.
-    const unsent = chatsRef.current.find((c) => !c.items.length && !c.session && (c.project || dir) === dir);
+    // A blank teammate chat is that teammate's, not a spare plain one.
+    const unsent = chatsRef.current.find((c) => !c.items.length && !c.session && !c.teammate && (c.project || dir) === dir);
     if (unsent) {
       if (unsent.key !== activeRef.current) switchTo(unsent.key);
       return;
     }
     const next = blankChat(dir, providerRef.current, startMode.current);
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     switchTo(next.key);
   }, [switchTo]);
 
+
+  /* A new conversation with a teammate: in its folder, on its agent, model,
+     mode and level, tagged as its chat. The folder is opened first if the
+     window does not have it, because a chat in a folder the window has not
+     got is swept away as soon as it is made. An unsent chat with the same
+     teammate is reused, the way New chat reuses a blank one. */
+  const startTeammate = useCallback(async (tm) => {
+    if (!tm?.dir) return null;
+    const info = await conn().project.info().catch(() => null);
+    if (info && !(info.projects || []).some((p) => p.dir === tm.dir)) {
+      const res = await conn().project.open({ dir: tm.dir }).catch((e) => ({ error: e.message }));
+      if (!res || res.error || res.canceled) {
+        toast(`Could not open ${tm.name}'s folder`, res?.error || tm.dir, [{ label: 'OK' }]);
+        return null;
+      }
+    } else if (tm.dir !== focusedProject.current) {
+      conn().project.focus(tm.dir).catch(() => {});
+    }
+    const unsent = chatsRef.current.find((c) => c.teammate === tm.id && !c.items.length && !c.session);
+    if (unsent) {
+      switchTo(unsent.key);
+      return unsent.key;
+    }
+    const next = { ...blankChat(tm.dir, tm.provider || providerRef.current, tm.mode || startMode.current), teammate: tm.id, effort: tm.effort || '' };
+    addChat(next);
+    // Set on the chat alone, before anything is sent, so the first session
+    // starts on the teammate's choices and the composer's pickers keep theirs.
+    await conn().agent.prefs?.(next.key, {
+      // No model is Default: the CLI's own pick, not the composer's last one.
+      mode: next.mode, model: tm.model || undefined, cliDefault: !tm.model, provider: next.provider, effort: tm.effort || '', teammate: tm.id,
+    }).catch(() => {});
+    switchTo(next.key);
+    return next.key;
+  }, [switchTo]);
 
   /* Pointing the chat on screen at another folder, which is what the chip under
      the box is for. A chat nobody has typed in yet moves: the chip names the
@@ -1580,8 +1671,7 @@ export function useAgent() {
         Object.assign(next, { items, stored: storedOf(resume, span, items.length), usage: t.usage ? account(next.usage, t.usage) : next.usage });
       }
     }
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     if (whole) await openSegments(next, whole);
     // The stage's model belongs to the CLI it was set up on, which is not the
     // one a chat that changed agent is on now.
@@ -1625,10 +1715,13 @@ export function useAgent() {
       // A chat from before boards has none on record and keeps the fresh one
       // blankChat minted.
       ...(s.canvas && { canvas: s.canvas }),
+      // Still the teammate's, and its next session starts with its
+      // instructions like the first did.
+      ...(s.teammate && teammateById(s.teammate) && { teammate: s.teammate }),
       title: s.title.slice(0, TITLE_MAX),
     };
-    chatsRef.current = [...chatsRef.current, chat];
-    setChats(chatsRef.current);
+    addChat(chat);
+    if (chat.teammate) conn().agent.prefs?.(chat.key, { teammate: chat.teammate }).catch(() => {});
     switchTo(chat.key);
 
     push(chat.key, { id: 'opening', kind: 'note', text: 'opening this chat…' });
@@ -1733,6 +1826,8 @@ export function useAgent() {
       ...blankChat(chat.project, want, chat.mode),
       // The carried transcript names this chat's board folder, so the fork keeps drawing there.
       canvas: chat.canvas,
+      // A fork of a teammate's chat is still that teammate's.
+      teammate: chat.teammate || null,
       // Kept as a name so the first message does not take the row back.
       title: chat.title,
       renamed: true,
@@ -1748,11 +1843,11 @@ export function useAgent() {
       handoff: { since: 0, used: 0, from: chat.provider, marker: marker.id, segments: by },
       usage: { ...blankUsage(), model: value },
     };
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     switchTo(next.key);
     setModel(value);
     setProvider(want);
+    if (next.teammate) conn().agent.prefs?.(next.key, { teammate: next.teammate }).catch(() => {});
     const res = await conn().agent.setModel(next.key, value, want);
     if (res?.models?.length) setModels(res.models);
     if (typeof res?.long === 'boolean') setLongContext({ on: res.long, capable: !!res.longCapable });
@@ -1935,6 +2030,7 @@ export function useAgent() {
 
   return {
     items: tree,
+    rowProviders,
     running,
     busy: active.busy,
     startedAt: active.startedAt || 0,
@@ -1947,6 +2043,8 @@ export function useAgent() {
     // one: you can read a chat in another project without moving the window.
     project: active.project || null,
     canvas: active.canvas,
+    // The teammate the chat on screen is with, by id, or null.
+    teammate: active.teammate || null,
     folderless: !!active.project && active.project === chatsDir.current,
     title: active.title,
     mode: active.mode,
@@ -1958,7 +2056,7 @@ export function useAgent() {
     models, model, driver, provider, providers, effort, efforts, longContext,
     chats, activeKey, checking,
     send, sendTo, spawn, chatOf, redo, retryTurn, editsSince, undoEdits, enqueue, unqueue, editQueued, sendNow, sendNext,
-    decide, interrupt, reset, setProject, clear, open, removeChat, renameChat, switchTo, changeModel, forkTo, forgetModel,
+    decide, interrupt, reset, startTeammate, setProject, clear, open, removeChat, renameChat, switchTo, changeModel, forkTo, forgetModel,
     changeProvider, changeMode, recheck,
     changeEffort, changeLongContext,
     stopAgent, backgroundAgent, openAgent, peekAgent, loadEarlier,

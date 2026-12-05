@@ -17,6 +17,7 @@
 'use strict';
 
 import { keepRailOpen } from './chat-attention.js';
+import { teammateById, teammatesState } from './teammates-store.js';
 
 const state = {
   projects: [],
@@ -30,6 +31,9 @@ const state = {
   pinned: {},
   // folder path -> when it was pinned to the top of the rail. Main owns it.
   pinnedProjects: {},
+  // teammate id -> its newest chat as main has it written down, folder open or
+  // not: { id, at, reply, title, dir }.
+  teammateLatest: {},
 };
 
 const listeners = new Set();
@@ -163,6 +167,10 @@ function rows(dir, sessions) {
       // A name typed in the rail beats the first message, including for the
       // moment before that name has been written down.
       if (c.renamed && c.title) row.title = c.title;
+      // The window knows a chat is a teammate's before main has it written
+      // down, and its newest reply before the turn has been saved.
+      if (c.teammate) row.teammate = c.teammate;
+      if (c.reply) row.reply = c.reply;
       continue;
     }
     fresh.push({
@@ -179,6 +187,8 @@ function rows(dir, sessions) {
       provider: c.provider,
       agent: c.provider,
       activity: c.activity,
+      teammate: c.teammate || null,
+      reply: c.reply || '',
     });
   }
 
@@ -207,13 +217,18 @@ function folders() {
 const newest = (list) => list.reduce((max, s) => (s.at > max ? s.at : max), 0);
 
 /* The folders in the order they are drawn, each with its chats, newest first.
-   Search runs across all of them at once. */
-export function grouped(filter = '') {
+   Search runs across all of them at once. Every chat is in it, a teammate's
+   included, because the Board, the palette and the pipelines all read it;
+   the rail alone asks for the folders without them, since it draws those
+   under the teammate. */
+export function grouped(filter = '', { teammates = true } = {}) {
   const q = String(filter || '').trim().toLowerCase();
   const out = [];
 
   for (const folder of folders()) {
+    // A chat whose teammate has been removed is a plain chat again.
     let list = rows(folder.dir, folder.sessions);
+    if (!teammates) list = list.filter((r) => !withTeammate(r));
     if (q) list = list.filter((s) => String(s.title || '').toLowerCase().includes(q));
 
     /* Marked chats come out of the folder's list and go in its fold. A chat
@@ -261,6 +276,25 @@ export function grouped(filter = '') {
   // The sort is stable, so the unpinned ones keep their order.
   const pinAt = (f) => state.pinnedProjects[f.dir] || 0;
   return out.sort((a, b) => pinAt(b) - pinAt(a));
+}
+
+/* Until the team has loaded, any tagged chat is taken to be a teammate's.
+   Otherwise every one of them would flash up under its folder at startup and
+   jump to the teammate a beat later. Once loaded, a tag naming a teammate
+   that has gone is a plain chat again. */
+const withTeammate = (row) => !!row?.teammate && (!teammatesState().loaded || !!teammateById(row.teammate));
+
+export const teammateLatest = (id) => state.teammateLatest[id] || null;
+
+/* Every chat one teammate has had, in whichever open folder it ran, newest
+   first. The rail's row for the teammate draws the first; the chat header's
+   Conversations menu lists them all. */
+export function teammateChats(id) {
+  const out = [];
+  for (const folder of folders()) {
+    for (const row of rows(folder.dir, folder.sessions)) if (row.teammate === id) out.push(row);
+  }
+  return out.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
 // Whether a row is one the person has put away. Keyed on the session id, which
@@ -397,6 +431,7 @@ export async function refreshRail() {
     state.completed = data.completed || {};
     state.pinned = { ...localPins(), ...(data.pinned || {}) };
     state.pinnedProjects = data.pinnedProjects || {};
+    state.teammateLatest = data.teammateLatest || {};
     adoptPins();
   } catch {
     state.projects = [];

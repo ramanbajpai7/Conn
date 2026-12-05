@@ -50,6 +50,9 @@ const { phoneChat, phoneFolders } = require('./phone-folders');
 const prState = require('./pr-state');
 const pinned = require('./pinned');
 const chatTitles = require('./chat-titles');
+const chatTeammates = require('./chat-teammates');
+const { Teammates, Refusal } = require('./teammates');
+const { takesInstructions, splitInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
 const { reuseLive } = require('../shared/run-choice');
@@ -119,6 +122,8 @@ if (settings.get('agent').mode !== chosenMode) settings.patch({ agent: { mode: c
 // today's default happens to be and never follow it.
 let chosenEffort = EFFORT.includes(settings.get('agent').effort) ? settings.get('agent').effort : '';
 const chatPrefs = createChatPrefs();
+// The saved agents the rail lists first. See teammates.js.
+const teammates = new Teammates();
 let ledger = null;
 const usageLedger = () => (ledger ||= createUsageLedger(app.getPath('userData')));
 let history = null;
@@ -253,8 +258,14 @@ async function sessionsIn(dir) {
   return collapseRows(out.filter((r) => !hidden[r.id]), chatSegments.all()).map((s) => {
     const title = chatTitles.get(s.id);
     const board = canvasIds.get(s.id);
+    const tag = chatTeammates.get(s.id);
     if (s.title || title) railTitles.set(s.id, title || s.title);
-    return { ...s, ...(title && { title }), ...(board && { canvas: board }) };
+    return {
+      ...s,
+      ...(title && { title }),
+      ...(board && { canvas: board }),
+      ...(tag && { teammate: tag.teammate, ...(tag.reply && { reply: tag.reply }) }),
+    };
   });
 }
 
@@ -283,16 +294,35 @@ function phoneBlock(block) {
 }
 
 // The phone shows what was typed, not the history a switch sent along with it.
-function typedOnly(msg) {
+/* Which agent a stored message was sent to, for a chat read across several
+   sessions: readStitched marks each message as it reads it. A message not
+   marked belongs to the one session the caller read, whose agent it knows. */
+const sentBy = new WeakMap();
+// Whether a message carries a teammate's instructions block: only one sent
+// to an ACP agent can, since Claude and codex take them on the session.
+// An agent nobody can name is taken as not ACP: what was typed is kept whole.
+const acpMessage = (fallback) => (m) => {
+  const p = sentBy.get(m) || fallback;
+  return !!p && !takesInstructions(p);
+};
+
+// What was typed: not the history a handoff carried, and, for a message an
+// ACP agent was sent, not the teammate instructions it was handed ahead of a
+// first message. The phone skips those; the window draws them folded.
+function typedOnly(msg, acp) {
   if (msg?.type !== 'user' || !msg.message) return msg;
+  const typed = (t) => {
+    const said = unwrapHandoff(t).text;
+    return acp(msg) ? splitInstructions(said).text : said;
+  };
   const c = msg.message.content;
-  if (typeof c === 'string') return { ...msg, message: { ...msg.message, content: unwrapHandoff(c).text } };
+  if (typeof c === 'string') return { ...msg, message: { ...msg.message, content: typed(c) } };
   if (!Array.isArray(c)) return msg;
-  return { ...msg, message: { ...msg.message, content: c.map((b) => (b?.type === 'text' ? { ...b, text: unwrapHandoff(b.text).text } : b)) } };
+  return { ...msg, message: { ...msg.message, content: c.map((b) => (b?.type === 'text' ? { ...b, text: typed(b.text) } : b)) } };
 }
 
-function phoneMessages(messages) {
-  const tail = Array.isArray(messages) ? messages.slice(-PHONE_MESSAGES).map(typedOnly) : [];
+function phoneMessages(messages, acp = () => false) {
+  const tail = Array.isArray(messages) ? messages.slice(-PHONE_MESSAGES).map((m) => typedOnly(m, acp)) : [];
   const mapped = tail.map((msg) => {
     if (!msg || typeof msg !== 'object' || !msg.message || !Array.isArray(msg.message.content)) return msg;
     return { ...msg, message: { ...msg.message, content: msg.message.content.map(phoneBlock) } };
@@ -392,6 +422,7 @@ async function readStitched(dir, segs) {
     const h = (isProviderId(p) && rowOf(p)?.history) || ownerOf(session);
     try {
       const t = await h.readSession(dir, session, { whole: true });
+      for (const m of t?.messages || []) if (m && typeof m === 'object') sentBy.set(m, p || owners.get(session));
       read[session] = (t?.messages || []).map((m) => ({ kind: carriesHandoff(m) ? 'handoff' : 'message', m }));
     } catch (e) {
       if (session === segs[0].session) throw e;
@@ -423,7 +454,7 @@ async function transcriptForPhone(dir, id, provider) {
   const segs = chatSegments.get(id);
   if (segs) {
     try {
-      return { id, messages: phoneMessages(await readStitchedCached(dir, segs)) };
+      return { id, messages: phoneMessages(await readStitchedCached(dir, segs), acpMessage(null)) };
     } catch {
       return { error: 'No transcript for that chat.' };
     }
@@ -438,7 +469,7 @@ async function transcriptForPhone(dir, id, provider) {
     return { error: 'No transcript for that chat.' };
   }
   const read = await history.readSession(dir, id, { limit: PHONE_MESSAGES });
-  return { id, messages: phoneMessages(read && read.messages) };
+  return { id, messages: phoneMessages(read && read.messages, acpMessage(row?.id || owners.get(id))) };
 }
 
 // A pick made in the picker. Claude's is marked as one, so the clearing
@@ -1250,6 +1281,37 @@ function lighten(msg) {
   return touched ? { ...msg, message: { ...msg.message, content: mapped } } : msg;
 }
 
+/* The instructions of the teammate a chat belongs to. The window says which
+   teammate when it starts the chat; a chat the phone resumes has only its
+   session id, so the tag written against that session answers instead. */
+function teammateInstructions(chat, resume) {
+  // The tag is written against the chat's first session, and a chat that
+  // changed agent resumes on a later one, so the head is found first.
+  const head = resume ? (recordOf(chatSegments.all(), resume)?.head || resume) : null;
+  const id = chatPrefs.teammateOf(chat) || (head && chatTeammates.get(head)?.teammate) || null;
+  return (id && teammates.get(id)?.instructions?.trim()) || '';
+}
+
+/* Each teammate's newest chat as main has it written down, whether or not its
+   folder is open in this window: the rail draws the preview and the time from
+   this, and opens the folder to reach the chat. */
+function teammateLatest() {
+  const out = {};
+  for (const [session, tag] of Object.entries(chatTeammates.all())) {
+    if (!teammates.get(tag.teammate)) continue;
+    const had = out[tag.teammate];
+    if (had && (had.at || 0) >= (tag.at || 0)) continue;
+    out[tag.teammate] = {
+      id: session,
+      at: tag.at || 0,
+      reply: tag.reply || '',
+      dir: tag.dir || null,
+      title: chatTitles.get(session) || railTitles.get(session) || '',
+    };
+  }
+  return out;
+}
+
 // `chat` is the panel's name for one conversation and outlives the session
 // under it: a chat the panel parked is resumed on the next message, under the
 // same key. Every event carries the key back so the panel knows which chat it
@@ -1283,6 +1345,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   const row = rowOf(runs);
   const agent = row.createSession({
     resume: resume || null,
+    // A teammate's standing instructions, read when the session starts so an
+    // edit reaches the next session without the chat being started again. Only
+    // an agent with a channel for them gets them here; the window puts them
+    // ahead of the first message for the rest.
+    instructions: takesInstructions(runs) ? teammateInstructions(chat, resume) : '',
     model: prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
@@ -1812,7 +1879,9 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       // The window shows the phone's prompt only in a tab it already has.
       if (target !== chat && win && !win.isDestroyed()) win.webContents.send('agent:echo', echo);
     } else {
-      mobileGate.publish('agent:echo', forPhone(echo));
+      // The window sends an ACP agent's first message with the teammate's
+      // instructions in front; the phone shows what was typed.
+      mobileGate.publish('agent:echo', forPhone({ ...echo, text: takesInstructions(agent.provider) ? text : splitInstructions(text).text }));
     }
     return {
       ok: true,
@@ -2578,12 +2647,61 @@ function registerIpc() {
   // A pipeline stage's mode, model and CLI, set on its chat before the first
   // message. The composer's own pickers also change what new chats start on;
   // a stage must not, so this only writes the chat's own preferences.
-  ipcMain.handle('agent:prefs', (_e, { chat, mode, model, provider: runs } = {}) => {
+  ipcMain.handle('agent:prefs', (_e, { chat, mode, model, provider: runs, effort, teammate, cliDefault } = {}) => {
     if (typeof chat !== 'string' || !chat) return { error: 'no chat' };
     if (isMode(mode)) chatPrefs.setMode(chat, mode);
     if (typeof model === 'string' && model) chatPrefs.setModel(chat, model);
+    // A teammate on Default runs on whatever its CLI picks. An empty model is
+    // a real choice in chat-prefs, so it beats the composer's last pick that
+    // modelFor would otherwise hand the session.
+    else if (cliDefault === true) chatPrefs.setModel(chat, '');
     if (isProviderId(runs)) chatPrefs.setProvider(chat, runs);
+    // A teammate's level, which the composer's own picker would otherwise
+    // set for every chat after it. Unknown levels are dropped, as there.
+    if (typeof effort === 'string' && (!effort || EFFORT.includes(effort))) chatPrefs.setEffort(chat, effort);
+    if (teammate === null || (typeof teammate === 'string' && teammates.get(teammate))) chatPrefs.setTeammate(chat, teammate);
     return { ok: true };
+  });
+  // The team. Every change goes out whole on teammates:changed, so the rail
+  // and the editor never have to merge.
+  teammates.on('changed', (list) => { if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', list); });
+  const refused = (e) => (e instanceof Refusal ? { error: e.message, fields: e.fields } : { error: e.message });
+  ipcMain.handle('teammates:list', () => teammates.list());
+  ipcMain.handle('teammates:create', (_e, { teammate } = {}) => {
+    try { return { teammate: teammates.create(teammate) }; } catch (e) { return refused(e); }
+  });
+  ipcMain.handle('teammates:update', (_e, { id, teammate } = {}) => {
+    try { return { teammate: teammates.update(id, teammate) }; } catch (e) { return refused(e); }
+  });
+  // Its chats stay where they are on disk and in their folders; only the tag
+  // that drew them under the teammate goes.
+  ipcMain.handle('teammates:remove', (_e, { id } = {}) => {
+    const ok = teammates.remove(id);
+    if (ok) chatTeammates.forgetTeammate(id);
+    return { ok };
+  });
+  // The folder a teammate works in, picked without opening it: the window
+  // opens it once there is a chat to run there.
+  ipcMain.handle('teammates:pickFolder', async (_e, { dir } = {}) => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Folder for this teammate',
+      buttonLabel: 'Choose',
+      defaultPath: typeof dir === 'string' && path.isAbsolute(dir) ? dir : os.homedir(),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return res.canceled ? null : res.filePaths[0] || null;
+  });
+  // A chat started as a teammate, written against its first session once it
+  // has one, and its latest reply when a turn ends, for the rail's preview.
+  ipcMain.handle('teammates:tag', (_e, { session, teammate, reply, dir } = {}) => {
+    try {
+      if (!teammate) return { ok: chatTeammates.forget(session) };
+      // A tag naming nobody would file the chat under a row that is not there.
+      if (!teammates.get(teammate)) return { error: 'That teammate is no longer on your team.' };
+      return { ok: !!chatTeammates.set(session, { teammate, reply, dir, at: Date.now() }) };
+    } catch (e) {
+      return { error: e.message };
+    }
   });
   ipcMain.handle('agent:history', async () => ({
     // codex answers over a round trip rather than a readdir, so the projects
@@ -2597,6 +2715,7 @@ function registerIpc() {
     completed: completed.all(),
     pinned: pinned.all(),
     pinnedProjects: pinned.allProjects(),
+    teammateLatest: teammateLatest(),
   }));
   ipcMain.handle('agent:search', createAgentSearch({
     rows: () => (registry?.all() || []).filter((row) => row.hasHistory && row.has()),
@@ -2676,6 +2795,7 @@ function registerIpc() {
       pinned.forget(session);
       chatTitles.forget(session);
       canvasIds.forget(session);
+      chatTeammates.forget(session);
     };
     try {
       const dir = project && known(project) ? project : focusedCwd();
@@ -2867,6 +2987,7 @@ function registerIpc() {
         lastText,
         dropsCommands: ((segs ? segs.at(-1).provider : owners.get(id)) || provider) === 'claude',
         landsWithin: LANDS_WITHIN,
+        instructionsIn: acpMessage(segs ? null : (owners.get(id) || provider)),
         read: segs
           ? async () => ({ messages: await readStitched(dir, segs) })
           : () => ownerOf(id).readSession(dir, id, { whole: true }),

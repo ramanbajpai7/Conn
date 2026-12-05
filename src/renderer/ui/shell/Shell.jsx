@@ -16,7 +16,7 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { BotIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, PaletteIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -29,6 +29,9 @@ import { Toaster } from '@/components/ui/sonner';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import App from '../App';
+import { TeammateEditor } from '@/components/teammate-editor';
+import { TeammateAvatar } from '@/components/teammate-avatar';
+import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from './teammates-store.js';
 import { focusShell, runCommand } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import TitleBar from './TitleBar';
@@ -178,6 +181,8 @@ function TabStrip() {
   const dir = useFocusedDir();
   const tabs = tabsOf(dir);
   const active = activeTab(dir);
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const teammate = teammateById(teammatesState().active);
 
   return (
     <Tabs
@@ -187,6 +192,16 @@ function TabStrip() {
       <TabsList
         variant="card"
         className="h-auto w-full justify-start! gap-1 overflow-x-auto rounded-none p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* Whose this column is, when the chat on screen is a teammate's: the
+            tabs are what it is looking at and working in. No taller than a
+            tab, so the strip keeps its height and the preview's box, measured
+            off the DOM below it, stays where it was. */}
+        {teammate && (
+          <span data-slot="teammate-computer" className="flex h-7 flex-none items-center gap-1.5 pr-1.5 pl-1 text-xs font-medium text-foreground/80">
+            <TeammateAvatar teammate={teammate} size={18} />
+            <span className="max-w-[18ch] truncate">{teammate.name}'s computer</span>
+          </span>
+        )}
         {tabs.map((tab) => {
           const { icon: Icon } = VIEW_KINDS[tab.kind];
           const label = labelOf(tab);
@@ -225,6 +240,20 @@ function TabStrip() {
             means a chat that has never had one open. Say so, rather than
             leaving a lone plus over a blank column. */}
         {!tabs.length && <span className="px-1 text-xs text-muted-foreground">Nothing open in this chat</span>}
+
+        {/* Puts the column away, as the toolbar's toggle does. Only with the
+            label, which is what makes the strip read as a window of its own. */}
+        {teammate && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ml-auto flex-none text-muted-foreground hover:text-foreground"
+            title="Close this column"
+            aria-label="Close this column"
+            onClick={() => runCommand('hideRight')}>
+            <PanelRightCloseIcon />
+          </Button>
+        )}
       </TabsList>
     </Tabs>
   );
@@ -359,6 +388,10 @@ export default function Shell() {
           for its own chord rather than hanging off a button, so where it sits
           in the tree only decides that it is mounted once. */}
       <Palette />
+
+      {/* Making and editing a teammate. Once, here, because the rail, the
+          chat header and the peek's second rail all open it. */}
+      <TeammateEditor />
 
       {/* Top right, clear of the title bar. The component owns the corner, so a
           toast cannot be asked for somewhere else. */}

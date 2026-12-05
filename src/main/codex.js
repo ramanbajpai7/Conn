@@ -131,6 +131,13 @@ const CODEX_INSTRUCTIONS = [
   'Use them for anything to do with a page. Any other browser tool or skill you have drives a different window that nobody can see.',
 ].join(' ');
 
+// Conn's notes and a teammate's instructions as one developerInstructions
+// field, or nothing when there are neither. Additive, unlike baseInstructions.
+function developer(...parts) {
+  const said = parts.filter(Boolean).join('\n\n');
+  return said ? { developerInstructions: said } : {};
+}
+
 // How long a turn waits for codex to start Conn's MCP server: once codex has
 // said it is starting it, and when codex has said nothing about it. See
 // #connReady.
@@ -146,7 +153,7 @@ class CodexSession extends EventEmitter {
   // Tests shorten it; see scripts/handoff-inject-repro.mjs.
   static injectMs = INJECT_MS;
 
-  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server }) {
+  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions }) {
     super();
     // How a server is made, which a plain-node check swaps for a fake one.
     this.server = server || ((o) => new AppServer(o));
@@ -159,6 +166,9 @@ class CodexSession extends EventEmitter {
     this.shared = shared || [];
     this.mode = normalizeMode(mode);
     this.preface = null;
+    // A teammate's standing instructions, handed over as developer
+    // instructions beside Conn's own. See #boot.
+    this.instructions = typeof instructions === 'string' ? instructions.trim() : '';
 
     this.closed = false;
     this.busy = false;
@@ -233,7 +243,8 @@ class CodexSession extends EventEmitter {
       approvalPolicy,
       // Additive, unlike baseInstructions, which would replace the whole prompt
       // codex builds for itself and take its own tools with it.
-      ...(this.previews ? { developerInstructions: CODEX_INSTRUCTIONS } : {}),
+      // A teammate's instructions go the same way, after Conn's.
+      ...(developer(this.previews ? CODEX_INSTRUCTIONS : '', this.instructions)),
       ...(this.model ? { model: this.model } : {}),
     };
     const res = resume

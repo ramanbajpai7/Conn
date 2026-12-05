@@ -1,0 +1,260 @@
+/* Making a teammate and changing one. One dialog for both, mounted once in the
+   shell and opened through teammates-store, so the rail's plus, its context
+   menu and the chat header's pill all land on the same form.
+
+   The pickers offer what the composer offers: the agents Conn knows, with the
+   ones not installed shown and locked rather than left off, the models that
+   agent lists, and the same four modes. The folder is picked with the system
+   picker and not opened until a chat needs it.
+
+   The checks are shared/teammate.js's, run here as you type once you have
+   tried to save, and again by main, which has the last word. */
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { FolderIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { ProviderLogo } from '@/components/provider-logo';
+import { PROVIDERS } from '@/components/settings-panel';
+import { MODES } from '@/components/composer';
+import { TeammateAvatar } from '@/components/teammate-avatar';
+import { cn } from '@/lib/utils';
+import { COLORS, INSTRUCTIONS_MAX, NAME_MAX, clip, problems } from '../../../shared/teammate.js';
+import {
+  closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
+} from '../shell/teammates-store.js';
+import { project } from '../../project.js';
+
+// Radix will not take an empty string as an item's value, and empty is what
+// "whatever the CLI picks" is stored as.
+const DEFAULT_MODEL = '__default';
+
+const shortDir = (dir, home) => (home && dir?.startsWith(home) ? `~${dir.slice(home.length)}` : dir);
+
+function blank() {
+  const settings = window.conn?.settings?.snapshot?.() || {};
+  return {
+    name: '',
+    color: null,
+    provider: settings.agent?.provider || 'claude',
+    model: '',
+    mode: settings.agent?.mode || 'ask',
+    effort: '',
+    dir: project.focused || project.dir || '',
+    instructions: '',
+  };
+}
+
+export function TeammateEditor() {
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const { editor } = teammatesState();
+  return editor ? <EditorDialog key={editor.teammate?.id || 'new'} editing={editor.teammate} /> : null;
+}
+
+function EditorDialog({ editing }) {
+  const [form, setForm] = useState(() => (editing ? { ...editing } : blank()));
+  const [catalog, setCatalog] = useState({ providers: [], models: [] });
+  // Errors show once a save has been tried, then follow the typing, so the
+  // form does not open on a wall of red.
+  const [tried, setTried] = useState(false);
+  const [refused, setRefused] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const home = project.home || '';
+
+  useEffect(() => {
+    window.conn.agent.models().then((d) => setCatalog({ providers: d?.providers || [], models: d?.models || [] })).catch(() => {});
+  }, []);
+
+  const others = teammatesState().list.filter((t) => t.id !== editing?.id);
+  const local = tried ? problems(form, others) : null;
+  const errors = { ...(local || {}), ...(refused || {}) };
+  const set = (key) => (value) => { setRefused(null); setForm((f) => ({ ...f, [key]: value })); };
+
+  const known = Object.keys(PROVIDERS);
+  const installed = new Set(catalog.providers.filter((p) => p.installed).map((p) => p.id));
+  const models = catalog.models.filter((m) => (m.provider || 'claude') === form.provider);
+  // A teammate saved on a model the list no longer has keeps it on show,
+  // rather than reading as reset to the default.
+  const shownModels = form.model && !models.some((m) => m.value === form.model)
+    ? [...models, { value: form.model, displayName: form.model }]
+    : models;
+
+  const pickProvider = (id) => setForm((f) => ({ ...f, provider: id, model: '' }));
+
+  const pickFolder = async () => {
+    const dir = await window.conn.teammates.pickFolder(form.dir || undefined).catch(() => null);
+    if (dir) set('dir')(dir);
+  };
+
+  const save = async (e) => {
+    e?.preventDefault?.();
+    setTried(true);
+    if (problems(form, others) || saving) return;
+    setSaving(true);
+    const body = {
+      name: form.name, provider: form.provider, model: form.model, mode: form.mode,
+      effort: form.effort, dir: form.dir, instructions: form.instructions,
+      ...(form.color && { color: form.color }),
+    };
+    const res = editing
+      ? await window.conn.teammates.update(editing.id, body).catch((err) => ({ error: err.message }))
+      : await window.conn.teammates.create(body).catch((err) => ({ error: err.message }));
+    setSaving(false);
+    if (res?.fields) return setRefused(res.fields);
+    // A save main could not write (a full disk, a read-only folder) is said
+    // here, over the buttons, so the form and what was typed stay put.
+    if (res?.error) return setRefused({ form: res.error });
+    closeEditor();
+    // A new teammate is someone to talk to, so the chat with them opens.
+    if (!editing && res?.teammate) window.connChat?.startTeammate?.(res.teammate);
+  };
+
+  // The swatch a new teammate will get if none is picked: main gives it the
+  // first hue nobody has, and the preview says so.
+  const color = form.color || COLORS.find((c) => !others.some((t) => t.color === c.id))?.id || COLORS[0].id;
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) closeEditor(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <form onSubmit={save} className="flex flex-col gap-4" noValidate>
+          <DialogHeader>
+            <DialogTitle>{editing ? `Edit ${editing.name}` : 'New teammate'}</DialogTitle>
+            <DialogDescription>
+              A teammate is an agent you talk to by name. Its chats run in one folder, on the agent and model you pick here.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex items-start gap-3">
+            <TeammateAvatar teammate={{ name: form.name || '?', color }} size={44} className="mt-6" />
+            <Field data-invalid={!!errors.name || undefined} className="gap-1.5">
+              <FieldLabel htmlFor="teammate-name">Name</FieldLabel>
+              <Input
+                id="teammate-name"
+                autoFocus
+                value={form.name}
+                placeholder="Ada"
+                aria-invalid={!!errors.name || undefined}
+                // Held to the limit in characters, the unit main counts in;
+                // maxLength counts UTF-16 units and lets half an emoji through.
+                onChange={(e) => set('name')(clip(e.target.value, NAME_MAX))} />
+              {errors.name && <FieldError className="text-[12px]">{errors.name}</FieldError>}
+            </Field>
+          </div>
+
+          <Field className="gap-1.5">
+            <FieldLabel>Avatar colour</FieldLabel>
+            <div role="radiogroup" aria-label="Avatar colour" className="flex flex-wrap gap-2">
+              {COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={color === c.id}
+                  aria-label={c.id}
+                  title={c.id}
+                  onClick={() => set('color')(c.id)}
+                  className={cn(
+                    'size-6 cursor-pointer rounded-full ring-offset-2 ring-offset-background transition-shadow',
+                    color === c.id ? 'ring-2 ring-foreground/70' : 'hover:ring-2 hover:ring-foreground/25',
+                  )}
+                  style={{ backgroundColor: c.hex }} />
+              ))}
+            </div>
+          </Field>
+
+          <div className="grid grid-cols-3 gap-3">
+            <Field className="gap-1.5">
+              <FieldLabel>Agent</FieldLabel>
+              <Select value={form.provider} onValueChange={pickProvider}>
+                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {known.map((id) => (
+                      // One that is not installed is shown and locked, as the
+                      // composer shows it, so the list does not change shape
+                      // from one machine to the next.
+                      <SelectItem key={id} value={id} disabled={!installed.has(id) && id !== form.provider}>
+                        <ProviderLogo id={id} />
+                        {PROVIDERS[id].label}
+                        {!installed.has(id) && <span className="text-muted-foreground text-xs">not installed</span>}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              {errors.provider && <FieldError className="text-[12px]">{errors.provider}</FieldError>}
+            </Field>
+
+            <Field className="gap-1.5">
+              <FieldLabel>Model</FieldLabel>
+              <Select value={form.model || DEFAULT_MODEL} onValueChange={(v) => set('model')(v === DEFAULT_MODEL ? '' : v)}>
+                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value={DEFAULT_MODEL}>Default</SelectItem>
+                    {shownModels.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>{m.displayName || m.value}</SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field className="gap-1.5">
+              <FieldLabel>Permission mode</FieldLabel>
+              <Select value={form.mode} onValueChange={set('mode')}>
+                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {MODES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+
+          <Field data-invalid={!!errors.dir || undefined} className="gap-1.5">
+            <FieldLabel>Folder</FieldLabel>
+            <div className="flex items-center gap-2">
+              <span
+                title={form.dir}
+                className={cn('min-w-0 flex-1 truncate rounded-md border px-2.5 py-1.5 text-[13px]', !form.dir && 'text-muted-foreground', errors.dir && 'border-destructive')}>
+                {form.dir ? shortDir(form.dir, home) : 'No folder yet'}
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={pickFolder}>
+                <FolderIcon />
+                Choose
+              </Button>
+            </div>
+            {errors.dir && <FieldError className="text-[12px]">{errors.dir}</FieldError>}
+          </Field>
+
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="teammate-instructions">Instructions</FieldLabel>
+            <Textarea
+              id="teammate-instructions"
+              value={form.instructions}
+              rows={5}
+              placeholder="What this teammate should always know: its role, how terse to be, what to check before it says done."
+              className="max-h-60 resize-none text-[13px]"
+              onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
+          </Field>
+
+          {errors.form && <FieldError data-slot="teammate-save-error" className="text-[12px]">{errors.form}</FieldError>}
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>
+            <Button type="submit" disabled={saving}>{editing ? 'Save' : 'Add teammate'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

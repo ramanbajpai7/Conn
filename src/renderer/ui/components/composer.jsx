@@ -36,6 +36,7 @@ import { branchNameError } from '../../../shared/branch-name';
 import { useProject, shortPath } from '../useProject';
 import { fromBlob, fromPaths, sizeLabel, toAttachments } from '@/lib/attachments';
 import { runCommand } from '../../app.js';
+import { teammateById } from '../shell/teammates-store.js';
 
 // How freely the agent may act. Shift+Tab walks this list. The same four apply
 // to every agent; main/modes.js is what enforces them.
@@ -921,6 +922,9 @@ const QUEUE_NOTE = {
 
 // Only what is in the box is sent or parked, so the hint speaks for an empty one.
 function placeholderFor(agent, state) {
+  // A teammate's chat is addressed to the teammate, the way a messenger's box is.
+  const tm = teammateById(agent.teammate);
+  if (!agent.busy && tm) return `Message ${tm.name}`;
   if (!agent.busy) return agent.folderless ? 'Ask anything' : 'Plan, build, or ask about this project';
   switch (state) {
     case 'waiting': return 'Working. Enter sends the queued message now';
@@ -1359,7 +1363,7 @@ export function Composer({
             note={MENU_NOTE[kind]} />
         )}
         {dropping && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-primary/60 border-dashed bg-background/80 text-sm">
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[26px] border-2 border-primary/60 border-dashed bg-background/80 text-sm">
             Drop to attach
           </div>
         )}
@@ -1368,7 +1372,9 @@ export function Composer({
           // The box has focus nearly all the time, so its focus state is a
           // firmer border and a lift, not the 3px ring a form field gets.
           className={cn(
-            '[&_[data-slot=input-group]]:rounded-2xl [&_[data-slot=input-group]]:shadow-sm',
+            // Rounded as far as two rows allow, so it reads as the pill a
+            // messenger types into rather than a form field.
+            '[&_[data-slot=input-group]]:rounded-[26px] [&_[data-slot=input-group]]:shadow-sm',
             '[&_[data-slot=input-group]]:transition-[border-color,box-shadow]',
             '[&_[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible)]:ring-0!',
             '[&_[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible)]:border-foreground/25!',
@@ -1415,7 +1421,7 @@ export function Composer({
               aria-expanded={menu}
               aria-controls={menu ? 'composer-mentions' : undefined}
               aria-activedescendant={menu ? `mention-${cursor}` : undefined}
-              placeholder={float && !agent.busy ? 'Message' : placeholderFor(agent, queueState)}
+              placeholder={float && !agent.busy && !agent.teammate ? 'Message' : placeholderFor(agent, queueState)}
               // Mid-chat most replies are a line, so the empty box stays short.
               // A new chat leads with it and keeps the room.
               // Floating, it is one line until the draft is longer, and stops

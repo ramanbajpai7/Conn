@@ -47,7 +47,10 @@ function replay(messages, parent, first = 0) {
     const id = `${own}${first + i}`;
     const content = m.message?.content;
     const base = parent ? { parent } : {};
-    const forkAt = m.uuid ? { forkAt: m.uuid } : {};
+    // When it was said, where the transcript keeps that, for the day lines
+    // between turns that are far apart.
+    const sentAt = Date.parse(m.at || '') || 0;
+    const forkAt = { ...(m.uuid && { forkAt: m.uuid }), ...(sentAt && { sentAt }) };
     if (typeof content === 'string') {
       if (m.type === 'user' && !parent) out.push(...userRows(id, strip(content), { ...forkAt, ...base }));
       continue;

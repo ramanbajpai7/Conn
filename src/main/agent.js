@@ -19,7 +19,7 @@ const shellEnv = require('./shell-env');
 const OWNER_WAIT = 400;
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -44,6 +44,10 @@ class AgentSession extends EventEmitter {
     this.model = model || null;
     this.effort = effort || null;
     this.cliVersion = cliVersion || null; // of the binary this session will spawn, when the driver has read it
+    // A teammate's standing instructions. Appended to the system prompt, after
+    // Conn's own browser notes, so they ride every turn of every session the
+    // chat starts and never show up as something the person typed.
+    this.instructions = typeof instructions === 'string' ? instructions.trim() : '';
     // Skills switched off and project servers rejected, in the shape the CLI's
     // own settings use. catalog.js works these out; see sessionSettings there.
     this.settings = settings && Object.keys(settings).length ? settings : null;
@@ -111,7 +115,7 @@ class AgentSession extends EventEmitter {
         // key exported in an rc file is nowhere to be found. See shell-env.js.
         env: shellEnv.env(),
         mcpServers: this.#servers(),
-        systemPrompt: { type: 'preset', preset: 'claude_code', ...(this.preview ? { append: INSTRUCTIONS } : {}) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', ...(this.#appended() ? { append: this.#appended() } : {}) },
         permissionMode: this.permissionMode,
         ...(this.settings ? { settings: this.settings } : {}),
         ...(this.model ? { model: this.model } : {}),
@@ -134,6 +138,12 @@ class AgentSession extends EventEmitter {
 
     this.#pump();
     return this;
+  }
+
+  // What goes on the end of the CLI's own system prompt: the browser notes
+  // when there is a browser to drive, then the teammate's instructions.
+  #appended() {
+    return [this.preview ? INSTRUCTIONS : '', this.instructions].filter(Boolean).join('\n\n');
   }
 
   /**

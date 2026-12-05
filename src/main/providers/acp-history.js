@@ -6,6 +6,7 @@ const { AcpRpc } = require('./acp-rpc');
 const { CLIENT, ACP_PREFACES, toolOf, callInput, textOf, readingOf, readingMessage } = require('./acp-session');
 const shellEnv = require('../shell-env');
 const { chatTitle, TITLE_MAX } = require('../../shared/chat-title');
+const { INSTRUCTIONS_OPEN, INSTRUCTIONS_CLOSE, splitInstructions } = require('../../shared/teammate');
 const { clip } = require('../transcript-clip');
 const { todoInput } = require('../../shared/plan');
 
@@ -99,6 +100,12 @@ const withoutPreface = (text) => {
   return preface ? text.slice(preface.length).trimStart() : text;
 };
 
+// A teammate's instructions ride ahead of an ACP agent's first message (see
+// shared/teammate.js). They name nothing about the chat, so its title starts
+// after them. Only here: a Claude or codex chat never carries the block, so a
+// message typed to one that looks like it is just a message.
+const titleOf = (text) => chatTitle(splitInstructions(withoutPreface(String(text || ''))).text);
+
 const within = (ms, promise) => new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error('timed out')), ms);
   promise.then(resolve, reject).finally(() => clearTimeout(timer));
@@ -116,6 +123,10 @@ function isPrefaceSlice(title) {
   return head.length >= MIN_PREFACE_HEAD && ACP_PREFACES.some((p) => squash(p).startsWith(head));
 }
 
+// The same cut, through a teammate's instructions rather than the preface:
+// the title is the start of what the teammate was told, not of the chat.
+const isInstructionsSlice = (title) => title.startsWith(INSTRUCTIONS_OPEN) && !title.includes(INSTRUCTIONS_CLOSE);
+
 const SESSION_ID = /^[A-Za-z0-9_-]{8,128}$/;
 
 // What OpenCode calls a session until its title model answers, and for good
@@ -126,8 +137,8 @@ function rowOf(s, dir) {
   if (!s?.sessionId) return null;
   const at = Date.parse(s.updatedAt) || 0;
   const raw = String(s.title || '');
-  if (isPrefaceSlice(raw) || PLACEHOLDER.test(raw)) return { id: s.sessionId, title: '', at, dir };
-  const title = chatTitle(withoutPreface(raw));
+  if (isPrefaceSlice(raw) || PLACEHOLDER.test(raw) || isInstructionsSlice(withoutPreface(raw))) return { id: s.sessionId, title: '', at, dir };
+  const title = titleOf(raw);
   if (!title) return null;
   return { id: s.sessionId, title: title.slice(0, TITLE_MAX), at };
 }
@@ -136,7 +147,7 @@ const firstUserTitle = (messages) => {
   for (const m of messages) {
     if (m.type !== 'user') continue;
     const block = m.message.content.find((b) => b.type === 'text');
-    const title = block && chatTitle(block.text);
+    const title = block && titleOf(block.text);
     if (title) return title.slice(0, TITLE_MAX);
   }
   return '';
