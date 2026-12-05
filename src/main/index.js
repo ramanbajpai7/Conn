@@ -54,6 +54,7 @@ const chatTeammates = require('./chat-teammates');
 const { Teammates, Refusal } = require('./teammates');
 const { Computers, MODES: COMPUTER_MODES, mountProblem, plainError: plainComputerError } = require('./computers');
 const { computerTool, computerGrants: makeComputerGrants, computerInstructions } = require('../shared/computer-tools');
+const { BROWSER_BY_ROUTE } = require('../shared/browser-tools');
 const { takesInstructions, splitInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
@@ -1471,6 +1472,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     learnCatalog();
   });
   agent.on('permission', (p) => send('agent:permission', { ...p, chat }));
+  agent.on('bridge-pass', (p) => { if (p?.tool) grantPass(chat, p.tool); });
   agent.on('mode', (m) => {
     if (m?.mode) chatPrefs.setMode(chat, m.mode);
     send('agent:mode', { ...m, chat });
@@ -1590,6 +1592,22 @@ const pageGrants = new Set();
 // that chat's later clicks and nothing else, and on computer_exec only that
 // exact command (computerGrant). Kept in memory only, never in a settings file.
 const computerGrants = makeComputerGrants();
+/* A conn computer or browser call an ACP agent's own card already asked
+   about: chat -> tool -> expiry. The person approved it there, so the bridge
+   lets the very next such call through once instead of asking again. One use
+   and a short window, because the ACP card cannot prove which call it was. */
+const bridgePasses = new Map();
+const PASS_MS = 30 * 1000;
+function grantPass(chat, tool) {
+  if (!bridgePasses.has(chat)) bridgePasses.set(chat, new Map());
+  bridgePasses.get(chat).set(tool, Date.now() + PASS_MS);
+}
+function takePass(chat, tool) {
+  const until = bridgePasses.get(chat)?.get(tool);
+  if (!until) return false;
+  bridgePasses.get(chat).delete(tool);
+  return until > Date.now();
+}
 const bridgePending = new Map();
 // Bridge batches still running, each with its chat, so Stop on the chat ends
 // them between steps: an agent's CLI need not cancel the call it stopped in.
@@ -1678,7 +1696,7 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
     if (!named || !chatProjects.has(named)) throw new Error('Only a teammate\'s chat can use its computer.');
     const verdict = decide(modeOfChat(named), tool, args);
     if (verdict.action === 'deny') throw refusal(tool, verdict);
-    if (verdict.action === 'ask' && !computerGrants.has(named, tool, args)) {
+    if (verdict.action === 'ask' && !computerGrants.has(named, tool, args) && !takePass(named, tool)) {
       const ok = await askBridge(named, tool, args, { reason: verdict.reason, signal });
       if (!ok) throw refusal(tool, { reason: `${tool} was not approved.` });
     }
@@ -1724,7 +1742,7 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   const mode = modeOfChat(chat);
   const verdict = decide(mode, tool, args);
   if (verdict.action === 'deny') throw refusal(tool, verdict);
-  if (ask || (verdict.action === 'ask' && !pageGrants.has(chat))) {
+  if (ask || (verdict.action === 'ask' && !pageGrants.has(chat) && !takePass(chat, BROWSER_BY_ROUTE.get(tool) || `browser_${tool}`))) {
     const ok = await askBridge(chat, tool, args, { reason: verdict.reason, signal, batch });
     if (!ok) throw refusal(tool, { reason: `browser_${tool} was not approved.` });
   }
@@ -2276,6 +2294,7 @@ function registerIpc() {
       chatPrefs.setMode(chat, mode);
       pageGrants.delete(chat);
       computerGrants.clear(chat);
+      bridgePasses.delete(chat);
     }
     const live = sessions.get(chat);
     if (!live) return { mode: chatPrefs.modeOf(chat, chosenMode) };

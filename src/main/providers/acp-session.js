@@ -160,12 +160,19 @@ function permissionOf(mode, call, ownCalls = new Map()) {
   // would ask twice. The same for a teammate's computer: the bridge asks, with
   // the command or the action on the card, by the same mode. Only for calls
   // that really are the conn server's: the bridge never sees anyone else's.
+  //
+  // But every name an ACP agent reports, title and rawInput alike, is one the
+  // agent chose, so a host tool can call itself mcp__conn__computer_exec. Ask
+  // therefore always shows this card; `bridgePass` tells main that approving
+  // it answers the bridge's own question too, so a real conn call is still
+  // asked about once, and a look-alike host tool is asked about at all.
   const pageChange = browser && !READS.has(browser);
   const computerInput = !!(own && computerTool(tool));
   let answer = 'card';
-  if (verdict.action === 'allow' || (verdict.action === 'ask' && (pageChange || computerInput))) answer = 'allow';
+  if (verdict.action === 'allow') answer = 'allow';
   else if (verdict.action === 'deny') answer = 'deny';
-  return { tool, input, verdict, answer };
+  const bridgePass = answer === 'card' && (pageChange || computerInput) ? tool : null;
+  return { tool, input, verdict, answer, bridgePass };
 }
 
 function toolOf(call) {
@@ -475,6 +482,7 @@ class AcpSession extends EventEmitter {
       return true;
     }
     entry.respond.result({ outcome: { outcome: 'selected', optionId: opt.optionId } });
+    if (entry.bridgePass && decision !== 'deny') this.emit('bridge-pass', { tool: entry.bridgePass });
     return true;
   }
 
@@ -624,7 +632,7 @@ class AcpSession extends EventEmitter {
 
   #permission(params, respond) {
     const call = params.toolCall || {};
-    const { tool, input, verdict, answer } = permissionOf(this.mode, call, this.ownCalls);
+    const { tool, input, verdict, answer, bridgePass } = permissionOf(this.mode, call, this.ownCalls);
     // OpenCode sends an edit's diff on the permission request and the finished
     // update only (opencode 2.0.15, scripts/fixtures/acp-real/opencode.json), so
     // the row would wait for the answer before it could show what it asks.
@@ -637,7 +645,7 @@ class AcpSession extends EventEmitter {
       return respond.result({ outcome: opt ? { outcome: 'selected', optionId: opt.optionId } : { outcome: 'cancelled' } });
     }
     const id = `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-    this.pending.set(id, { respond, options, tool, input });
+    this.pending.set(id, { respond, options, tool, input, bridgePass });
     this.emit('permission', { id, tool, input, reason: verdict.reason, agent: null, forId: call.toolCallId || null });
   }
 

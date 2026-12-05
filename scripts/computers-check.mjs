@@ -1040,7 +1040,16 @@ await check('finding-4-acp-trusts-names-not-titles', async () => {
   assert.equal(permissionOf('plan', probes[1][1]).answer, 'deny');
   assert.equal(permissionOf('ask', probes[2][1]).answer, 'card');
   // The conn server's own calls still go straight to the bridge, which asks.
-  assert.equal(permissionOf('ask', { kind: 'other', title: 'mcp__conn__computer_exec', rawInput: {} }).answer, 'allow');
+  // A conn name is still a name the agent chose, so Ask shows the ACP card;
+  // approving it hands the bridge a one-shot pass for that tool instead of a
+  // silent allow that a look-alike host tool could ride.
+  const claimed = permissionOf('ask', { kind: 'other', title: 'mcp__conn__computer_exec', rawInput: {} });
+  assert.equal(claimed.answer, 'card');
+  assert.equal(claimed.bridgePass, 'computer_exec');
+  assert.equal(permissionOf('ask', { kind: 'execute', title: 'mcp__conn__computer_exec', rawInput: {} }).bridgePass, null);
+  const index = fs.readFileSync(new URL('../src/main/index.js', import.meta.url), 'utf8');
+  assert.match(index, /!takePass\(named, tool\)/, 'the bridge spends a pass instead of asking again');
+  assert.match(index, /bridgePasses\.get\(chat\)\.delete\(tool\)/, 'a pass is used once');
   assert.equal(permissionOf('plan', { kind: 'other', title: 'conn-computer_screenshot', rawInput: {} }).answer, 'allow');
   assert.equal(permissionOf('plan', { kind: 'other', title: 'conn-computer_click', rawInput: {} }).answer, 'deny');
   // Copilot's real shape: the row names the conn tool, the request only its
