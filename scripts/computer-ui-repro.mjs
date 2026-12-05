@@ -206,7 +206,7 @@ try {
   check('the strip keeps its height', screenHeight === browserHeight, `${screenHeight} then ${browserHeight}`);
   const box = await bounds(s).catch((e) => ({ match: false, error: e.message }));
   check('the preview is placed in its box', box.match === true, box);
-  await click(s, 'css=section#right [role=tab][title=Screen]');
+  await click(s, 'css=section#right [role=tab][title=Computer]');
   await until(() => inPage(`!document.querySelector('#computer-view')?.hidden`), 4000);
   await sleep(800);
   // Main's own view of it: no page view is shown over the Screen tab's box.
@@ -300,7 +300,7 @@ try {
   check('the thumbnail refreshes while the panel is on screen', !!refreshed && (await thumbCalls()) > callsShown, { firstAt, now: await cardNow(), calls: await thumbCalls() });
   await snap('side-panel');
   // Hidden behind the Screen tab, the panel asks for nothing.
-  await click(s, 'css=section#right [role=tab][title=Screen]');
+  await click(s, 'css=section#right [role=tab][title=Computer]');
   await sleep(400);
   const callsHidden = await thumbCalls();
   await sleep(12500);
@@ -386,7 +386,7 @@ try {
   await inPage(`window.conn.settings.set({ appearance: { theme: 'light' } })`);
   await sleep(1200);
   await snap('side-panel-light');
-  await click(s, 'css=section#right [role=tab][title=Screen]');
+  await click(s, 'css=section#right [role=tab][title=Computer]');
   await until(() => inPage(`document.querySelector('[data-slot=computer-screen]')?.dataset.link === 'live'`), 10000);
 
   // Settings' Computer section, with this run's computer listed.
@@ -397,7 +397,7 @@ try {
   await snap('settings-computer');
   await inPage(`window.connChat.settings()`);
   await sleep(600);
-  await click(s, 'css=section#right [role=tab][title=Screen]').catch(() => {});
+  await click(s, 'css=section#right [role=tab][title=Computer]').catch(() => {});
 
   // (h) Dark.
   await inPage(`window.conn.settings.set({ appearance: { theme: 'dark' } })`);

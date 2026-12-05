@@ -234,7 +234,8 @@ try {
 
   if (want('X')) {
   // ---- X: refused ----------------------------------------------------------
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await pick('claude');
   await send('inj X1 ECHO');
@@ -258,7 +259,8 @@ try {
   // ---- U: unanswered, then a death -----------------------------------------
   for (const mode of ['hang', 'die']) {
     const tag = mode === 'hang' ? 'U' : 'D';
-    await click(s, 'New chat');
+    await click(s, 'New');
+    await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
     await sleep(800);
     await pick('claude');
     await send(`inj ${tag}1 GOLF`);
@@ -315,7 +317,8 @@ try {
   // ---- F: a failed turn after the handoff went, then Retry ------------------
   // A new chat on Claude, unless the one on screen is the window's first, still blank.
   if ((await transcript()).length) {
-    await click(s, 'New chat');
+    await click(s, 'New');
+    await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
     await sleep(800);
     await pick('claude');
   }

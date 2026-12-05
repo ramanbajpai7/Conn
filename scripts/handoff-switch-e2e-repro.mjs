@@ -138,7 +138,8 @@ try {
   await shot(s, path.join(SHOTS, 'e2e-02-reopened.png'));
 
   // A plain chat opened from the rail and then switched must still fold into one row.
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await send('e2e plain LIMA');
   await waitReply('heard: e2e plain LIMA');
@@ -158,7 +159,8 @@ try {
 
   // The same the other way: a ChatGPT chat reopened from the rail, switched to
   // Claude, whose new session reports ready while the send is still settling.
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await pick('ChatGPT', CODEX);
   await send('e2e codex plain OSCAR');

@@ -135,8 +135,6 @@ const LAYERS = [
   'dropdown-menu-sub-content',
   'select-content',
   'context-menu-content',
-  'menubar-content',
-  'menubar-sub-content',
   'sheet-overlay',
   'sheet-content',
 ].map((slot) => `[data-slot="${slot}"]`)
@@ -152,7 +150,6 @@ const TRIGGERS = [
   'dropdown-menu-trigger',
   'select-trigger',
   'context-menu-trigger',
-  'menubar-trigger',
   'sheet-trigger',
 ].map((slot) => `[data-slot="${slot}"]`).join(',');
 

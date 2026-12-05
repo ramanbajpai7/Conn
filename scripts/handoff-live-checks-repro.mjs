@@ -82,7 +82,7 @@ const pick = async (provider) => {
   else if (provider === 'codex') await click(s, CODEX);
   else await click(s, 'Best for everyday, complex tasks', { wait: 1500 }).catch(() => click(s, 'Opus 5.5 (stand-in)'));
 };
-const newChat = async () => { await click(s, 'New chat'); await sleep(800); };
+const newChat = async () => { await click(s, 'New'); await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)'); await sleep(800); };
 const openRow = async (title, nth = 0) => {
   const at = await page(`(() => { const li = [...document.querySelectorAll('li[data-sidebar=menu-item]')].filter((e) => e.innerText.split('\\n')[0] === ${JSON.stringify(title)}); const r = li[${nth}].getBoundingClientRect(); return Math.round(r.x + 60) + ',' + Math.round(r.y + r.height / 2); })()`);
   await click(s, `xy=${at}`);

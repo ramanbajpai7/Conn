@@ -117,7 +117,8 @@ async function main() {
 
     // A chat opened again draws only its latest rows, so its first turns are
     // not on the page until asked for.
-    await click(s, 'New chat');
+    await click(s, 'New');
+    await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
     await say(s, 'Short one.', { prompt: 'a short chat' });
     const short = await until(async () => { const now = await state(); return now.rows.length === 0 && now.ticks.length === 0 && now; }, 4000);
     check('a-short-chat-has-no-outline-or-ticks', !!short, J(await state()));

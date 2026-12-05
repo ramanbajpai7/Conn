@@ -151,7 +151,8 @@ try {
   await sw('claude', 'one FOXTROT', 'reopened, ChatGPT to Claude');
 
   // Chat two: starts on ChatGPT, switched, reopened, switched to Copilot.
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await openPicker();
   await hover(s, 'ChatGPT');
@@ -194,7 +195,8 @@ try {
   await sw('codex', 'fork MIKE', 'reopened fork, Claude to ChatGPT');
 
   // A plain Claude chat, reopened, switched; then a fresh Copilot chat to Claude.
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await openPicker();
   await hover(s, 'Claude');
@@ -208,7 +210,8 @@ try {
   await openRow('three NOVEMBER');
   await sw('codex', 'three OSCAR', 'reopened plain, Claude to ChatGPT');
 
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await pick('copilot');
   await send('four PAPA');

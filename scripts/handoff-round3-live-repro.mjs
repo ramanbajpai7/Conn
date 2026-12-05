@@ -90,7 +90,7 @@ const pick = async (provider) => {
   else { await key(s, 'Right'); await sleep(300); await key(s, 'Enter'); }
   await sleep(2500);
 };
-const newChat = async () => { await click(s, 'New chat'); await sleep(800); };
+const newChat = async () => { await click(s, 'New'); await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)'); await sleep(800); };
 // A new chat follows the last pick; on a fresh boot it is Claude with nothing
 // picked yet ("Pick a model"), before the app has learned Claude's real list.
 const toClaude = async () => {

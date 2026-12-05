@@ -82,7 +82,7 @@ const claudeFile = (id) => {
   for (const d of fs.readdirSync(dir)) if (fs.existsSync(path.join(dir, d, `${id}.jsonl`))) return path.join(dir, d, `${id}.jsonl`);
   return null;
 };
-const newChat = async () => { await click(s, 'New chat'); await sleep(800); };
+const newChat = async () => { await click(s, 'New'); await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)'); await sleep(800); };
 const deleteRow = async (title) => {
   await hover(s, title);
   await click(s, `Delete ${title}`);

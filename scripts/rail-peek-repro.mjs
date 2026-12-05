@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /* The rail peek, end to end through handoff-harness.mjs: the real claude CLI
    against the stand-in API, Xvfb, a throwaway HOME. The pointer moves through
-   the X server, so the title bar's drag region and the native preview get the
-   say they get for a person.
+   the X server, so the chat header's drag region gets the say it gets for a
+   person.
 
-   - With the rail put away, resting on its button floats the rail and the chat
-     column keeps its width.
+   - With the list put away, resting on the chat header's Sessions button
+     floats the list at the sheet's left edge and the chat column keeps its
+     width.
    - Picking another chat in the peek opens it and closes the peek.
    - A row's menu opened in the peek keeps it open, with the pointer on the
      menu and with it off both.
    - Rename, Delete and the New-chat picker, opened from the peek and confirmed
-     with the pointer off the panel, let it go once their dialog closes, and at
-     full width the page is live again after.
-   - Over a full-width preview the page is live first, freezes under the peek,
-     and comes back after it.
+     with the pointer off the panel, let it go once their dialog closes.
+   At full width the chat, and its header with the button, are put away, so
+   there is no peek to test there.
    Screenshots go to SHOT_DIR (default /tmp/rail-peek-verify). */
 import { drive, safeBoot, watchNet, cleanupShims, providerAddresses } from './handoff-harness.mjs';
 import { execFileSync, spawn } from 'node:child_process';
@@ -23,7 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { stop, click, key, type, shot, evaluate, bounds } = drive;
+const { stop, click, key, type, shot, evaluate } = drive;
 const SHOTS = process.env.SHOT_DIR || '/tmp/rail-peek-verify';
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -83,7 +83,7 @@ const send = async (text) => {
 };
 const waitText = (needle, ms = 60000) => until(() => page(`document.body.innerText.includes(${J(needle)})`), ms);
 const center = (sel) => page(`(() => { const r = document.querySelector(${J(sel)})?.getBoundingClientRect(); return r ? [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] : null; })()`);
-const BUTTON = '#titlebar button[title^="Sessions"]';
+const BUTTON = 'section#agent button[title^="Sessions"]';
 const PEEK = '[data-slot="popover-content"]';
 const NESTED = '[data-state="open"]:is([data-slot$="menu-content"], [data-slot="dialog-content"])';
 const layerOpen = () => page(`!!document.querySelector('${NESTED}')`);
@@ -99,6 +99,12 @@ const peekOpen = () => page(`!!document.querySelector('${PEEK}[data-state="open"
 const agentWidth = () => page("Math.round(document.querySelector('section#agent').getBoundingClientRect().width)");
 const activeTitle = () => page(`document.querySelector('[data-panel] [data-activity][data-active="true"]')?.title ?? null`);
 const peekBox = () => page(`JSON.stringify(document.querySelector('${PEEK}')?.getBoundingClientRect() ?? null)`).then(JSON.parse);
+const sheetBox = () => page("JSON.stringify(document.querySelector('#sheet').getBoundingClientRect())").then(JSON.parse);
+// The list's "+" menu, then its New chat.
+const newChat = async () => {
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
+};
 
 // When the pointer reached the button or left the panel, and when the peek
 // opened or closed, by the page's own clock. The X moves take their own time,
@@ -127,9 +133,8 @@ const AWAY = [1100, 600];
 const DIALOG = '[data-slot="dialog-content"][data-state="open"]';
 const chatRows = () => page(`JSON.stringify([...document.querySelectorAll('[data-panel] [data-activity]')].map((e) => [e.title, e.getAttribute('data-active') === 'true']))`).then(JSON.parse);
 const dockedTitles = () => chatRows().then((rows) => rows.map(([title]) => title));
-const pageLive = async () => !(await page("!!document.querySelector('#paneslot .pane-still')")) && await main('globalThis.__previewBoxes().some((b) => b.width > 1000)');
 
-const throughDialog = async (name, { openDialog, confirm, fullWidth = false }) => {
+const throughDialog = async (name, { openDialog, confirm }) => {
   const btn = await center(BUTTON);
   await glide(AWAY, btn);
   await sleep(500);
@@ -141,7 +146,7 @@ const throughDialog = async (name, { openDialog, confirm, fullWidth = false }) =
   await glide(from, AWAY, 8);
   await sleep(900);
   check(`${name}: dialog holds the peek with the pointer off it`, await peekOpen());
-  await snap(`${fullWidth ? 'g' : 'f'}-${name}-dialog-holds-peek`);
+  await snap(`f-${name}-dialog-holds-peek`);
   await confirm();
   await sleep(1000);
   check(`${name}: dialog closed`, !(await layerOpen()));
@@ -150,8 +155,7 @@ const throughDialog = async (name, { openDialog, confirm, fullWidth = false }) =
   // slip on a busy machine. Stuck, it was the rest of the run: seconds.
   const gap = await lastGap('unlayer', 'close');
   check(`${name}: within a grace of the dialog closing`, gap !== null && gap >= 0 && gap < 1000, `${gap} ms`);
-  if (fullWidth) check(`${name}: page live again after`, !!(await until(pageLive, 3000)));
-  await snap(`${fullWidth ? 'g' : 'f'}-${name}-peek-closed`);
+  await snap(`f-${name}-peek-closed`);
 };
 
 // A row's context menu through the X server, then one of its items.
@@ -168,8 +172,7 @@ const rowMenuItem = async (title, item) => {
   return at;
 };
 
-const rename = (title, to, fullWidth) => throughDialog(`rename${fullWidth ? '-full-width' : ''}`, {
-  fullWidth,
+const rename = (title, to) => throughDialog('rename', {
   openDialog: () => rowMenuItem(title, '^Rename'),
   // Enter in the field, the pointer still off the panel.
   confirm: async () => {
@@ -178,8 +181,7 @@ const rename = (title, to, fullWidth) => throughDialog(`rename${fullWidth ? '-fu
   },
 });
 
-const remove = (title, fullWidth) => throughDialog(`delete${fullWidth ? '-full-width' : ''}`, {
-  fullWidth,
+const remove = (title) => throughDialog('delete', {
   openDialog: () => rowMenuItem(title, '^Delete'),
   // The dialog's own button, which is off the panel.
   confirm: async () => {
@@ -190,10 +192,9 @@ const remove = (title, fullWidth) => throughDialog(`delete${fullWidth ? '-full-w
   },
 });
 
-const pickFolder = (fullWidth) => throughDialog(`new-chat-picker${fullWidth ? '-full-width' : ''}`, {
-  fullWidth,
+const pickFolder = () => throughDialog('new-chat-picker', {
   openDialog: async () => {
-    const row = await spot(PEEK, 'button', '^New chat');
+    const row = await spot(PEEK, 'button', '^New$');
     await glide([130, 300], row, 4);
     const at = await spot(PEEK, '[aria-label="New chat in…"]');
     await glide(row, at, 2);
@@ -216,12 +217,12 @@ try {
   // Two chats to move between.
   await send('say: alpha reply');
   check('first chat answers', !!(await waitText('alpha reply')));
-  await click(s, 'New chat');
+  await newChat();
   await sleep(800);
   await send('say: bravo reply');
   check('second chat answers', !!(await waitText('bravo reply')));
   for (const name of ['charlie', 'delta']) {
-    await click(s, 'New chat');
+    await newChat();
     await sleep(800);
     await send(`say: ${name} reply`);
     check(`${name} chat answers`, !!(await waitText(`${name} reply`)));
@@ -230,7 +231,7 @@ try {
   const before = await activeTitle();
   console.log(`active ${before}`);
 
-  // (a) Put the rail away, then rest on its button.
+  // (a) Put the list away, then rest on the header's Sessions button.
   await key(s, 'Ctrl+B');
   await sleep(600);
   check('rail is collapsed', !(await page("document.querySelector('[data-panel]').getBoundingClientRect().width > 4")));
@@ -242,7 +243,8 @@ try {
   const openGap = await lastGap('enter', 'open');
   check('it waits the open delay first', openGap >= 140 && openGap < 400, `${openGap} ms`);
   const box = await peekBox();
-  check('peek sits at the left edge under the title bar, full height', box && box.x === 0 && Math.round(box.width) === 262 && box.y > 30 && box.height > 700, box);
+  const sheet = await sheetBox();
+  check('peek sits at the sheet\'s left edge, its full height', box && Math.abs(box.x - sheet.x) <= 1 && Math.round(box.width) === 280 && Math.abs(box.y - sheet.y) <= 1 && Math.abs(box.height - sheet.height) <= 2, { box, sheet });
   check('chat column width unchanged under the peek', (await agentWidth()) === widthClosed, { before: widthClosed, after: await agentWidth() });
   check('focus stays out of the peek', !(await page(`document.querySelector('${PEEK}').contains(document.activeElement)`)));
   await snap('a-peek-open-on-hover');
@@ -328,21 +330,24 @@ try {
   await glide([130, 300], [900, 450]);
   await sleep(600);
 
-  // Off the button along the title bar, which is the window's drag region.
+  // Off the button along the chat header, which is a drag region. The gap
+  // between the button and the centred pill is empty header.
+  const header = [btn[0] + 160, btn[1]];
   await glide([900, 450], btn);
   await sleep(500);
   check('open again for the drag region pass', await peekOpen());
-  await glide(btn, [640, btn[1]], 8);
+  await glide(btn, header, 8);
   await sleep(800);
-  check('leaving into the title bar drag region closes it', !(await peekOpen()));
+  check('leaving into the header drag region closes it', !(await peekOpen()));
 
-  // Keyboard: Tab onto the button, the first stop in the window, opens it, Tab
-  // again enters it, Escape closes it.
-  await glide([640, btn[1]], [900, 450]);
+  // Keyboard: Tab through the spaces rail onto the button opens it, Tab again
+  // enters it, Escape closes it.
+  await glide(header, [900, 450]);
   await page('document.activeElement.blur(), 1');
-  await key(s, 'Tab');
+  const onButton = () => page(`document.activeElement === document.querySelector('${BUTTON}')`);
+  for (let i = 0; i < 20 && !(await onButton()); i++) await key(s, 'Tab');
   await sleep(500);
-  check('keyboard focus on the button opens the peek', await peekOpen() && await page(`document.activeElement === document.querySelector('${BUTTON}')`));
+  check('keyboard focus on the button opens the peek', await peekOpen() && await onButton());
   await key(s, 'Tab');
   await sleep(300);
   const inside = await page(`(() => { const a = document.activeElement; return document.querySelector('${PEEK}')?.contains(a) ? a.innerText.trim() || a.title : null; })()`);
@@ -368,82 +373,25 @@ try {
   }
   await glide(AWAY, [900, 450]);
 
-  // Docking: the click still docks, and the peek goes at once.
+  // Docking: the peek lies over the button (it floats where the docked list
+  // would sit), so the chord docks it, and the peek goes at once.
   await glide([900, 450], btn);
   await sleep(500);
-  check('peek open before the dock click', await peekOpen());
-  await click(s, `xy=${btn[0]},${btn[1]}`);
+  check('peek open before docking', await peekOpen());
+  await key(s, 'Ctrl+B');
   await sleep(150);
-  check('clicking docks the rail', await page('document.querySelector("[data-panel]").getBoundingClientRect().width > 100'));
+  check('Ctrl+B docks the list', await page('document.querySelector("[data-panel]").getBoundingClientRect().width > 100'));
   check('docking hides the peek at once', !(await page(`!!document.querySelector('${PEEK}')`)));
+  // Docked, the button moves right with the chat column.
+  const docked = await center(BUTTON);
+  await glide(btn, docked);
   await sleep(600);
   check('hover does nothing while docked', !(await peekOpen()));
-  await click(s, `xy=${btn[0]},${btn[1]}`);
+  await click(s, `xy=${docked[0]},${docked[1]}`);
   await sleep(700);
+  check('clicking the button puts the list away', !(await page('document.querySelector("[data-panel]").getBoundingClientRect().width > 4')));
   check('undocking does not bring the peek back on its own', !(await peekOpen()));
-  await glide(btn, [900, 450]);
-
-  // (c) A browser tab at full width.
-  await key(s, 'Ctrl+Shift+T');
-  await sleep(1500);
-  await type(s, 'node server.mjs', { enter: true });
-  const url = await until(() => page("(document.querySelector('#terms')?.innerText.match(/http:\\/\\/localhost:\\d+\\//) || [])[0] || null"), 20000);
-  check('shop server is up', !!url, url);
-  // The server toast sits on the pane at full width and freezes it by itself,
-  // so it has to be gone before anything here says what froze the page.
-  const toastUp = () => page("document.body.innerText.includes('Local server detected')");
-  await until(toastUp, 10000);
-  for (let i = 0; i < 5 && await toastUp(); i++) {
-    await click(s, 'Ignore', { native: true }).catch(() => {});
-    await until(async () => !(await toastUp()), 3000);
-  }
-  check('server toast dismissed', !(await toastUp()));
-  await key(s, 'Ctrl+Shift+B');
-  await sleep(1200);
-  await click(s, 'css=#url');
-  await type(s, url, { enter: true });
-  await until(() => main("(() => { const w = electron.webContents.getAllWebContents().find((c) => /localhost:\\d+/.test(c.getURL())); return !!w && !w.isLoading(); })()"), 20000);
-  await sleep(1000);
-  await click(s, 'css=button:has(svg.lucide-ellipsis-vertical)');
-  await sleep(400);
-  await click(s, 'Preview at full width');
-  await sleep(1500);
-  const slot = await page("JSON.stringify(document.querySelector('#paneslot').getBoundingClientRect())").then(JSON.parse);
-  // The floating chat box is a view of its own; the page is the wide one.
-  const pageShown = () => main('globalThis.__previewBoxes().some((b) => b.width > 1000)');
-  check('page live before the peek', !!(await until(pageLive, 5000)), { still: await page("!!document.querySelector('#paneslot .pane-still')"), shown: await pageShown() });
-  check('pane is at full width from the left edge', slot.x < 10 && slot.width > 1300, slot);
-  check('rail collapsed at full width', !(await page('document.querySelector("[data-panel]").getBoundingClientRect().width > 4')));
-  await snap('c0-full-width-before');
-  await glide([900, 450], btn);
-  await sleep(1200);
-  check('peek opens over the full-width page', await peekOpen());
-  check('page frozen under the peek', await page("!!document.querySelector('#paneslot .pane-still')"));
-  check('native page view hidden under the peek', !(await pageShown()));
-  await snap('c1-full-width-peek-over-frozen-page');
-  // Into the panel, across the frozen page.
-  await glide(btn, [130, 400], 10);
-  await sleep(600);
-  check('peek holds while the pointer is on it over the page', await peekOpen());
-  await glide([130, 400], [900, 450], 8);
-  await sleep(1200);
-  check('peek closes after leaving over the page', !(await peekOpen()));
-  check('page comes back after', !(await page("!!document.querySelector('#paneslot .pane-still')")));
-  check('native page view showing again', await pageShown());
-  const b = await bounds(s);
-  check('preview bounds match the slot after', b.match, b);
-  await snap('c2-full-width-page-back');
-
-  // The same dialogs over the full-width page.
-  {
-    const rows = await chatRows();
-    const [keep, drop] = rows.filter(([, active]) => !active).map(([t]) => t);
-    await rename(keep, 'renamed at full width', true);
-    check('rename at full width took', (await dockedTitles()).includes('renamed at full width'), await dockedTitles());
-    await remove(drop, true);
-    check('delete at full width took', !(await dockedTitles()).includes(drop), await dockedTitles());
-    await pickFolder(true);
-  }
+  await glide(docked, [900, 450]);
 
   console.log(`peek log ${await page('JSON.stringify(window.__peek)')}`);
   const traffic = net.stop();

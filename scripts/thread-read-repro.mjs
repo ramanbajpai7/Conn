@@ -198,7 +198,8 @@ try {
     { before: markOf(readA?.text), after: markOf(readA2?.text), chat: serverA2?.env?.CONN_CHAT });
 
   // ---------------------------------------------------------------- B. into Claude
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   const b = await startChat('codex', 'Into claude');
   check('B: codex answers six long asks', await fill(b, 'thrB', 'codex heard: '));

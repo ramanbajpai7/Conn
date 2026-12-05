@@ -231,23 +231,24 @@ async function main() {
     check('finishing-on-screen-draws-no-dot', !!(await rowIs(FIRST, { activity: 'idle', dot: false })), J(await row(FIRST)));
     check('finishing-on-screen-raises-no-toast', (await toasts()).length === 0, J(await toasts()));
 
+    // The spaces rail's buttons are icons, so they are named by their labels.
     const foot = await evaluate(s, `(() => {
-      const foot = document.querySelector('[data-slot="rail-foot"]');
-      const names = (el) => [...el.querySelectorAll('button')].map((b) => b.textContent.trim());
+      const foot = document.querySelector('#spaces [data-slot="rail-foot"]');
+      const names = (el) => [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.textContent.trim());
       return { foot: foot ? names(foot) : null, header: names(document.querySelector('[data-sidebar="header"]')) };
     })()`);
     check(
-      'customize-and-usage-sit-at-the-foot',
+      'customize-and-usage-sit-at-the-foot-of-the-spaces-rail',
       !!foot.foot && foot.foot.includes('Customize') && foot.foot.includes('Usage') && !foot.header.includes('Customize') && !foot.header.includes('Usage'),
       J(foot),
     );
 
     await click(s, 'Usage');
-    const usage = await until(() => evaluate(s, `document.querySelector('[role="dialog"]')?.innerText.includes('Tokens per day') || null`));
-    check('usage-opens-its-dialog', !!usage, 'no Usage dialog after clicking Usage');
+    const usage = await until(() => evaluate(s, `document.querySelector('[data-slot="usage-page"]')?.innerText.includes('Tokens per day') || null`));
+    check('usage-opens-its-page', !!usage, 'no Usage page after clicking Usage');
     await key(s, 'Escape');
     await click(s, 'Customize');
-    const customize = await until(() => evaluate(s, `/MCP servers/.test(document.querySelector('#agent-root')?.innerText || '') || null`));
+    const customize = await until(() => evaluate(s, `/MCP servers/.test(document.querySelector('[data-slot="customize-page"]')?.innerText || '') || null`));
     check('customize-opens-its-page', !!customize, 'no Customize page after clicking Customize');
   } finally {
     await stop(s).catch((e) => console.log(`stop: ${e.message}`));
