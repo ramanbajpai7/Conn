@@ -58,15 +58,29 @@ let started = false;
 export function loadTeammates() {
   if (started || !window.conn?.teammates) return;
   started = true;
+  /* Only a real list counts as loaded. A failed read is not an empty team:
+     taken as one, the window would turn every open teammate chat back into a
+     plain one and forget whose it was. So a failure leaves the state as it
+     was and asks again, and a list main pushes on a change lands either way. */
   const apply = (list) => {
-    state.list = Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) return;
+    state.list = list;
     state.loaded = true;
     changed();
     // The rail sorts chats under teammates, so a teammate that came or went
     // moves rows between its sections.
     window.connRail?.refresh?.();
   };
-  window.conn.teammates.list().then(apply).catch(() => apply([]));
+  let wait = 500;
+  const ask = () => window.conn.teammates.list().then((list) => {
+    if (!Array.isArray(list)) throw new Error('not a list');
+    apply(list);
+  }).catch(() => {
+    if (state.loaded) return;
+    setTimeout(ask, wait);
+    wait = Math.min(wait * 2, 30000);
+  });
+  ask();
   window.conn.teammates.onChange(apply);
   const models = (d) => {
     if (!d?.models?.length) return;

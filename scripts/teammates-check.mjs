@@ -193,6 +193,16 @@ check('what main will not take from the window', () => {
   assert.throws(() => team.create({ name: 'Odd', dir: DIR, provider: 'not-an-agent' }), (e) => e instanceof Refusal && !!e.fields.provider);
   const long = 'x'.repeat(shared.NAME_MAX + 1);
   assert.throws(() => team.create({ name: long, dir: DIR }), (e) => e instanceof Refusal && /Keep the name to/.test(e.fields.name), 'a long name is refused, not cut');
+  // One unit everywhere: characters. Fifty emoji are 100 UTF-16 units; they
+  // used to pass the check and be cut to 32, sometimes half a pair.
+  assert.throws(() => team.create({ name: '😀'.repeat(shared.NAME_MAX + 1), dir: DIR }), (e) => e instanceof Refusal && /Keep the name to/.test(e.fields.name));
+  const emoji = team.create({ name: '😀'.repeat(50), dir: DIR });
+  assert.equal(emoji.name, '😀'.repeat(50), 'a name within the limit in characters is kept whole');
+  assert.equal(team.create({ name: '😀'.repeat(shared.NAME_MAX), dir: DIR }).name, '😀'.repeat(shared.NAME_MAX), 'the limit itself, in emoji');
+  const read = shared.normalize({ id: 'tm_abcdef99', name: '😀'.repeat(shared.NAME_MAX + 7), dir: DIR });
+  assert.equal(Array.from(read.name).length, shared.NAME_MAX, 'a hand-edited long name is cut to the limit in characters');
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|(?:[^\ud800-\udbff]|^)[\udc00-\udfff]/.test(read.name), 'and never in the middle of one');
+  assert.equal(shared.clip('a😀b', 2), 'a😀');
   assert.equal(team.create({ name: 'Bartholomew Maximilian Featherstonehaugh-Smythe', dir: DIR }).name.length, 47);
   assert.deepEqual(shared.AGENTS.slice().sort(), require(path.join(ROOT, 'src/main/providers/index.js')).PROVIDER_IDS.slice().sort(), 'the shared list of agents is main\'s');
   fs.rmSync(fresh('main/teammates.js').FILE);
@@ -273,9 +283,58 @@ check('instructions-preamble-round-trips-and-titles-skip-it', () => {
   // the block; see providers/acp-history.js.
 });
 
+check('export drops the block only from a message an ACP agent was sent', () => {
+  const { toMarkdown } = fresh('main/chat-export.js');
+  const t = fresh('shared/teammate.js');
+  const said = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const acp = said(t.withInstructions('hello there', 'Answer in one line.'));
+  const typed = said('<conn-instructions>x</conn-instructions> hi');
+  const md = toMarkdown({ title: 't', messages: [acp, typed], instructionsIn: (m) => m === acp });
+  assert.ok(md.includes('hello there') && !md.includes('Answer in one line.'), 'the ACP preamble is left out');
+  assert.ok(md.includes('<conn-instructions>x</conn-instructions> hi'), 'a Claude message that looks like one is kept as typed');
+  const plain = toMarkdown({ title: 't', messages: [typed] });
+  assert.ok(plain.includes('x</conn-instructions> hi'), 'by default nothing is split');
+});
+
 check('only-claude-and-codex-take-instructions-natively', () => {
   assert.deepEqual(['claude', 'codex', 'cursor', 'grok', 'opencode', 'copilot'].filter(shared.takesInstructions), ['claude', 'codex']);
 });
+
+// A failed read of the team is not an empty team. Taken as one, the window
+// would turn every open teammate chat into a plain one.
+{
+  await import('./renderer-esm.mjs');
+  let calls = 0;
+  let pushed = null;
+  globalThis.window = {
+    conn: {
+      teammates: {
+        list: () => { calls += 1; return calls === 1 ? Promise.reject(new Error('ipc down')) : Promise.resolve([{ id: 'tm_abcdef12', name: 'Ada' }]); },
+        onChange: (fn) => { pushed = fn; },
+      },
+      agent: { models: () => Promise.resolve({ models: [] }) },
+    },
+  };
+  const store = await import('../src/renderer/ui/shell/teammates-store.js');
+  store.loadTeammates();
+  await new Promise((r) => setTimeout(r, 50));
+  check('a failed read leaves the team unloaded', () => {
+    assert.equal(store.teammatesState().loaded, false);
+    assert.deepEqual(store.teammatesState().list, []);
+  });
+  await new Promise((r) => setTimeout(r, 700));
+  check('and is asked again until it loads', () => {
+    assert.equal(calls, 2);
+    assert.equal(store.teammatesState().loaded, true);
+    assert.equal(store.teammateById('tm_abcdef12')?.name, 'Ada');
+  });
+  check('a list pushed by main lands either way, and junk does not', () => {
+    pushed([{ id: 'tm_abcdef34', name: 'Bob' }]);
+    assert.equal(store.teammateById('tm_abcdef34')?.name, 'Bob');
+    pushed(null);
+    assert.equal(store.teammateById('tm_abcdef34')?.name, 'Bob');
+  });
+}
 
 fs.rmSync(home, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failures.length} failed`);
