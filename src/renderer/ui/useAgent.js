@@ -598,6 +598,18 @@ export function useAgent() {
       if (!chat || !msg) return;
       // Everything a subagent does carries the Agent call that started it.
       const parent = msg.parent_tool_use_id || null;
+      /* Conn's own compaction (phase 5b) runs as a turn the person never
+         typed: it draws no prompt, no reply and no turn end, only its seam
+         line when main says it is done. What it spent still counts. */
+      if (chatsRef.current.find((c) => c.key === chat)?.compacting) {
+        if (msg.type === 'result' || (msg.type === 'stream_event' && msg.event?.type?.startsWith('message_'))) {
+          edit(chat, (c) => ({ ...c, usage: account(c.usage, msg) }));
+        } else if (msg.type === 'system' && msg.subtype === 'compact_boundary') {
+          const post = msg.compact_metadata?.post_tokens;
+          if (post) edit(chat, (c) => ({ ...c, usage: { ...c.usage, context: post } }));
+        }
+        return;
+      }
       const st = streamOf(chat, parent);
 
       if (msg.type === 'stream_event') {
@@ -666,8 +678,8 @@ export function useAgent() {
             id: uid('k'),
             kind: 'note',
             text: pre && post
-              ? `context compacted, ${Math.round(pre / 1000)}k down to ${Math.round(post / 1000)}k`
-              : `context compacted${trigger === 'manual' ? '' : ' automatically'}`,
+              ? `context compacted${trigger === 'auto' ? ` automatically by ${labelOf(c.provider)}` : ''}, ${Math.round(pre / 1000)}k down to ${Math.round(post / 1000)}k`
+              : `context compacted${trigger === 'manual' ? '' : ` automatically by ${labelOf(c.provider)}`}`,
           }],
         }));
         return;
@@ -963,6 +975,51 @@ export function useAgent() {
       conn().agent.phoneTurnTaken?.(id, { ok: true });
     }) ?? (() => {}));
 
+    /* Main moved this chat to a fresh session of the same agent (phase 5b,
+       section 8.4). The message going now is the first of a new stretch: a
+       segment opens with no session yet, marked rolled so the old session is
+       never resumed again, and the handoff row above the message draws as
+       the seam. */
+    offs.push(conn().session?.onRollover?.(({ chat, why, provider: on, carried, total, turns, idleFor } = {}) => {
+      if (!chat) return;
+      edit(chat, (c) => {
+        const at = c.items.findLastIndex((it) => it.kind === 'user' && !it.parent);
+        const from = at < 0 ? c.items.length : at;
+        const segs = c.segments?.length ? c.segments.slice() : [{ provider: c.provider, session: c.session, from: 0 }];
+        const last = segs.length - 1;
+        segs[last] = { ...segs[last], session: c.session || segs[last].session, context: c.usage?.context || 0 };
+        segs.push({ provider: on || c.provider, session: null, rolled: true, from, cut: 0 });
+        const row = {
+          id: uid('h'), kind: 'handoff', scope: 'rollover', why, turns, carried, total, method: 'inline',
+          from: labelOf(on || c.provider), to: labelOf(on || c.provider), ...(idleFor && { after: idleFor }),
+        };
+        return {
+          ...c,
+          session: null,
+          segments: segs,
+          usage: { ...c.usage, context: 0 },
+          items: [...c.items.slice(0, from), row, ...c.items.slice(from)],
+        };
+      });
+    }) ?? (() => {}));
+
+    // Conn's compaction started (nothing it says is drawn meanwhile) or
+    // ended, and a rollover that could not be built: the seam line.
+    offs.push(conn().session?.onShrunk?.(({ chat, phase, ...rest } = {}) => {
+      if (!chat) return;
+      if (phase === 'start') {
+        edit(chat, (c) => ({ ...c, compacting: true }));
+        return;
+      }
+      edit(chat, (c) => ({
+        ...c,
+        compacting: false,
+        ...(rest.ok && rest.kind === 'compact' && rest.after ? { usage: { ...c.usage, context: rest.after } } : {}),
+        // A rollover that went is drawn by its own handoff row.
+        items: rest.ok && rest.kind !== 'compact' ? c.items : [...c.items, { id: uid('k'), kind: 'seam', seam: rest.kind || 'compact', ...rest }],
+      }));
+    }) ?? (() => {}));
+
     // `conn ask` from the terminal can open a chat too.
     offs.push(conn().agent.onEcho?.(({ chat, text, forkAt }) => {
       const key = chat || activeRef.current;
@@ -1207,10 +1264,23 @@ export function useAgent() {
     // Its notes and skills (phase 5), from main, which keeps them: the same
     // note, skills note and <conn-memory> block Claude and codex get, after
     // the routines sentence and before the teammate's own instructions.
-    const memoryNote = preamble ? await conn().memory?.note(mate.id, '').catch(() => '') || '' : '';
+    // Stable first, volatile last (phase 5b, section 6.1): the notes about
+    // memory and recall, then the teammate's instructions, then its essential
+    // notes and open work, which change most often, so a note that changes
+    // does not cost the cached copy of the instructions.
+    const parts = preamble
+      ? await (conn().memory?.parts
+        ? conn().memory.parts(mate.id, '').catch(() => null)
+        : conn().memory?.note(mate.id, '').then((notes) => ({ notes, blocks: '' })).catch(() => null))
+      : null;
     const told = preamble
-      ? [computerNote, teamNote, routinesNote(), memoryNote, (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, routinesNote(), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
       : '';
+    /* A packet owed by Continue in a new chat (a chat only Conn still has):
+       built by main from its own copy, it rides ahead of the first message
+       the way a handoff does, once. */
+    const packet = !owed && chat?.packet && !carried.current.has(chat.packet.marker) ? chat.packet : null;
+    if (packet) carried.current.add(packet.marker);
     // The bubble parses the attachment preamble into badges, so it keeps the
     // whole text. A note typed against an element lives in that preamble.
     edit(key, (c) => ({
@@ -1223,6 +1293,7 @@ export function useAgent() {
       stopped: false,
       title: c.title === 'New chat' ? chatTitle(text).slice(0, TITLE_MAX) : c.title,
       handoff: carry ? null : c.handoff,
+      packet: packet ? null : c.packet,
       // Which teammate's message this turn is answering, if any: the header
       // says "for Milo" while it runs, and its end goes back to main. A
       // message the person adds to a running turn leaves that as it was.
@@ -1234,7 +1305,8 @@ export function useAgent() {
       // chat is read in. See cutFor.
       ...(carry && c.segments?.length > 1 && { segments: recut(c) }),
       items: [
-        ...(carry ? c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry }) : it)) : c.items),
+        ...(carry ? c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry }) : it))
+          : packet ? c.items.map((it) => (it.id === packet.marker ? { ...it, pending: false } : it)) : c.items),
         { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }), ...(team && { team }), ...(routine && { routine }) },
       ],
     }));
@@ -1248,7 +1320,7 @@ export function useAgent() {
       res = await conn().agent.send(
         key, session === undefined ? chat?.session || null : session, told ? withInstructions(text, told) : text, images,
         chat?.project || focusedProject.current, chat?.provider || providerRef.current,
-        carry ? { text: carry.text, items: handoffItems(carry), ...(whole && { whole: whole.text }) } : undefined,
+        carry ? { text: carry.text, items: handoffItems(carry), ...(whole && { whole: whole.text }) } : packet ? { text: packet.text } : undefined,
         team ? { id: team.id } : undefined,
         routine ? { id: routine.id } : undefined,
       );
@@ -1286,6 +1358,21 @@ export function useAgent() {
   }, [edit, patch, readWhole]);
 
   const send = useCallback((text, images = []) => sendTo(activeRef.current, text, images), [sendTo]);
+  /* Continue in a new chat, from a chat only Conn still has (phase 5b,
+     section 1.5): the fresh chat owes its first message the packet main
+     built from the kept copy, drawn as a pending handoff row until it goes. */
+  const owePacket = useCallback((key, { text, carried = 0, total = 0, turns = 0, why = 'kept' } = {}) => {
+    if (!key || !text) return;
+    const marker = uid('h');
+    edit(key, (c) => ({
+      ...c,
+      packet: { text, marker },
+      items: [...c.items, {
+        id: marker, kind: 'handoff', scope: 'rollover', why, carried, total, turns, pending: true, method: 'inline',
+        from: labelOf(c.provider), to: labelOf(c.provider),
+      }],
+    }));
+  }, [edit]);
   // One chat as it stands now, for code that runs outside React's render.
   const chatOf = useCallback((key) => chatsRef.current.find((c) => c.key === key) || null, []);
 
@@ -2371,7 +2458,7 @@ export function useAgent() {
     usage,
     models, model, driver, provider, providers, effort, efforts, longContext,
     chats, activeKey, checking,
-    send, sendTo, spawn, chatOf, redo, retryTurn, editsSince, undoEdits, enqueue, unqueue, editQueued, sendNow, sendNext,
+    send, sendTo, owePacket, spawn, chatOf, redo, retryTurn, editsSince, undoEdits, enqueue, unqueue, editQueued, sendNow, sendNext,
     decide, interrupt, reset, startTeammate, setProject, clear, open, removeChat, renameChat, switchTo, changeModel, forkTo, forgetModel,
     changeProvider, changeMode, recheck,
     changeEffort, changeLongContext,

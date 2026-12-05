@@ -526,6 +526,27 @@ class CodexSession extends EventEmitter {
     return { ok: true };
   }
 
+  /* Conn's compaction (phase 5b, section 8.4): thread/compact/start on the
+     live app-server (codex-cli 0.174's ThreadCompactStartParams). It runs as
+     a turn of its own, so it ends the way any turn does, with a result, and
+     codex puts the developer instructions back afterwards. */
+  get canCompact() { return true; }
+
+  async compact() {
+    if (!this.rpc || !this.sessionId) throw new Error('this chat has no codex thread yet');
+    if (this.busy) throw new Error('a turn is running');
+    this.busy = true;
+    this.compacting = true;
+    this.startedAt = Date.now();
+    try {
+      await this.rpc.request('thread/compact/start', { threadId: this.sessionId });
+    } catch (e) {
+      this.busy = false;
+      this.compacting = false;
+      throw e;
+    }
+  }
+
   // No thread-level setter, and none is needed: turn/start says the model and
   // codex keeps it for every turn after. So this lands on the next message.
   async setModel(model) {
@@ -805,6 +826,14 @@ class CodexSession extends EventEmitter {
 
   #itemDone(item) {
     this.openCalls.delete(item.id);
+    // codex compacted the thread, on Conn's asking (compact below) or on its
+    // own. Said the way Claude says it, so the window and context-watch read
+    // one shape; the size comes from the next token reading.
+    if (item.type === 'contextCompaction') {
+      this.#close();
+      this.#emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: this.compacting ? 'manual' : 'auto' } });
+      return;
+    }
     if (item.type === 'reasoning') {
       const whole = (item.summary || []).join('\n\n');
       if (!this.streamed.has(item.id) && whole.trim()) this.#write(item.id, 'thinking', whole);
@@ -855,6 +884,7 @@ class CodexSession extends EventEmitter {
     this.openCalls.clear();
 
     this.busy = false;
+    this.compacting = false;
     this.turnId = null;
     this.starting = null;
     this.edits.clear();

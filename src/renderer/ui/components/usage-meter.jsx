@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { compact, money, resetsIn, shortModel } from '@/lib/usage';
 
@@ -87,6 +88,74 @@ export function PlanRow({ label, limit }) {
   );
 }
 
+/* What Conn does about this chat's size (phase 5b, sections 1.3 and 8), for a
+   teammate's chat: main's answer to session:state, asked again after every
+   turn and whenever main says it changed. */
+function useSessionSize(chat, turns) {
+  const [size, setSize] = useState(null);
+  useEffect(() => {
+    if (!chat || !window.conn?.session) { setSize(null); return undefined; }
+    let live = true;
+    const ask = () => window.conn.session.state(chat).then((s) => { if (live) setSize(s); }).catch(() => {});
+    ask();
+    const offs = [
+      window.conn.session.onState?.((s) => { if (live && s?.chat === chat) setSize(s); }),
+      window.conn.session.onShrunk?.((s) => { if (s?.chat === chat) ask(); }),
+    ];
+    return () => { live = false; offs.forEach((off) => { try { off?.(); } catch {} }); };
+  }, [chat, turns]);
+  return [size?.teammate ? size : null, setSize];
+}
+
+const LAST = { compact: 'Compacted', fresh: 'Fresh session', idle: 'Fresh session after an idle break' };
+
+// The Session size block: the threshold and what it is measured against, the
+// last shrink, and the three things the person can do about it.
+function SessionSize({ chat, size, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const act = (fn) => async () => {
+    setBusy(true);
+    try { onChange(await fn()); } finally { setBusy(false); }
+  };
+  const last = size.lastShrink;
+  return (
+    <div data-slot="session-size" className="flex flex-col gap-2 border-t pt-3">
+      <div className="flex items-baseline gap-2">
+        <span className="font-medium">Session size</span>
+        {size.next?.sentence && <span className="ml-auto truncate text-muted-foreground">{size.next.sentence}</span>}
+      </div>
+      <Row label={size.how === 'fresh' ? 'Fresh session at' : size.how === 'off' ? 'Left to the agent' : 'Shrinks at'} value={size.how === 'off' ? '—' : `${size.threshold}%`} />
+      {size.measure > 0 && (
+        <Row label={size.effective ? 'Measured against the CLI\'s own compaction point' : 'Measured against the window'} value={compact(size.measure)} dim />
+      )}
+      {last && (
+        <Row
+          label={`${LAST[last.kind] || 'Shrunk'}${last.ok === false ? ', failed' : ''}`}
+          value={last.before ? `${compact(last.before)} → ${compact(last.after || 0)}` : '—'}
+          dim />
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {size.canCompact && (
+          <Button variant="outline" size="xs" disabled={busy || size.compacting} onClick={act(() => window.conn.session.compact(chat).then(() => window.conn.session.state(chat)))}>
+            {size.compacting ? 'Compacting…' : 'Compact now'}
+          </Button>
+        )}
+        <Button variant="outline" size="xs" disabled={busy || !!size.armed} onClick={act(() => window.conn.session.fresh(chat).then(() => window.conn.session.state(chat)))}>
+          {size.armed ? 'Fresh session at next message' : 'Fresh session now'}
+        </Button>
+      </div>
+      <label className="flex items-center gap-2">
+        <Switch
+          size="sm"
+          data-slot="session-manage"
+          checked={size.manage}
+          onCheckedChange={(on) => window.conn.session.manage(chat, on).then(onChange).catch(() => {})} />
+        <span>Let Conn manage this chat's size</span>
+      </label>
+    </div>
+  );
+}
+
 // Sits in the composer footer. The running numbers come from the message stream
 // and are always current; the breakdown behind them is asked for only when
 // somebody opens this, because it costs a round trip to the running session.
@@ -96,6 +165,8 @@ export function UsageMeter({ usage, chat }) {
   const [plan, setPlan] = useState(null);
   const [asked, setAsked] = useState(false);
   const [why, setWhy] = useState(null);
+  const [size, setSize] = useSessionSize(chat, usage.turns);
+  const next = size ? size.next?.sentence : '';
 
   // A chat that has been parked has no session to answer, and a turn in flight
   // holds the request until it ends. Asking again on every finished turn is what
@@ -144,6 +215,12 @@ export function UsageMeter({ usage, chat }) {
               <span className="font-mono tabular-nums">{money(usage.cost)}</span>
             </>
           )}
+          {next && (
+            <>
+              <span className="opacity-40">·</span>
+              <span data-slot="meter-next" className="text-muted-foreground">{next}</span>
+            </>
+          )}
         </Button>
       </PopoverTrigger>
 
@@ -159,6 +236,8 @@ export function UsageMeter({ usage, chat }) {
             {usage.model && <span className="ml-auto truncate">{shortModel(usage.model)}</span>}
           </div>
         </div>
+
+        {size && <SessionSize chat={chat} size={size} onChange={(s) => s?.chat === chat && setSize(s)} />}
 
         {!detail && (
           <p className="text-muted-foreground">

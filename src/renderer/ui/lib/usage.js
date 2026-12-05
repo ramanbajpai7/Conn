@@ -6,33 +6,13 @@
 // next to it covers the main loop only, and summing per-turn numbers double
 // counts everything, so neither is used here.
 
-// List prices per million tokens, USD, matched loosest last so both
-// `claude-opus-5[1m]` and `claude-3-5-haiku-20241022` land somewhere sensible.
-// Only used when the SDK reports no cost of its own.
-const PRICES = [
-  [/fable|mythos/, 10, 50],
-  [/opus/, 5, 25],
-  [/sonnet/, 3, 15],
-  [/haiku/, 1, 5],
-];
-
-// A cache read costs a tenth of fresh input, a cache write a quarter more than
-// it. Keeping the four counts apart is the whole point of the breakdown: one
-// blended token total hides the fact that most of a long session is cache
-// reads, which are the cheapest tokens there are.
-const READ_RATE = 0.1;
-const WRITE_RATE = 1.25;
-
-/* No rate rather than a guessed one. The table above is Anthropic's list
-   prices; a codex chat matches none of it, and the old fallback quietly billed
-   `gpt-5.4-mini` at Opus rates, which is out by more than an order of
-   magnitude. A number that wrong is worse than no number, so an unpriced model
-   reports its tokens and leaves the money blank.
-
-   Adding a `[/gpt/, in, out]` row here is all it takes if you want the figure
-   back, and codex also answers `account/usage/read` with its own estimate in
-   USD micros, which would beat any table we keep by hand. */
-const priceOf = (model = '') => PRICES.find(([re]) => re.test(model))?.slice(1) || null;
+// List prices, the cache rates and what one request carried are said once
+// in shared/usage.js, so main counts a chat the way this meter does (phase
+// 5b: main acts on how full a chat is and keeps cost per teammate).
+//
+// No rate rather than a guessed one: a codex chat matches none of the list
+// prices, and an unpriced model reports its tokens and leaves the money blank.
+import { priceOf, READ_RATE, WRITE_RATE, requestSize as sharedRequestSize } from '../../../shared/usage.js';
 
 const windowOf = (model = '') => (/haiku/.test(model) ? 200_000 : 1_000_000);
 
@@ -84,9 +64,7 @@ const spent = (all) => Object.values(all)
 
 // The tokens a request carried. Output is left out: this is what was sent, and
 // it is the number the window fills with.
-export const requestSize = (u) => (u?.input_tokens || 0)
-  + (u?.cache_read_input_tokens || 0)
-  + (u?.cache_creation_input_tokens || 0);
+export const requestSize = sharedRequestSize;
 
 /* How full a stored session's window was when it last answered: the reading
    an ACP agent reported, or else the newest main-thread request in the

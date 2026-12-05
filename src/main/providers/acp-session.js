@@ -11,6 +11,7 @@ const { computerTool } = require('../../shared/computer-tools');
 const { teamTool } = require('../../shared/team-message');
 const { routineTool } = require('../../shared/routine-tool');
 const { memoryTool } = require('../../shared/memory-tool');
+const { recallTool } = require('../../shared/recall-tool');
 const { classify } = require('../../shared/turn-error');
 const shellEnv = require('../shell-env');
 const { acpFiles } = require('../../shared/unified-diff');
@@ -132,7 +133,7 @@ function callInput(update) {
    message_teammate is Conn's the same way, by its server-qualified name
    only (teammates phase 3), and so are the routine tools (phase 4) and the
    memory and skill tools (phase 5). */
-const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+|message_teammate|create_routine|list_routines|update_routine|remember|update_memory|list_memories|save_skill|read_skill)$/;
+const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+|message_teammate|create_routine|list_routines|update_routine|remember|update_memory|list_memories|save_skill|read_skill|search_history|read_history|work)$/;
 const HOST_KINDS = new Set(['execute', 'edit', 'delete', 'move']);
 function ownTool(call) {
   const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
@@ -141,7 +142,7 @@ function ownTool(call) {
   for (const n of [call?.title, raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool]) {
     const m = typeof n === 'string' ? OWN_NAME.exec(n) : null;
     if (!m) continue;
-    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1]) || teamTool(m[1]) || routineTool(m[1]) || memoryTool(m[1])) return m[1];
+    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1]) || teamTool(m[1]) || routineTool(m[1]) || memoryTool(m[1]) || recallTool(m[1])) return m[1];
   }
   return null;
 }
@@ -434,6 +435,16 @@ class AcpSession extends EventEmitter {
     });
   }
 
+  /* Conn's compaction for an ACP agent that offers a compact command
+     (section 8.4): sent as a prompt, like a typed /compact; the next usage
+     reading gives the size. One that offers none is rolled over instead. */
+  get canCompact() { return Array.isArray(this.commands) && this.commands.includes('compact'); }
+
+  compact() {
+    if (!this.canCompact) throw new Error(`${this.spec?.label || 'this agent'} offers no compact command`);
+    this.send('/compact');
+  }
+
   async interrupt() {
     for (const [id] of this.pending) this.decide(id, 'deny');
     this.rpc?.notify('session/cancel', { sessionId: this.sessionId });
@@ -554,8 +565,16 @@ class AcpSession extends EventEmitter {
   }
 
   #note(method, params) {
-    if (method !== 'session/update' || this.loading) return;
-    const update = params?.update || params;
+    if (method !== 'session/update') return;
+    // The slash commands the agent offers, heard even while a session loads:
+    // whether it can compact is what Conn's session size acts on (phase 5b).
+    const said = params?.update || params;
+    if (said?.sessionUpdate === 'available_commands_update') {
+      this.commands = (said.availableCommands || []).map((c) => String(c?.name || '').replace(/^\//, '')).filter(Boolean);
+      return;
+    }
+    if (this.loading) return;
+    const update = said;
     const kind = update?.sessionUpdate;
     if (kind === 'agent_message_chunk') {
       const text = textOf(update.content);

@@ -11,6 +11,7 @@ const threadTool = require('../shared/thread-tool');
 const teamTool = require('../shared/team-message');
 const routineTools = require('../shared/routine-tool');
 const memoryTools = require('../shared/memory-tool');
+const recallTools = require('../shared/recall-tool');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
@@ -22,8 +23,12 @@ const shellEnv = require('./shell-env');
 // call from a subagent would otherwise be attributed to nobody.
 const OWNER_WAIT = 400;
 
+
+// What Conn asks for when it compacts a Claude chat (section 8.4).
+const COMPACT_PROMPT = '/compact Keep the current task, open work, decisions and file paths. Older detail is searchable with search_history.';
+
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, plugins }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, plugins }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -70,6 +75,9 @@ class AgentSession extends EventEmitter {
     // memory and skill tools; and its own skills as a local plugin, which the
     // CLI loads natively. Both settled when the session starts.
     this.memory = memory === true;
+    // Whether Conn keeps the teammate's history (phase 5b), so it is offered
+    // search_history, read_history and work.
+    this.recall = recall === true;
     this.plugins = Array.isArray(plugins) ? plugins.filter((p) => p?.type === 'local' && p.path) : [];
     // Skills switched off and project servers rejected, in the shape the CLI's
     // own settings use. catalog.js works these out; see sessionSettings there.
@@ -267,6 +275,24 @@ class AgentSession extends EventEmitter {
         }
       },
     })) : [];
+    // The history tools (phase 5b). search_history is always loaded, so a
+    // session with tool search on need not find it before it can remember;
+    // read_history and work load on demand.
+    const recall = this.recall ? recallTools.NAMES.map((name) => ({
+      name,
+      description: recallTools.DESCRIPTIONS[name],
+      schema: recallTools.schema(name, z),
+      alwaysLoad: name === recallTools.SEARCH,
+      handler: async (args, extra) => {
+        const actor = await this.#actorFor(extra);
+        try {
+          const { result } = await this.invoke(name, args, actor, { report: true, toolUseId: extra?._meta?.['claudecode/toolUseId'] || null });
+          return { content: [{ type: 'text', text: String(result?.text ?? '') }], ...(result?.isError && { isError: true }) };
+        } catch (e) {
+          return { content: [{ type: 'text', text: `Not available: ${e.message}` }], isError: true };
+        }
+      },
+    })) : [];
     return [...table.map((t) => ({
       name: t.name,
       description: t.description,
@@ -282,7 +308,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread, ...computer, ...team, ...routines, ...memory];
+    })), thread, ...computer, ...team, ...routines, ...memory, ...recall];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through
@@ -366,6 +392,9 @@ class AgentSession extends EventEmitter {
             this.query?.setPermissionMode(this.permissionMode)?.catch?.(() => {});
           }
           this.model = msg.model || this.model;
+          // 'none' is a subscription login, whose prompt cache lives an hour
+          // rather than five minutes (context-watch.js reads this).
+          if (msg.apiKeySource) this.apiKeySource = msg.apiKeySource;
           this.emit('ready', {
             sessionId: msg.session_id,
             model: msg.model,
@@ -553,6 +582,25 @@ class AgentSession extends EventEmitter {
     this.queue.push({ text, images: images || [], uuid });
     if (this.waiting) { const w = this.waiting; this.waiting = null; w(); }
     return uuid;
+  }
+
+  /* Conn's compaction (phase 5b, section 8.4): the SDK runs a slash command
+     sent as a prompt, and the session answers with a compact_boundary that
+     says how big the chat was before and after. The CLI keeps the system
+     prompt, so the essential notes survive it. */
+  compact() {
+    return this.send(COMPACT_PROMPT);
+  }
+
+  get canCompact() { return true; }
+
+  /* Where the CLI will compact by itself, asked once per session at its first
+     idle (a control request, no tokens): on a 1M model that is near 400k, so
+     Conn acts before the CLI does rather than never. */
+  async autoCompact() {
+    const u = await this.contextUsage();
+    if (!u || u.error) return null;
+    return { threshold: Number(u.autoCompactThreshold) || 0, enabled: u.isAutoCompactEnabled !== false };
   }
 
   async interrupt() {
@@ -775,4 +823,4 @@ function blocks({ text, images }) {
   ];
 }
 
-module.exports = { AgentSession };
+module.exports = { AgentSession, COMPACT_PROMPT };

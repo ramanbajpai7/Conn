@@ -34,7 +34,7 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE } = require('./bridge');
 const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
 const { teamInstructions } = require('../shared/team-message');
 const { createRoutines, FILE_NAME: ROUTINES_FILE, LEDGER_NAME: ROUTINE_RUNS_FILE, LOCK_NAME: ROUTINES_LOCK } = require('./routines');
@@ -42,10 +42,19 @@ const { createBackground } = require('./background');
 const routineTools = require('../shared/routine-tool');
 const routineRules = require('../shared/routine');
 const { createMemory, FILE_NAME: MEMORIES_FILE } = require('./memory');
-const { createReviewer, claudeRunner, codexRunner, acpRunner } = require('./memory-review');
+const { createReviewer, claudeRunner, codexRunner, acpRunner, cleanupDays } = require('./memory-review');
+const { createContextWatch } = require('./context-watch');
+const { createSessionSize } = require('./session-size');
+const { buildRollover } = require('../shared/handoff');
+const { mask: maskSecrets } = require('../shared/recall-text');
 const { createTeammateSkills } = require('./teammate-skills');
 const { CLIENT: CODEX_CLIENT } = require('./codex-driver');
 const memoryTools = require('../shared/memory-tool');
+const recallTools = require('../shared/recall-tool');
+const { createMirror } = require('./recall/mirror');
+const { createRecall } = require('./recall/recall');
+const { createEmbedder } = require('./recall/embedder');
+const { readThread: replayThread } = require('../shared/replay');
 const { cleanSegments, collapseRows, foldHits, followers, persistable, recordOf, stitch } = require('../shared/chat-segments');
 const { mayApplyModel } = require('../shared/model-pick');
 const { carriesHandoff, unwrapHandoff, wrapMessage } = require('../shared/handoff');
@@ -66,7 +75,7 @@ const { Teammates, Refusal } = require('./teammates');
 const { Computers, MODES: COMPUTER_MODES, mountProblem, plainError: plainComputerError } = require('./computers');
 const { computerTool, computerGrants: makeComputerGrants, computerInstructions } = require('../shared/computer-tools');
 const { BROWSER_BY_ROUTE } = require('../shared/browser-tools');
-const { takesInstructions, splitInstructions } = require('../shared/teammate');
+const { takesInstructions, splitInstructions, withInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
 const { reuseLive } = require('../shared/run-choice');
@@ -638,6 +647,8 @@ function forgetChat(chat) {
   teamMessages.forgetChat(chat);
   routines.chatGone(chat);
   reviewer.forget(chat);
+  sessionSize.forget(chat);
+  contextWatch.forget(chat);
   chatProjects.delete(chat);
   chatPrefs.forget(chat);
   router.forgetChat(chat);
@@ -1388,16 +1399,6 @@ function routinesNoteFor(chat, resume, prefix = '') {
   return teammateOfChat(chat, resume) ? routineTools.routinesNote(prefix) : '';
 }
 
-/* What a teammate's chat is told about its memory (phase 5): the memory note,
-   the skills note and its notes as a <conn-memory> block, or '' for a chat
-   that is not a teammate's or a teammate with memory off. Read when a
-   session starts, like the teammate's instructions, so an edit in the
-   Profile reaches the next session. */
-function memoryNoteFor(chat, resume, prefix = '', native = false) {
-  const me = teammateOfChat(chat, resume);
-  return me ? memory.note(me.id, { prefix, native }) : '';
-}
-
 /* Whether a session starting now is offered the computer tools: the chat is a
    teammate's, the teammate has a computer, and Docker can run one. Settled at
    the start, since a session's tools are fixed then; a computer that is only
@@ -1478,7 +1479,14 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // a local plugin.
   const mate = teammateOfChat(chat, resume);
   const plugin = runs === 'claude' && mate && memory.isOn(mate) ? teammateSkills.plugin(mate.id) : null;
-  const memoryNote = memoryNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '', !!plugin);
+  // Its history tools (phase 5b) are offered while Keep history is on for it.
+  // The notes are split in two (section 6.1): the stable notes go before its
+  // instructions, the essential block and open work after them, so a note
+  // changing does not invalidate the cached copy of the instructions.
+  const recallOn = !!mate && recall.isOn(mate);
+  const memoryParts = mate ? memory.parts(mate.id, { prefix: runs === 'codex' ? 'mcp__conn__' : '', native: !!plugin, recall: recallOn }) : { notes: '', blocks: '' };
+  const memoryNote = memoryParts.notes;
+  const memoryOn = !!mate && memory.isOn(mate);
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
@@ -1488,12 +1496,13 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, memoryNote, teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
       : '',
     computer,
     team: !!teamNote,
     routines: !!routinesNote,
-    memory: !!memoryNote,
+    memory: memoryOn,
+    recall: recallOn,
     ...(plugin && { plugins: [plugin] }),
     model: prefs.model,
     mode: prefs.mode,
@@ -1509,7 +1518,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
       ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
-      ...(memoryNote ? { CONN_MEMORY: '1', CONN_MEMORY_NOTE: memoryTools.memoryNote() } : {}),
+      ...(memoryOn ? { CONN_MEMORY: '1', CONN_MEMORY_NOTE: memoryTools.memoryNote() } : {}),
+      ...(recallOn ? { CONN_RECALL: '1', CONN_RECALL_NOTE: recallTools.recallNote() } : {}),
     },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
@@ -1521,6 +1531,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         ? Promise.resolve(routineToolCall(chat, tool, args)).then((result) => (opts?.report ? { result } : result))
       : MEMORY_ROUTES.has(tool)
         ? Promise.resolve(memoryToolCall(chat, tool, args, opts?.toolUseId)).then((result) => (opts?.report ? { result } : result))
+      : RECALL_ROUTES.has(tool)
+        ? recallToolCall(chat, tool, args, opts?.toolUseId).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
@@ -1530,6 +1542,22 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
 
   agent.on('message', (m) => {
     wrote(agent.sessionId);
+    // How full the chat is, for Conn's session size (phase 5b).
+    contextWatch.feed(chat, m, { provider: runs });
+    // Conn's own copy of a teammate chat (phase 5b): the turn tap.
+    if (mate) {
+      if (agent.sessionId && !agent.recallStarted) {
+        agent.recallStarted = true;
+        const head = headOfChat(chat);
+        recall.markStretch(chat, { mate, head });
+        // What this session was told at its start, so later changes go as
+        // deltas. Claude and codex are told again on every start, resumed
+        // or not; an ACP agent only when the window sent its preamble.
+        if (takesInstructions(runs) || toldPending.delete(chat)) memory.markTold(agent.sessionId, mate.id);
+      }
+      // Conn's own /compact turn is not a turn of the chat: it is never mirrored.
+      if (!sessionSize.state(chat)?.compacting) mirror.message(chat, m, { session: agent.sessionId || null, head: headOfChat(chat), mate });
+    }
     // A subagent that finishes has stopped touching the page, whether or not
     // the turn around it has, so hand the pane on at that point rather than
     // making the next agent wait out the idle timer.
@@ -1546,6 +1574,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       routines.turnEnded({ chat, failed, error: failed ? (m.turnError?.message || (m.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : '' });
       // A turn that finished counts toward the chat's next memory review.
       if (!failed) reviewer.turnEnded({ chat });
+      // Past the threshold: compact soon, or arm a fresh session (phase 5b).
+      if (sessions.get(chat) === agent) sessionSize.turnEnded({ chat, failed });
     }
     // The mode moved mid-turn to one this session was not launched for.
     if (m?.type === 'result' && agent.stale && sessions.get(chat) === agent) stopChat(chat);
@@ -1574,7 +1604,10 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     send('agent:mode', { ...m, chat });
   });
   agent.on('error', (e) => send('agent:error', { error: e, chat }));
-  agent.on('closed', () => send('agent:closed', { chat }));
+  agent.on('closed', () => {
+    mirror.closed(chat);
+    send('agent:closed', { chat });
+  });
   agent.on('stderr', (d) => send('agent:stderr', { data: String(d).slice(0, 2000), chat }));
   try {
     await agent.start();
@@ -1826,6 +1859,19 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   }
   if (tool === MEMORIES_ROUTE) {
     const out = memoriesFromTerminal(args || {});
+    return report ? { result: out } : out;
+  }
+  /* The recall tools, as the calling chat's teammate. A terminal has none of
+     its own history, so it has only `history`, which searches and reads. */
+  if (RECALL_ROUTES.has(tool)) {
+    if (!named || !chatProjects.has(named)) throw new Error('Not available: only a teammate\'s chat has a history.');
+    const { __toolUseId: toolUseId, ...rest } = args || {};
+    const out = await recallToolCall(named, tool, rest, typeof toolUseId === 'string' ? toolUseId : null);
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
+  }
+  if (tool === HISTORY_ROUTE) {
+    const out = await historyFromTerminal(args || {});
     return report ? { result: out } : out;
   }
   if (tool === TEAM_ROUTE) {
@@ -2257,31 +2303,160 @@ const memory = createMemory({
   emit: (event, payload) => toWindow(event === 'skills' ? 'memory:skills' : 'memory:changed', payload),
 });
 
+/* Recall (phase 5b): Conn's own copy of every teammate chat (the mirror, in
+   teammates/<id>/history/), indexed and searched on this machine by a worker
+   process, and the history tools. The process holding recall.lock in the
+   data dir indexes; every process searches. */
+const RECALL_ROOT = path.join(projects.DIR, 'teammates');
+// A session whose ACP preamble just went: what it was told is recorded once
+// its id is known.
+const toldPending = new Set();
+const mirror = createMirror({
+  root: RECALL_ROOT,
+  teammates,
+  on: (mate) => recall.isOn(mate),
+  // One chat read from its CLI's own store, as the window replays it: every
+  // session it ran on, stitched. Null when the CLI no longer has it.
+  readStore: async ({ head, dir, teammate }) => {
+    const mate = teammates.get(teammate);
+    const rec = recordOf(chatSegments.all(), head);
+    const where = dir || mate?.dir;
+    if (!where) return null;
+    const read = async (session, p) => {
+      const h = (isProviderId(p) && rowOf(p)?.history) || ownerOf(session);
+      return h.readSession(where, session, { whole: true });
+    };
+    // A chat that never changed agent does not say which agent it ran on;
+    // the rail's owner, the teammate's agent, then the others are tried.
+    const tries = rec ? [rec.segments] : [...new Set([owners.get(head), mate?.provider, 'claude', 'codex'].filter(Boolean))].map((p) => [{ provider: p, session: head }]);
+    let out = null;
+    let segs = null;
+    for (const t of tries) {
+      try {
+        out = await replayThread(t, read);
+        if (out?.items?.length) { segs = t; break; }
+      } catch {}
+    }
+    if (!segs) return null;
+    const segments = out.segments || [];
+    const providerAt = (i) => {
+      let pr = segments[0]?.provider || null;
+      for (const sg of segments) if (sg.from <= i) pr = sg.provider;
+      return pr;
+    };
+    return { items: out.items, provider: segs[segs.length - 1].provider, providerAt };
+  },
+  allChats: () => Object.entries(chatTeammates.all()).map(([head, tag]) => ({ head, teammate: tag.teammate, dir: tag.dir || null, at: tag.at || 0 })),
+  titleOf: (head) => chatTitles.get(head) || railTitles.get(head) || '',
+  log: (line) => console.log(line),
+  emit: (event) => { if (event === 'appended' || event === 'backfill' || event === 'removed') recall.kick(); recall.publish(); },
+});
+const recallEmbedder = createEmbedder({
+  cacheDir: () => path.join(app.getPath('userData'), 'embeddings'),
+  // The test embedder, never in a packaged build.
+  fake: process.env.CONN_RECALL_EMBED === 'fake' && !app.isPackaged,
+  log: (line) => console.log(line),
+});
+const recall = createRecall({
+  root: RECALL_ROOT,
+  mirror,
+  embedder: recallEmbedder,
+  memory,
+  teammates,
+  settings: () => settings.get('recall'),
+  lockFile: path.join(projects.DIR, 'recall.lock'),
+  // recall:download is the window's cue for its one-time toast.
+  emit: (channel, payload) => toWindow(channel, payload),
+  log: (line) => console.log(line),
+  onBattery: () => { try { return powerMonitor.isOnBatteryPower(); } catch { return false; } },
+  busy: () => [...sessions.values()].some((a) => !a.closed && (a.working ?? a.busy)),
+});
+
+/* Claude's own transcript retention, for Settings' one line (section 10):
+   Conn reads it and never writes it. */
+function claudeCleanup() {
+  const days = cleanupDays();
+  return { days: days || 30, set: !!days };
+}
+
+// A change to recall's settings: a model switch re-embeds in the background,
+// turning it on starts the backfill, and the window hears the new status.
+let recallPrefs = JSON.stringify(settings.get('recall'));
+settings.on('changed', () => {
+  const now = JSON.stringify(settings.get('recall'));
+  if (now === recallPrefs) return;
+  const was = JSON.parse(recallPrefs);
+  recallPrefs = now;
+  const cur = settings.get('recall');
+  if (cur.on && (!was.on || was.model !== cur.model)) {
+    if (recall.holder()) mirror.backfill({ pause: () => false }).then(() => recall.kick(0)).catch(() => {});
+    recall.kick(0);
+  }
+  recall.publish();
+});
+
+/* How full the person's plan is, for the review's skip (section 7.4): the
+   newest reading a live chat of that CLI gives, else for Claude the idle
+   probe (cached, costs no tokens). Null where Conn cannot know. */
+const planSeen = new Map();
+async function planUsageOf(provider) {
+  const had = planSeen.get(provider);
+  if (had && Date.now() - had.at < 10 * 60 * 1000) return had.plan;
+  const live = [...sessions.values()].find((a) => !a.closed && a.provider === provider);
+  const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => { setTimeout(() => r(null), ms); })]);
+  let plan = null;
+  if (provider === 'claude') {
+    const raw = live ? await within(live.planUsage(), 5000) : null;
+    plan = planLimits.fromClaude(raw && !raw.error ? raw : await within(planLimits.claudeIdleProbe(), 16000));
+  } else if (provider === 'codex') {
+    const raw = live ? await within(live.planUsage(), 5000) : null;
+    plan = planLimits.fromCodex(raw && !raw.error ? raw : null);
+  }
+  if (plan) planSeen.set(provider, { plan, at: Date.now() });
+  return plan;
+}
+
 /* The review pass (memory-review.js), on the teammate's own CLI. A chat's
-   agent, model and session are read off its live session or its prefs. */
+   agent, model and session are read off its live session or its prefs. It
+   reads Conn's mirror by a cursor per chat (version 2). */
+const reviewChatInfo = (chat, { session = null } = {}) => {
+  const live = sessions.get(chat);
+  const resume = live?.sessionId || session || null;
+  const mate = teammateOfChat(chat, resume);
+  if (!mate) return null;
+  const runs = (live && !live.closed && live.provider) || chatPrefs.providerOf(chat, mate.provider) || mate.provider;
+  return { mate, provider: runs, model: (live && live.model) || chatPrefs.modelOf(chat, mate.model || null) || null, session: resume };
+};
 const reviewer = createReviewer({
   memory,
-  chatInfo: (chat, { session = null } = {}) => {
-    const live = sessions.get(chat);
-    const resume = live?.sessionId || session || null;
-    const mate = teammateOfChat(chat, resume);
-    if (!mate) return null;
-    const runs = (live && !live.closed && live.provider) || chatPrefs.providerOf(chat, mate.provider) || mate.provider;
-    return { mate, provider: runs, model: (live && live.model) || chatPrefs.modelOf(chat, mate.model || null) || null, session: resume };
+  mirror,
+  chatInfo: reviewChatInfo,
+  mateInfo: (id) => {
+    const mate = teammates.get(id);
+    return mate ? { mate, provider: mate.provider, model: mate.model || null } : null;
   },
-  readThread: (chat) => threadRead.entries(chat),
+  planUsage: planUsageOf,
+  pauseAt: () => settings.get('recall').reviewPauseAt,
+  onUsage: ({ teammate, provider: p, models }) => usageLedger().add(`review:${teammate}:${new Date().toISOString().slice(0, 10)}`, p, models, { teammate, source: 'review' }),
   runners: {
     claude: claudeRunner({
       sdk: () => import('@anthropic-ai/claude-agent-sdk'),
       binary: () => claudeBinary(),
       env: () => shellEnv.env(),
       log: (line) => console.log(line),
+      // The lowest effort, where the account's model list says Haiku takes one.
+      effortOf: (model) => {
+        const list = registry?.get('claude')?.driver?.current?.({ refresh: false })?.models || [];
+        const m = list.find((x) => String(x.value || '').includes(model));
+        return m?.supportsEffort ? 'low' : null;
+      },
     }),
     codex: codexRunner({
       AppServer,
       binary: () => registry?.get('codex')?.binary?.() || null,
       models: () => registry?.get('codex')?.driver?.current?.({ refresh: false })?.models || [],
       client: CODEX_CLIENT,
+      pauseAt: () => settings.get('recall').reviewPauseAt,
     }),
     acp: acpRunner({
       createSession: (provider, opts) => (registry?.get(provider) ? registry.get(provider).createSession(opts) : null),
@@ -2290,6 +2465,52 @@ const reviewer = createReviewer({
   },
   log: (line) => console.log(line),
   emit: (event, payload) => toWindow(`memory:${event}`, payload),
+});
+
+/* Session size (phase 5b, section 8): how full each chat is
+   (context-watch.js) and what Conn does about it (session-size.js). The
+   rollover packet is built from Conn's own copy of the chat, never from the
+   CLI's transcript, and costs no model call. */
+const contextWatch = createContextWatch();
+// The chat's head session and its teammate, for the mirror.
+function headOfChat(chat) {
+  const known = mirror.headFor(chat);
+  if (known) return known;
+  const session = sessions.get(chat)?.sessionId || null;
+  return session ? (recordOf(chatSegments.all(), session)?.head || session) : null;
+}
+function rolloverPacket({ teammate, head, idle = false, idleFor = '', provider = null, window = 0 }) {
+  const m = mirror;
+  if (!teammate || !head) return null;
+  const records = m.records(teammate, head);
+  if (!records.length) return null;
+  const tag = m.list(teammate)?.chats?.[head]?.tag || '';
+  const from = provider || records[records.length - 1].provider || 'claude';
+  return buildRollover({ records, tag, from, to: from, window, idle, idleFor, mask: maskSecrets });
+}
+const sessionSize = createSessionSize({
+  watch: contextWatch,
+  sessions,
+  settings: () => settings.get('recall'),
+  chatPrefs,
+  reviewer,
+  teammateOf: (chat) => teammateOfChat(chat, sessions.get(chat)?.sessionId || null),
+  packetFor: (chat, { idle, idleFor }) => {
+    const mate = teammateOfChat(chat, sessions.get(chat)?.sessionId || null);
+    const st = contextWatch.get(chat) || {};
+    return rolloverPacket({ teammate: mate?.id, head: headOfChat(chat), idle, idleFor, provider: st.provider, window: st.window });
+  },
+  record: (chat, provider, models, teammate) => usageLedger().add(`compact:${chat}`, provider, models, { teammate, source: 'compact' }),
+  emit: (channel, payload) => {
+    // After a compaction the chat's current stretch starts again: what came
+    // before is no longer in the agent's context, so search finds it.
+    if (channel === 'session:shrunk' && payload?.kind === 'compact' && payload.ok) {
+      const mate = teammateOfChat(payload.chat, sessions.get(payload.chat)?.sessionId || null);
+      if (mate) recall.markStretch(payload.chat, { mate, head: headOfChat(payload.chat) });
+    }
+    send(channel, payload);
+  },
+  log: (line) => console.log(line),
 });
 
 /* A memory or skill tool call from a teammate's chat, as that chat's
@@ -2314,6 +2535,30 @@ function memoryToolCall(chat, tool, args, toolUseId = null) {
     args: args && typeof args === 'object' ? args : {},
     ctx: { mate, chat, session: resume, item: toolUseId ? `row-${toolUseId}` : null, origin, from, mode: modeOfChat(chat) },
   });
+}
+
+/* A recall tool call (search_history, read_history, work) from a teammate's
+   chat, as that chat's teammate. The teammate is the chat's; nothing in the
+   arguments can name another. */
+async function recallToolCall(chat, tool, args, toolUseId = null) {
+  const resume = sessions.get(chat)?.sessionId || null;
+  const mate = teammateOfChat(chat, resume);
+  const out = await recall.tool({
+    name: tool,
+    args: args && typeof args === 'object' ? args : {},
+    ctx: { mate, chat, head: headOfChat(chat), session: resume, item: toolUseId ? `row-${toolUseId}` : null },
+  });
+  return out;
+}
+
+/* `conn history <teammate> [query]`: the same search a teammate gets, read
+   only, from a terminal. */
+async function historyFromTerminal({ teammate, query = '' } = {}) {
+  const want = String(teammate || '').trim().toLowerCase();
+  const mate = teammates.list().find((t) => t.id === teammate || t.name.trim().toLowerCase() === want);
+  if (!mate) throw new Error(`no teammate called "${teammate || ''}".`);
+  if (!recall.isOn(mate)) return `${mate.name}'s history is off in Conn's settings.`;
+  return (await recall.search(mate, { query })).text;
 }
 
 /* `conn memories <teammate>`: one teammate's notes, read only. */
@@ -2345,8 +2590,36 @@ async function sendWithHandoff(agent, text, images, handoff) {
   return { forkAt: agent.send(wrapMessage(handoff.text, text), images), how: { delivery: 'inline' } };
 }
 
+/* The chat moves to a fresh session of the same agent (section 8.4): the old
+   one is parked for good, the teammate and the mirror's head are kept on the
+   chat key (the fresh session has no tag of its own yet), and the window
+   hears agent:rollover to open the new segment and draw its seam. An agent
+   with no instruction channel of its own gets the teammate's preamble again,
+   since the fresh session has never seen it. */
+async function rollOver(chat, { roll, text, session, provider: want }) {
+  const resume = session || sessions.get(chat)?.sessionId || null;
+  const mate = teammateOfChat(chat, resume);
+  const head = headOfChat(chat) || (resume ? (recordOf(chatSegments.all(), resume)?.head || resume) : null);
+  const runs = isProviderId(want) ? want : chatPrefs.providerOf(chat, provider);
+  if (mate) chatPrefs.setTeammate(chat, mate.id);
+  if (head) mirror.setHead(chat, head);
+  stopChat(chat);
+  let said = text;
+  if (mate && !takesInstructions(runs)) {
+    const computer = mate.computer && (await offersComputer(mate)) ? computerInstructions('') : '';
+    const parts = memory.parts(mate.id, { prefix: '', recall: recall.isOn(mate) });
+    const told = [computer, teamNoteFor(chat, null, ''), routinesNoteFor(chat, null, ''), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n');
+    if (told) said = withInstructions(text, told);
+  }
+  send('agent:rollover', {
+    chat, why: roll.why, provider: runs, head, carried: roll.carried, total: roll.total, turns: roll.turns,
+    tokens: roll.tokens, idleFor: roll.idleFor, before: roll.before,
+  });
+  return { text: said, session: null, handoff: { text: roll.packet, items: null, whole: null } };
+}
+
 async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team, routine }) {
-  const handoff = handoffOf(rawHandoff);
+  let handoff = handoffOf(rawHandoff);
   try {
     const phone = from === 'phone';
     // The handoff such a chat owes its next message lives in the window, so a
@@ -2372,6 +2645,14 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       if (!(other?.working ?? other?.busy)) stopChat(held);
     }
     if (phone && target === chat && !chat.startsWith('h:')) phoneChats.add(chat);
+    // Session size (phase 5b): a compaction under way is waited for, and an
+    // armed rollover or a long chat back from an idle break moves to a fresh
+    // session first, with the last turns in front of this message.
+    const before = sessions.get(target);
+    if (!handoff && !(before && !before.closed && (before.working ?? before.busy))) {
+      const roll = await sessionSize.beforeSend(target, { resumes: !!(session || before?.sessionId) });
+      if (roll) ({ text, session, handoff } = await rollOver(target, { roll, text, session, provider }));
+    }
     const agent = await ensureAgent({
       chat: target,
       resume: session || null,
@@ -2392,9 +2673,27 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       teamMessages.started({ chat: target, team: null, routine: runId });
       routines.started({ chat: target, run: runId });
     } else if (teamId || !(agent.working ?? agent.busy)) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
+    // Conn's copy of the turn starts with its prompt (phase 5b), and a live
+    // or resumed session hears what changed in its notes since it was told,
+    // ahead of the message so the cached prefix stays valid (section 6.2).
+    const mateT = teammateOfChat(target, agent.sessionId || session || null);
+    const joins = !!(agent.working ?? agent.busy) && !teamId && !runId;
+    mirror.prompt(target, text, {
+      mate: mateT, origin: runId ? 'routine' : teamId ? 'teammate' : 'person', provider: agent.provider,
+      cwd: cwdOfChat(target), session: agent.sessionId || session || null, joins, resumes: !!(agent.sessionId || session),
+    });
+    const fresh = /^\s*<conn-instructions>/.test(text);
+    if (fresh && mateT) toldPending.add(target);
+    // An ACP agent that compacted (its own or Conn's) kept its preamble only
+    // in the first message, so the whole block goes again (section 6.2).
+    const compacted = !takesInstructions(agent.provider) && contextWatch.takeAgentCompacted(target);
+    const delta = !mateT || fresh || !agent.sessionId ? ''
+      : compacted ? memory.wholeFor(agent.sessionId, mateT.id) : memory.deltaFor(agent.sessionId, mateT.id);
+    const said = delta ? `${delta}\n\n${text}` : text;
     // A review waiting for this chat to go idle waits for this turn instead.
     reviewer.busy(target);
-    const { forkAt, how } = handoff ? await sendWithHandoff(agent, text, images, handoff) : { forkAt: agent.send(text, images), how: null };
+    sessionSize.busy(target);
+    const { forkAt, how } = handoff ? await sendWithHandoff(agent, said, images, handoff) : { forkAt: agent.send(said, images), how: null };
     // No new thread could be had for a handoff whose inject went unanswered:
     // the session is gone, and the window carries the whole chat next time.
     if (how?.lost) return { error: 'codex stopped while the chat was being handed to it', lost: true };
@@ -2905,7 +3204,9 @@ function registerIpc() {
   // running chat when there is one, and otherwise from an idle Claude session
   // (no turn, no tokens) or the limits Codex last wrote to disk.
   ipcMain.handle('usage:record', (_e, { chat, provider: on, models } = {}) => {
-    usageLedger().record(chat, on || chatPrefs.providerOf(chat, provider), models);
+    // Filed under the chat's teammate too, for the per-teammate cost (phase 5b).
+    const mate = typeof chat === 'string' ? teammateOfChat(chat, sessions.get(chat)?.sessionId || null) : null;
+    usageLedger().record(chat, on || chatPrefs.providerOf(chat, provider), models, { teammate: mate?.id || null, source: 'chat' });
   });
   ipcMain.handle('usage:all', async () => {
     const one = new Map();
@@ -3241,7 +3542,9 @@ function registerIpc() {
     // Conn's folder. The dialog said how many.
     const memoriesGone = ok ? memory.forgetAll(id).forgotten : 0;
     const skillsGone = ok ? teammateSkills.removeTeammate(id) : 0;
-    return { ok, routines: routinesGone, memories: memoriesGone, skills: skillsGone };
+    // And the copy Conn kept of its chats (phase 5b); the dialog said how many.
+    const history = ok ? mirror.wipe(id) : { chats: 0, bytes: 0 };
+    return { ok, routines: routinesGone, memories: memoriesGone, skills: skillsGone, history: { chats: history.chats || 0, bytes: history.bytes || 0 } };
   });
 
   /* Each teammate's computer. Every change of state goes out on
@@ -3515,6 +3818,9 @@ function registerIpc() {
         segments: segs.length ? segs : [{ session: id, provider: owners.get(id) }],
         remove: (session, p) => ((isProviderId(p) && rowOf(p)?.history) || ownerOf(session)).deleteSession(dir, session),
       });
+      // Conn's own copy goes too (phase 5b), even when a CLI could not delete
+      // its part: the person asked for the chat to go.
+      recall.removeChat(id);
       // The row goes whatever happened. A part its agent would not delete
       // stays on disk, hidden, so it does not come back as a chat of its own;
       // the record of what the chat was goes, since it would only name
@@ -3590,7 +3896,63 @@ function registerIpc() {
   ipcMain.handle('memory:undo', (_e, { items } = {}) => memory.undo(Array.isArray(items) ? items.slice(0, 200) : []));
   ipcMain.handle('memory:forgetAll', (_e, { teammate } = {}) => memory.forgetAll(teammate));
   ipcMain.handle('memory:note', (_e, { teammate, prefix } = {}) => memory.note(teammate, { prefix: typeof prefix === 'string' ? prefix : '' }));
+  // --- session size (context-watch.js, session-size.js, phase 5b) ---
+  ipcMain.handle('session:state', (_e, { chat } = {}) => (typeof chat === 'string' ? sessionSize.state(chat) : null));
+  ipcMain.handle('session:compact', (_e, { chat } = {}) => (typeof chat === 'string' ? sessionSize.compactNow(chat) : { ok: false }));
+  ipcMain.handle('session:fresh', (_e, { chat } = {}) => (typeof chat === 'string' ? sessionSize.freshNow(chat) : { ok: false }));
+  ipcMain.handle('session:manage', (_e, { chat, on } = {}) => (typeof chat === 'string' ? sessionSize.manage(chat, on !== false) : null));
+  // A kept chat's rollover packet, for Continue in a new chat (section 1.5).
+  ipcMain.handle('recall:packet', (_e, { teammate, head } = {}) => {
+    if (typeof teammate !== 'string' || typeof head !== 'string' || !teammates.get(teammate)) return null;
+    const built = rolloverPacket({ teammate, head });
+    return built ? { text: built.text, carried: built.carried, total: built.total, turns: built.turns } : null;
+  });
   ipcMain.handle('memory:review', (_e, { chat, session } = {}) => reviewer.reviewNow(chat, { session: typeof session === 'string' ? session : null }));
+  // Phase 5b: tiers (the person's move locks a note there), end dates, the
+  // open-work list, and where the review stands.
+  const announced = (res) => { if (res?.memory) memory.changed(res.memory.teammate, [res.memory.id]); return res; };
+  ipcMain.handle('memory:tier', (_e, { id, tier } = {}) => announced(memory.setTier(id, tier === 'essential' ? 'essential' : 'searchable')));
+  ipcMain.handle('memory:until', (_e, { id, until } = {}) => announced(memory.setUntil(id, typeof until === 'string' ? until : '')));
+  ipcMain.handle('memory:restore', (_e, { id } = {}) => announced(memory.restore(id)));
+  ipcMain.handle('memory:parts', (_e, { teammate, prefix } = {}) => {
+    const mate = teammates.get(teammate);
+    return memory.parts(teammate, { prefix: typeof prefix === 'string' ? prefix : '', recall: !!mate && recall.isOn(mate) });
+  });
+  ipcMain.handle('memory:work', (_e, { teammate, action, id, text } = {}) => {
+    if (!action) return { work: memory.work(teammate) };
+    if (!['add', 'done', 'drop', 'edit', 'reopen'].includes(action)) return { error: 'Unknown action.' };
+    return memory.workDo(teammate, action, { id, text, source: person });
+  });
+  ipcMain.handle('memory:reviewState', (_e, { teammate } = {}) => ({
+    behind: reviewer.behind(teammate),
+    paused: reviewer.pausedOf(teammate),
+    every: memory.settings().every,
+  }));
+
+  // --- recall (recall/, phase 5b) ---
+  const mateById = (id) => (typeof id === 'string' ? teammates.get(id) : null);
+  ipcMain.handle('recall:status', () => ({ ...recall.status(), claudeCleanup: claudeCleanup() }));
+  ipcMain.handle('recall:search', async (_e, { teammate, query, limit } = {}) => {
+    const mate = mateById(teammate);
+    if (!mate) return { hits: [], notes: [], total: 0 };
+    const res = await recall.search(mate, { query: typeof query === 'string' ? query : '', limit });
+    return { hits: res.hits, notes: res.notes, total: res.total, indexing: res.indexing, keywordOnly: res.keywordOnly };
+  });
+  ipcMain.handle('recall:chats', (_e, { teammate, offset = 0, limit = 20 } = {}) => (mateById(teammate)
+    ? recall.chatsPage(teammate, { offset: Math.max(0, Number(offset) || 0), limit: Math.min(200, Math.max(1, Number(limit) || 20)) })
+    : { chats: [], total: 0, bytes: 0, since: 0 }));
+  ipcMain.handle('recall:kept', (_e, { teammate, head } = {}) => (mateById(teammate) ? recall.kept(teammate, head) : { error: 'No such teammate.' }));
+  ipcMain.handle('recall:wipe', (_e, { teammate } = {}) => (mateById(teammate) ? recall.wipe(teammate) : { ok: false }));
+  ipcMain.handle('recall:rebuild', (_e, { teammate } = {}) => (mateById(teammate) ? recall.rebuild(teammate) : { ok: false }));
+  ipcMain.handle('recall:reviewAll', (_e, { teammate, dry } = {}) => (mateById(teammate) ? reviewer.reviewAll(teammate, { dry: !!dry }) : { error: 'No such teammate.' }));
+  ipcMain.handle('recall:download', () => recallEmbedder.warm(settings.get('recall').model).then(() => ({ ok: true }), (e) => ({ error: e.message })));
+  ipcMain.handle('recall:pause', (_e, { paused } = {}) => {
+    settings.patch({ recall: { ...settings.get('recall'), indexPaused: !!paused } });
+    if (!paused) recall.kick(0);
+    recall.publish();
+    return recall.status();
+  });
+  ipcMain.handle('recall:usage', (_e, { days = 30 } = {}) => usageLedger().byTeammate({ days: Math.min(400, Math.max(1, Number(days) || 30)) }));
   ipcMain.handle('skills:teammate', (_e, { teammate } = {}) => teammateSkills.list(teammate));
   ipcMain.handle('skills:all', () => teammateSkills.all());
   ipcMain.handle('skills:read', (_e, { teammate, name } = {}) => teammateSkills.read(teammate, name));
@@ -4003,6 +4365,11 @@ app.whenReady().then(async () => {
       // The scheduler's clock, moved for a test (routines.js). Unpackaged
       // builds only, behind the debug token like every /debug route.
       clock: (q) => routines.clock(q),
+      recall: async ({ wait, idle, chat }) => {
+        if (idle && chat) return sessionSize.debugIdle(chat, Number(idle));
+        if (wait) return recall.drain();
+        return recall.status();
+      },
       command: (name, open) => { send('app:command', { name, open }); return { ok: true, name, open }; },
       // Development aid: answer the oldest pending permission prompt. Scoped to
       // the caller's project when it named one, so answering in project B does
@@ -4060,6 +4427,11 @@ app.whenReady().then(async () => {
   // recorded so runs it swallowed are said to be missed for that reason, and
   // waking up looks at once.
   routines.begin();
+  // Recall (phase 5b): a phase 5 memories.json is migrated once, then the
+  // lock is tried, and its holder reads older chats into the mirror and
+  // indexes.
+  memory.migrateNow();
+  recall.start();
   background.syncLogin();
   powerMonitor.on('suspend', () => routines.suspend());
   powerMonitor.on('resume', () => routines.resume());
@@ -4105,6 +4477,7 @@ app.on('before-quit', (e) => {
   // process reads the ledger next (its pid is gone).
   background.markQuitting();
   routines.stop();
+  recall.stop();
   routines.release();
   abortAllRecordings();
   ledger?.flush();

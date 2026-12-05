@@ -11,6 +11,9 @@ export function plan(text, project) {
   const steps = [];
   let delay = 0;
   let said = null;
+  // `ctx <tokens>`: every request answering this prompt reports that much
+  // input, so Conn's context watch and the CLI both see a full window.
+  let ctx = null;
   const push = (tool, input) => { steps.push({ tool, input, delay }); delay = 0; };
   for (const line of text.split(/\n| ;; /).map((l) => l.trim())) {
     let m;
@@ -29,10 +32,12 @@ export function plan(text, project) {
         break;
       }
     } else if ((m = /^wait (\d+(?:\.\d+)?)$/.exec(line))) delay += Number(m[1]) * 1000;
+    else if ((m = /^ctx (\d+)$/.exec(line))) ctx = Number(m[1]);
     else if ((m = /^say: (.+)$/.exec(line))) said = m[1];
   }
-  if (!steps.length && said === null && !delay) return null;
-  return { steps, end: { text: said ?? 'Done.', delay } };
+  if (!steps.length && said === null && !delay && ctx === null) return null;
+  const tag = (step) => (ctx === null ? step : { ...step, ctx });
+  return { steps: steps.map(tag), end: tag({ text: said ?? 'Done.', delay }) };
 }
 
 const textOf = (content) => (typeof content === 'string' ? content
@@ -60,6 +65,19 @@ function review(project) {
   try { return fs.readFileSync(path.join(path.dirname(project), 'review.txt'), 'utf8').trim(); } catch { return '{"add":[],"replace":[]}'; }
 }
 
+/* The CLI's own compaction prompt (claude-agent-sdk's bundled CLI, checked in
+   its binary): a `/compact` or an auto-compaction sends a request whose last
+   user message starts with this. It is answered with a stand-in summary and
+   logged as `compact model=…`, and the requests after it report a small
+   window until the next `ctx`. */
+export const COMPACT_MARKER = 'Your task is to create a detailed summary of the conversation so far';
+const lastUserText = (body) => {
+  const msgs = body?.messages || [];
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return textOf(msgs[i].content);
+  return '';
+};
+const isCompaction = (body) => lastUserText(body).includes(COMPACT_MARKER);
+
 function note(project, name, line) {
   try { fs.appendFileSync(path.join(path.dirname(project), name), line); } catch {}
 }
@@ -68,7 +86,14 @@ export function reply(body, project) {
   const system = systemOf(body);
   if (isReview(system)) {
     note(project, 'api.log', `review model=${body?.model || ''}\n`);
+    // What the review read, so a test can check it saw tool output and
+    // started after the last pass.
+    note(project, 'review.log', `---\n${lastUserText(body)}\n`);
     return { text: review(project), delay: 0 };
+  }
+  if (isCompaction(body)) {
+    note(project, 'api.log', `compact model=${body?.model || ''}\n`);
+    return { text: '<summary>Stand-in summary.</summary>', delay: 0, compacted: true };
   }
   const messages = body?.messages || [];
   let done = 0;
@@ -88,14 +113,14 @@ export function reply(body, project) {
   return { text: 'heard nothing', delay: 0 };
 }
 
-const sse = (model, step, n) => {
+const sse = (model, step, n, input = 10) => {
   const ev = (type, data) => `event: ${type}\ndata: ${J({ type, ...data })}\n\n`;
   const block = step.tool
     ? { type: 'tool_use', id: `toolu_verify_${n}_${Date.now().toString(36)}`, name: step.tool, input: {} }
     : { type: 'text', text: '' };
   const delta = step.tool ? { type: 'input_json_delta', partial_json: J(step.input) } : { type: 'text_delta', text: step.text };
   return [
-    ev('message_start', { message: { id: `msg_verify_${n}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } }),
+    ev('message_start', { message: { id: `msg_verify_${n}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: input, output_tokens: 1 } } }),
     ev('content_block_start', { index: 0, content_block: block }),
     ev('content_block_delta', { index: 0, delta }),
     ev('content_block_stop', { index: 0 }),
@@ -106,6 +131,9 @@ const sse = (model, step, n) => {
 
 export function serve({ project, port = 0 } = {}) {
   let n = 0;
+  // What a request reports as its input when its prompt set no `ctx`: 10 at
+  // first, 2,000 once a compaction has run, until the next `ctx`.
+  let base = 10;
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => { raw += d; });
@@ -120,10 +148,13 @@ export function serve({ project, port = 0 } = {}) {
       if (body) note(project, 'system.log', `---\n${systemOf(body)}\n`);
       const step = reply(body, project);
       n += 1;
+      let input = base;
+      if (step.compacted) base = 2000;
+      else if (Number.isFinite(step.ctx)) { input = step.ctx; base = 10; }
       const send = () => {
         if (res.destroyed) return;
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.end(sse(body?.model, step, n));
+        res.end(sse(body?.model, step, n, input));
       };
       if (step.delay) setTimeout(send, step.delay); else send();
     });

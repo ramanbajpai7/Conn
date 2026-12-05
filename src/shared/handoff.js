@@ -126,7 +126,7 @@ function entriesOf(items, { since = 0, providerAt } = {}) {
    and the rest are still tried: a single long final answer should not keep
    every small item before it from going across. Whatever is skipped is named
    in the header. */
-function select(entries, budget) {
+function select(entries, budget, { first = true } = {}) {
   const kept = new Set();
   let room = budget;
   const take = (i) => {
@@ -141,7 +141,7 @@ function select(entries, budget) {
   const firstUser = entries.findIndex((e) => e.role === 'user');
   take(lastUser);
   take(lastReply);
-  take(firstUser);
+  if (first) take(firstUser);
   for (let i = entries.length - 1; i >= 0; i--) take(i);
   return kept;
 }
@@ -202,6 +202,83 @@ function buildHandoff({ items, since = 0, from, to, model, fork = false, provide
   const text = [head, ...carried.map((e) => e.text), CLOSE].join('\n');
 
   return { text, head, entries: carried, carried: carried.length, total: entries.length, omittedIds, budget, scope };
+}
+
+/* A rollover (phase 5b, section 8.4): the same chat and agent on a fresh
+   session, seeded from Conn's own copy of the chat with no model call and no
+   transcript read. The last turns go across word for word, newest first
+   until the budget is spent, always the last message and the last reply;
+   everything earlier is pointed at, by the chat's ref tag, through
+   search_history and read_history. The essential notes and open work arrive
+   through the fresh session's normal start, so they are not repeated.
+   Secret-shaped strings are masked on the way out (`mask`). `records` are the
+   chat's mirror records in order (shared/recall-record.js). */
+const ROLLOVER_TOKENS = 8000;
+const IDLE_TOKENS = 6000;
+const ROLLOVER_TOOL = 1000;
+const ROLE = { person: 'user', teammate: 'user', routine: 'user', assistant: 'assistant', tool: 'assistant' };
+
+function rolloverEntries(records, { tag, mask = (t) => t, tool = ROLLOVER_TOOL }) {
+  const out = [];
+  for (const r of records || []) {
+    const role = ROLE[r.role];
+    if (!role) continue;
+    let body;
+    let kind = 'message';
+    if (r.role === 'tool' && r.tool) {
+      kind = 'tool';
+      const res = r.tool.output ? `\nResult:\n${clip(r.tool.output, tool)}` : '';
+      body = `${r.tool.name} ${clip(r.tool.input || '', tool)}${res}`;
+    } else {
+      if (!String(r.text || '').trim()) continue;
+      body = r.role === 'teammate' || r.role === 'routine' ? `${r.role === 'teammate' ? 'Message from' : 'Routine'} ${r.from || ''}: ${r.text}` : r.text;
+    }
+    const id = `${tag}/${r.id}`;
+    const status = r.role === 'tool' ? (r.tool?.status === 'failed' ? 'failed' : 'done') : role === 'user' ? 'sent' : 'done';
+    const text = `<item id="${clean(id)}" role="${role}" kind="${kind}" status="${status}"${r.at ? ` at="${new Date(r.at).toISOString()}"` : ''}>\n${escape(mask(body))}\n</item>`;
+    out.push({ id, role, kind, status, body, turn: r.turn, text, tokens: tokens(text) });
+  }
+  return out;
+}
+
+function buildRollover({ records = [], tag = '', from = 'claude', to = null, model = null, window = 0, idle = false, cap = null, mask = (t) => t, idleFor = '' } = {}) {
+  const entries = rolloverEntries(records, { tag, mask });
+  const budget = Math.min(cap ?? (idle ? IDLE_TOKENS : ROLLOVER_TOKENS), budgetFor({ window: window || FALLBACK_WINDOW, cap: cap ?? (idle ? IDLE_TOKENS : ROLLOVER_TOKENS) }));
+  // The last turns, newest first, until the next does not fit: a rollover
+  // carries a stretch, never a sample, so the first item that does not fit
+  // ends it (the last message and reply are kept whatever their size, if
+  // they fit at all).
+  const kept = new Set();
+  // The header and the closing tag come out of the same budget.
+  let room = budget - 160;
+  const lastUser = entries.findLastIndex((e) => e.role === 'user');
+  const lastReply = entries.findLastIndex((e) => e.role === 'assistant' && e.kind === 'message');
+  for (const i of [lastUser, lastReply]) {
+    if (i >= 0 && !kept.has(i) && entries[i].tokens <= room) { kept.add(i); room -= entries[i].tokens; }
+  }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (kept.has(i)) continue;
+    if (entries[i].tokens > room) break;
+    kept.add(i);
+    room -= entries[i].tokens;
+  }
+  const carried = entries.filter((_, i) => kept.has(i));
+  const turns = [...new Set(entries.map((e) => e.turn))];
+  const carriedTurns = new Set(carried.map((e) => e.turn));
+  const firstCarried = Math.min(...[...carriedTurns].filter(Number.isFinite), Infinity);
+  const earlier = turns.filter((t) => t < firstCarried);
+  const intro = idle
+    ? `Conn started a fresh session for this chat after it sat idle${idleFor ? ` for ${idleFor}` : ''}, so the old one would not be re-read at full price. Below is a recap of the last turns, word for word.`
+    : 'Conn started a fresh session for this chat to keep it small. Below are the last turns, word for word.';
+  const pointer = `Everything earlier, in this chat and your other chats, is in your history: search_history finds it and read_history reads it (this chat's ref tag is ${tag}${earlier.length ? `; turns ${earlier[0]}-${earlier[earlier.length - 1]} are there` : ''}).`;
+  const head = [
+    `${OPEN} ${attr({ from: labelOf(from), to: labelOf(to || from), model, scope: 'rollover', why: idle ? 'idle' : 'size', after: idle ? idleFor : null, turns: carriedTurns.size, carried: carried.length, total: entries.length })}>`,
+    intro,
+    pointer,
+    CONTEXT,
+  ].join('\n');
+  const text = [head, ...carried.map((e) => e.text), CLOSE].join('\n');
+  return { text, head, entries: carried, carried: carried.length, total: entries.length, turns: carriedTurns.size, budget, tokens: tokens(text), scope: 'rollover' };
 }
 
 /* How a handoff reached its agent, said on its opening tag where it is not
@@ -265,6 +342,9 @@ function unwrapHandoff(text) {
     to: said.to || null,
     model: said.model || null,
     scope: said.scope || null,
+    why: said.why || null,
+    after: said.after || null,
+    turns: Number(said.turns) || 0,
     fork: said.fork === 'yes',
     // A handoff from before anything else was possible went as text.
     delivery: DELIVERIES.has(said.delivery) ? said.delivery : 'inline',
@@ -334,7 +414,7 @@ function carriesHandoff(msg) {
 module.exports = {
   CONTEXT,
   carriesHandoff,
-  CAP, IMAGE_TOKENS, FALLBACK_WINDOW, tokens, windowFor, budgetFor, entriesOf, select, buildHandoff, wrapMessage, unwrapHandoff, typedText, labelOf,
+  CAP, IMAGE_TOKENS, FALLBACK_WINDOW, tokens, windowFor, budgetFor, entriesOf, select, buildHandoff, buildRollover, ROLLOVER_TOKENS, IDLE_TOKENS, wrapMessage, unwrapHandoff, typedText, labelOf,
   itemsFromEntries, escape, unescape,
   OPEN, CLOSE, withDelivery, handoffItems, itemTexts, injectedPrompt,
 };
