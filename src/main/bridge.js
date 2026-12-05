@@ -17,6 +17,10 @@ const THREAD_ROUTE = 'thread_read';
 // message_teammate's route, for the same reason: the calling chat (none for a
 // terminal) says who is sending. See main/team-messages.js.
 const { ROUTE: TEAM_ROUTE } = require('../shared/team-message');
+// The routine tools' routes, and `routines`, the terminal's own (conn
+// routines, conn routine run|off). The calling chat says whose routines.
+const { ROUTES: ROUTINE_ROUTES } = require('../shared/routine-tool');
+const ROUTINES_ROUTE = 'routines';
 
 // The same folder can arrive spelled two ways, relative or with a trailing
 // slash, and each spelling would earn its own state file. Settle on one form
@@ -43,7 +47,7 @@ const callerChat = (req) => {
 };
 
 class Bridge {
-  constructor({ run, debug, captureWindow, command, ask, decide, cwd, cwds, focusWindow, board }) {
+  constructor({ run, debug, captureWindow, command, ask, decide, cwd, cwds, focusWindow, board, clock, quit }) {
     this.run = run || (() => { throw new Error('no window'); });
     this.debug = debug === true;
     this.focusWindow = focusWindow || null;
@@ -55,6 +59,10 @@ class Bridge {
     this.command = command || null;
     this.ask = ask || null;
     this.decideFn = decide || null;
+    // The scheduler's debug clock (main/routines.js), and quitting the whole
+    // app for `conn quit`.
+    this.clock = clock || null;
+    this.quit = quit || null;
     this.token = crypto.randomBytes(24).toString('hex');
     this.debugToken = this.debug ? crypto.randomBytes(24).toString('hex') : null;
     this.server = null;
@@ -152,6 +160,14 @@ class Bridge {
       return send(200, { ok: true, cwd: from || this.cwd });
     }
 
+    // `conn quit`: quits Conn the whole way, background mode or not.
+    if (url.pathname === '/quit' && req.method === 'POST') {
+      if (!this.quit) return send(404, { error: 'not found' });
+      send(200, { ok: true });
+      setTimeout(() => this.quit(), 50);
+      return undefined;
+    }
+
     // Another window's Board reading this one's chats.
     if (url.pathname === '/board' && req.method === 'GET') {
       if (!this.board) return send(404, { error: 'no board' });
@@ -201,6 +217,14 @@ class Bridge {
       return send(200, this.decideFn(url.searchParams.get('decision') || 'deny', from));
     }
 
+    /* Development aid: move the routine scheduler's clock and look at once.
+       ?set=<ISO time>, ?advance=<minutes> or ?real=1. Answers { now,
+       started, missed }. Only the scheduler reads this clock. */
+    if (url.pathname === '/debug/clock' && this.clock) {
+      const q = url.searchParams;
+      return send(200, this.clock({ set: q.get('set'), advance: q.get('advance'), real: q.get('real') === '1' }));
+    }
+
     if (url.pathname === '/debug/ask' && this.ask) {
       try {
         return send(200, await this.ask(url.searchParams.get('text') || 'hello', from));
@@ -217,7 +241,8 @@ class Bridge {
     const name = url.pathname.slice('/tool/'.length);
     // A teammate's computer tools go by their own names; the window works out
     // whose computer from the calling chat.
-    if (!Object.hasOwn(TOOLS, name) && name !== THREAD_ROUTE && name !== TEAM_ROUTE && !COMPUTER_TOOLS.has(name)) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
+    const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || COMPUTER_TOOLS.has(name);
+    if (!known) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
     for await (const chunk of req) {
@@ -248,4 +273,4 @@ class Bridge {
   }
 }
 
-module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE };
+module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE };

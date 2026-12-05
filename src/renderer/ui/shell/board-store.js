@@ -16,6 +16,7 @@ import { board, cardsFromRail, externalCards, hiddenKey, laneOf, needsCount } fr
 import { activeKey, canMarkDone, getRailVersion, grouped, isDone, liveChat, liveKeys, markDone, subscribeRail } from './rail-store';
 import { toast } from './toast';
 import { gatedChats, loadRuns, stageOfChat, subscribeRuns } from './pipeline-store';
+import { runOfChat, subscribeRoutines } from './routines-store';
 
 // How often an open Board asks the other windows and the CLI again.
 export const POLL_MS = 4000;
@@ -23,8 +24,8 @@ export const POLL_MS = 4000;
 const PUBLISH_AFTER_MS = 300;
 
 // The pages that take the chat's place with the rail left up. One value, so
-// two of the Board, Pipelines and Usage can never both be up.
-const PAGES = ['board', 'pipelines', 'usage'];
+// two of the Board, Pipelines, Usage and Schedule can never both be up.
+const PAGES = ['board', 'pipelines', 'usage', 'schedule'];
 
 const state = {
   // null, or one of PAGES.
@@ -68,9 +69,13 @@ export function localCards() {
   const gates = gatedChats();
   return cardsFromRail(grouped(), { isDone }).map((c) => {
     if (!c.key) return c;
+    // A routine run's chat carries a Routine chip and "Morning report ·
+    // started 9:00".
+    const run = runOfChat(c.key);
+    const withRun = run ? { ...c, routine: { name: run.name, startedAt: run.startedAt || run.at } } : c;
     const pipeline = stageOfChat(c.key);
-    if (!pipeline) return c;
-    return { ...c, pipeline: { name: pipeline.name, stage: pipeline.stage }, gate: gates.has(c.key) };
+    if (!pipeline) return withRun;
+    return { ...withRun, pipeline: { name: pipeline.name, stage: pipeline.stage }, gate: gates.has(c.key) };
   });
 }
 
@@ -355,6 +360,7 @@ if (typeof window !== 'undefined' && window.conn?.board) {
   subscribeRail(followActive);
   // A gate opening or closing moves a card without the rail moving.
   subscribeRuns(() => { publishSoon(); changed(); });
+  subscribeRoutines(() => changed());
   // Another window's Board picked a chat this window holds.
   window.conn.board.onOpen(async ({ key, session, project, title, segments } = {}) => {
     const res = await openHere({ key, session, project, title, segments, vetted: true });

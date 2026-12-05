@@ -11,6 +11,7 @@ import { toast } from './toast.jsx';
 import { refreshRail, teammateChats } from './rail-store.js';
 import { teammateById } from './teammates-store.js';
 import { idOf, splitTeamMessage, teamTool } from '../../../shared/team-message.js';
+import { splitRoutine } from '../../../shared/routine.js';
 import { splitInstructions } from '../../../shared/teammate.js';
 import { toolText } from '@/lib/tools';
 
@@ -90,4 +91,17 @@ export function openRow(side, id) {
 export function openSent(entry) {
   return jump(entry?.from, (items) => items.find((it) => it.kind === 'tool' && teamTool(it.name) && idOf(toolText(it.output)) === entry.id)?.id || null,
     (rowId) => `#row-${CSS.escape(rowId)}`);
+}
+
+const runIdOf = (it) => it?.routine?.id
+  || (it?.kind === 'user' && it.text ? splitRoutine(splitInstructions(it.text).text).routine?.id : null)
+  || null;
+
+/* A routine run's chat, at the run's line, from the Schedule page's History
+   or a calendar block: the run's record names its chat and session. */
+export function openRun(run) {
+  if (!run) return undefined;
+  const side = { chat: run.chat, session: run.session, teammate: run.teammate, dir: teammateById(run.teammate)?.dir, label: run.name };
+  return jump(side, (items) => items.find((it) => it.kind === 'user' && runIdOf(it) === run.id)?.id || null,
+    () => `[data-routine-run="${CSS.escape(run.id)}"]`);
 }

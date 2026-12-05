@@ -14,6 +14,7 @@ const { browserTools, toolContent, planBatch, batchContent } = require('../src/s
 const threadTool = require('../src/shared/thread-tool');
 const { computerTools, COMPUTER_INSTRUCTIONS } = require('../src/shared/computer-tools');
 const teamMessage = require('../src/shared/team-message');
+const routineTool = require('../src/shared/routine-tool');
 
 // The app starts this server for a teammate's chat with CONN_COMPUTER set when
 // that teammate has a computer Docker can run. Only then are its tools listed.
@@ -24,6 +25,11 @@ const computer = process.env.CONN_COMPUTER === '1' && !!process.env.CONN_CHAT;
 // from "a terminal agent" and get no reply. A plain project chat has neither.
 const team = process.env.CONN_TEAM === '1' || !process.env.CONN_CHAT;
 const teamNote = process.env.CONN_CHAT ? String(process.env.CONN_TEAM_NOTE || '').trim() : '';
+// The routine tools: a teammate's chat only (CONN_ROUTINES), never a shell,
+// which has no teammate whose routines they would be. CONN_ROUTINES_NOTE is
+// the one sentence a teammate is told about them.
+const routines = process.env.CONN_ROUTINES === '1' && !!process.env.CONN_CHAT;
+const routinesNote = routines ? String(process.env.CONN_ROUTINES_NOTE || '').trim() : '';
 
 /* The flags that hand the claude CLI permission rules, hooks, or the skills
    and agents that declare hooks, none of which is in a settings file the
@@ -102,6 +108,7 @@ const server = new McpServer(
     'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console.',
     ...(computer ? [COMPUTER_INSTRUCTIONS] : []),
     ...(team && teamNote ? [teamNote] : []),
+    ...(routinesNote ? [routinesNote] : []),
   ].join(' ') },
 );
 
@@ -163,6 +170,21 @@ if (team) {
       return { content: [{ type: 'text', text: teamMessage.isRefusal(said) ? said : teamMessage.notSent(said) }], isError: true };
     }
   });
+}
+
+// A refusal reads "Not saved: …", as on every other path.
+if (routines) {
+  for (const name of routineTool.NAMES) {
+    server.registerTool(name, { description: routineTool.DESCRIPTIONS[name], inputSchema: routineTool.schema(name, z) }, async (a, extra) => {
+      try {
+        const { result } = await call(name, a || {}, extra?.signal);
+        return { content: [{ type: 'text', text: String(result ?? '') }] };
+      } catch (e) {
+        const said = String(e?.message || e);
+        return { content: [{ type: 'text', text: routineTool.isRefusal(said) ? said : routineTool.notSaved(said) }], isError: true };
+      }
+    });
+  }
 }
 
 // A client lists the tools only once it has said it is initialized, so the

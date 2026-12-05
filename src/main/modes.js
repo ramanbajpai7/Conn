@@ -4,6 +4,7 @@ const { READS } = require('./pane-lease');
 const { BRIDGE_TOOL } = require('../shared/browser-tools');
 const { computerTool, LOOKS: COMPUTER_LOOKS } = require('../shared/computer-tools');
 const { teamTool } = require('../shared/team-message');
+const { routineTool, LIST: LIST_ROUTINES } = require('../shared/routine-tool');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -146,6 +147,15 @@ function decide(mode, tool, input) {
   // team-messages.js are its brake, and whatever the receiver does is put to
   // the receiver's own mode and cards. Plan hands out nothing.
   if (teamTool(tool)) return mode === 'plan' ? deny('plan mode does not hand out work') : ALLOW;
+  // Routines (teammates phase 4). Listing them changes nothing. Setting one up
+  // or changing it makes something that runs later with nobody watching, so
+  // Ask shows a card, Auto and Full bypass let it through, and Plan refuses.
+  const routine = routineTool(tool);
+  if (routine === LIST_ROUTINES) return ALLOW;
+  if (routine) {
+    if (mode === 'plan') return deny('plan mode does not set up routines');
+    return mode === 'ask' ? ask() : ALLOW;
+  }
 
   if (mode === 'bypass') return ALLOW;
 
@@ -185,5 +195,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool, teamTool,
+  browserTool, computerTool, teamTool, routineTool,
 };

@@ -1232,6 +1232,7 @@ function ComputerPrefs({ settings, set }) {
 function Startup({ settings, set }) {
   const s = settings.startup;
   return (
+    <>
     <Section title="When Conn opens">
       <Row
         label="Reopen the last folder"
@@ -1244,6 +1245,42 @@ function Startup({ settings, set }) {
         <Switch
           checked={s.checkUpdates}
           onCheckedChange={(checkUpdates) => set({ startup: { checkUpdates } })} />
+      </Row>
+    </Section>
+    <RoutinePrefs settings={settings} set={set} />
+    </>
+  );
+}
+
+/* Routines (teammates phase 4). Background mode is off until turned on (the
+   owner's decision): closing the window then leaves Conn running, hidden,
+   so routines still happen. Start with your computer only means something
+   with it on. Hide to tray, beside the window buttons, works either way. */
+function RoutinePrefs({ settings, set }) {
+  const r = settings.routines || {};
+  return (
+    <Section title="Routines" note="Teammates' routines run only while Conn is running. Hide to tray, beside the window buttons, hides the window either way.">
+      <Row
+        label="Keep running in the background"
+        hint="Closing the window leaves Conn running, so routines still happen. Quit from the tray or Conn's menu.">
+        <Switch
+          data-slot="routines-background"
+          checked={!!r.background}
+          onCheckedChange={(background) => set({ routines: { background, ...(!background && { openAtLogin: false }) } })} />
+      </Row>
+      {r.background && (
+        <Row label="Start with your computer" hint="Conn starts hidden when you sign in.">
+          <Switch
+            data-slot="routines-login"
+            checked={!!r.openAtLogin}
+            onCheckedChange={(openAtLogin) => set({ routines: { openAtLogin } })} />
+        </Row>
+      )}
+      <Row label="Tell me when a routine finishes" hint="Off, a finished run is only in the Schedule page. A failed run always tells you.">
+        <Switch
+          data-slot="routines-notify-done"
+          checked={!!r.notifyDone}
+          onCheckedChange={(notifyDone) => set({ routines: { notifyDone } })} />
       </Row>
     </Section>
   );

@@ -31,6 +31,8 @@ import { lastReply, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 import { refreshRail, teammateChats, teammateLatest } from './shell/rail-store.js';
 import { splitTeamMessage, teamInstructions } from '../../shared/team-message';
+import { splitRoutine } from '../../shared/routine';
+import { routinesNote } from '../../shared/routine-tool';
 
 const conn = () => window.conn;
 
@@ -73,10 +75,26 @@ function teamTurnText(items, id) {
   return said?.text || '';
 }
 
+/* What a routine run answered: the newest top-level reply after the run's
+   row, whole. A run that handed work to teammates ends after their replies
+   came back, so this is the turn that handled the last of them. */
+function routineTurnText(items, run) {
+  const at = items.findLastIndex((it) => it.kind === 'user' && !it.parent
+    && (it.routine?.id === run || (it.text && splitRoutine(splitInstructions(it.text).text).routine?.id === run)));
+  const said = items.slice(at + 1).findLast((it) => it.kind === 'assistant' && !it.parent && it.text && !isInternalAnswerArtifact(it.text));
+  return said?.text || '';
+}
+
 // Every teammate message still waiting in these chats' queues, told to main
 // as taken out: the chats are going and their queues with them.
 function dropTeamQueues(chats) {
-  for (const c of chats) for (const m of c.queued || []) if (m.team?.id) conn().team?.removed(m.team.id);
+  for (const c of chats) {
+    for (const m of c.queued || []) {
+      if (m.team?.id) conn().team?.removed(m.team.id);
+      // A routine run still waiting in a chat that goes is stopped with it.
+      if (m.routine?.id) conn().routines?.unqueued(m.routine.id);
+    }
+  }
 }
 
 function outlivingIds(items) {
@@ -815,7 +833,9 @@ export function useAgent() {
             endedUnseen: away,
             // A turn a teammate's message started ends quietly: the reply line
             // in the sender's chat is the signal. A failure still says so.
-            toastDue: away && (failed || !c.teamTurn) ? (failed ? 'error' : 'done') : null,
+            // A routine run's end is quiet too: the Schedule page is its
+            // record, and a failure is told by main.
+            toastDue: away && (failed || (!c.teamTurn && !c.routineRun)) ? (failed ? 'error' : 'done') : null,
             usage: account(c.usage, msg),
             // A blocking agent cannot outlive the turn that was waiting on it. If
             // its notification went missing, the turn ending says the same thing,
@@ -832,7 +852,7 @@ export function useAgent() {
         });
         window.connRail?.refresh();
         const ended = chatsRef.current.find((c) => c.key === chat);
-        if (msg.duration_ms >= LONG_TURN_MS && !ended?.quiet && (failed || !ended?.teamTurn)) notify(chat, failed ? 'Ended with an error' : `Done in ${secs}`);
+        if (msg.duration_ms >= LONG_TURN_MS && !ended?.quiet && !ended?.routineRun && (failed || !ended?.teamTurn)) notify(chat, failed ? 'Ended with an error' : `Done in ${secs}`);
         turnEnded({ chat, failed, error: failed ? (msg.turnError?.message || (msg.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : null });
       }
     }));
@@ -1116,16 +1136,26 @@ export function useAgent() {
   // anything else reads the ref.
   // `team` is a teammate's message or reply this sends ({ id, kind, from,
   // teammate }): it rides on the row and tells main which turn this is.
-  const sendTo = useCallback(async (key, text, images = [], { session, resent, committed, team } = {}) => {
+  // `routine` is a routine run this sends ({ id, name }): the row draws as
+  // the run's line and main is told which run started the turn.
+  const sendTo = useCallback(async (key, text, images = [], { session, resent, committed, team, routine } = {}) => {
     if (!text.trim() && !(images || []).length) return;
     // Mid-switch, the session this would go to is the one being left; while
     // the rest of a transcript is read in, the handoff is about to go with the
     // message ahead of this one. Either way it waits in the queue.
     if (switching.current.has(key) || reading.current.has(key)) {
-      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images, ...(team && { team }) }] }));
+      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images, ...(team && { team }), ...(routine && { routine }) }] }));
       return;
     }
     let chat = committed || chatsRef.current.find((c) => c.key === key);
+    // A routine run goes in its own mode, set on the chat before the message
+    // is sent, as a pipeline stage's is. Only now, when the chat is free, so
+    // a turn the person has running keeps the mode it started in.
+    if (routine?.mode && chat && chat.mode !== routine.mode) {
+      edit(key, (c) => ({ ...c, mode: routine.mode }));
+      await conn().agent.mode(key, routine.mode).catch(() => {});
+      chat = { ...chat, mode: routine.mode };
+    }
     // A handoff picks from the whole chat, so one opened with only its end
     // read in reads the rest first: the first ask is usually in what is not.
     if (chat?.handoff && !carried.current.has(chat.handoff.marker) && chat.stored) {
@@ -1174,7 +1204,7 @@ export function useAgent() {
       ? teamInstructions({ me: mate, team: teammatesState().list })
       : '';
     const told = mate && !resumes && !takesInstructions(chat.provider || providerRef.current)
-      ? [computerNote, teamNote, (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, routinesNote(), (mate.instructions || '').trim()].filter(Boolean).join('\n\n')
       : '';
     // The bubble parses the attachment preamble into badges, so it keeps the
     // whole text. A note typed against an element lives in that preamble.
@@ -1192,12 +1222,15 @@ export function useAgent() {
       // says "for Milo" while it runs, and its end goes back to main. A
       // message the person adds to a running turn leaves that as it was.
       teamTurn: team ? { ...team } : c.busy ? c.teamTurn : null,
+      // The routine run this chat is doing, until main says it ended and the
+      // reply has gone back. The header reads "· routine" meanwhile.
+      routineRun: routine ? { ...routine } : c.routineRun || null,
       // Where this stretch starts in its session, counted now that the whole
       // chat is read in. See cutFor.
       ...(carry && c.segments?.length > 1 && { segments: recut(c) }),
       items: [
         ...(carry ? c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry }) : it)) : c.items),
-        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }), ...(team && { team }) },
+        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }), ...(team && { team }), ...(routine && { routine }) },
       ],
     }));
     // What main said about the handoff, kept through a failure: one that went
@@ -1212,6 +1245,7 @@ export function useAgent() {
         chat?.project || focusedProject.current, chat?.provider || providerRef.current,
         carry ? { text: carry.text, items: handoffItems(carry), ...(whole && { whole: whole.text }) } : undefined,
         team ? { id: team.id } : undefined,
+        routine ? { id: routine.id } : undefined,
       );
       // Which way the handoff went, on its row, which says so from now on.
       if (carry && res?.delivery) edit(key, (c) => ({ ...c, items: c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry, whole, res }) : it)) }));
@@ -1225,6 +1259,8 @@ export function useAgent() {
       const again = carry ? owedAfter(owed, res) : null;
       if (again) carried.current.delete(owed.marker);
       turnEnded({ chat: key, failed: true, error: said ? e.message : `could not reach the agent: ${e.message}` });
+      // A run whose message never reached the agent has failed.
+      if (routine) conn().routines?.unqueued(routine.id, said ? e.message : `could not reach the agent: ${e.message}`);
       edit(key, (c) => ({
         ...c,
         busy: false,
@@ -1323,6 +1359,8 @@ export function useAgent() {
     // says removed, and no reply is owed for it.
     const gone = chatsRef.current.find((c) => c.key === activeRef.current)?.queued.find((m) => m.id === id);
     if (gone?.team?.id) conn().team?.removed(gone.team.id);
+    // A routine run taken out of the queue is stopped, "Taken out of the queue".
+    if (gone?.routine?.id) conn().routines?.unqueued(gone.routine.id);
     edit(activeRef.current, (c) => ({ ...c, queued: c.queued.filter((m) => m.id !== id) }));
   }, [edit]);
 
@@ -1372,7 +1410,7 @@ export function useAgent() {
     flushing.current.add(key);
     edit(key, (c) => ({ ...c, queued: c.queued.filter((m) => m.id !== head.id) }));
     try {
-      if (head.text?.trim() || (head.images || []).length) await sendTo(key, head.text, head.images, { committed: chat, team: head.team });
+      if (head.text?.trim() || (head.images || []).length) await sendTo(key, head.text, head.images, { committed: chat, team: head.team, routine: head.routine });
     } finally {
       flushing.current.delete(key);
     }
@@ -2223,6 +2261,80 @@ export function useAgent() {
     return undefined;
   }, []);
 
+  // ------------------------------------------------------ routine runs
+
+  /* Which chat a run lands in (spec section 3.2). New chat each time: a new
+     chat with the teammate, made in the background, never switched to. Keep
+     one chat: the chat the routine saved, opened in the background if it is
+     only on disk (its folder too). A chat that is gone, or one another window
+     is running, is replaced by a new one, and the run's record says so. */
+  const routineTarget = useCallback(async ({ teammate, routine }, elsewhere) => {
+    const tm = teammateById(teammate);
+    if (!tm) throw new Error('its teammate is no longer on the team');
+    const fresh = async () => {
+      const key = await startRef.current(tm, { background: true });
+      if (!key) throw new Error(`${tm.name}'s folder could not be opened`);
+      return key;
+    };
+    const keep = routine?.chat?.kind === 'keep' ? routine.chat : null;
+    if (!keep) return { key: await fresh() };
+    const mem = chatsRef.current;
+    if (keep.chat && mem.some((c) => c.key === keep.chat && c.teammate === tm.id)) return { key: keep.chat };
+    if (!keep.session) return { key: await fresh() };
+    const held = mem.find((c) => headOf(c) === keep.session || c.session === keep.session);
+    if (held) return { key: held.key };
+    if (!elsewhere.has(keep.session)) {
+      let row = teammateChats(tm.id).find((r) => r.id === keep.session);
+      if (!row && tm.dir) {
+        const res = await conn().project.open({ dir: tm.dir, focus: false }).catch((e) => ({ error: e.message }));
+        if (!res?.error && !res?.canceled) {
+          await refreshRail();
+          row = teammateChats(tm.id).find((r) => r.id === keep.session);
+        }
+      }
+      if (row) return { key: await openRef.current(row, { background: true }) };
+    }
+    return { key: await fresh(), replaced: true };
+  }, []);
+
+  // A run main hands over. It joins the chat's queue, like a teammate's
+  // message, and goes at once when the chat is free.
+  useEffect(() => conn().routines?.onDeliver?.(async ({ id, run, teammate, routine, text, elsewhere } = {}) => {
+    try {
+      if (typeof text !== 'string' || typeof run !== 'string' || !routine) throw new Error('nothing to run');
+      const { key, replaced } = await routineTarget({ teammate, routine }, new Set(Array.isArray(elsewhere) ? elsewhere : []));
+      const chat = key && chatsRef.current.find((c) => c.key === key);
+      if (!chat) throw new Error('no chat to run it in');
+      const ahead = chat.queued.length;
+      const item = { id: uid('q'), text, images: [], routine: { id: run, name: routine.name, ...(routine.mode && { mode: routine.mode }) } };
+      edit(key, (c) => ({ ...c, queued: [...c.queued, item] }));
+      conn().routines.taken(id, { ok: true, chat: key, session: headOf(chat) || chat.session || null, ahead, busy: !!chat.busy, replaced: !!replaced });
+    } catch (e) {
+      conn().routines.taken(id, { ok: false, error: e.message });
+    }
+  }) ?? undefined, [edit, routineTarget]);
+
+  /* Main decided a run ended. Once its chat has settled, the window sends the
+     reply it has: the last thing the agent said in the chat, whole. */
+  useEffect(() => conn().routines?.onEnded?.(({ run, chat } = {}) => {
+    if (typeof run !== 'string') return;
+    const key = chat && chatsRef.current.some((c) => c.key === chat)
+      ? chat
+      : chatsRef.current.find((c) => c.routineRun?.id === run)?.key;
+    if (!key) return;
+    edit(key, (c) => ({ ...c, routineRun: c.routineRun ? { ...c.routineRun, id: run, ended: true } : { id: run, ended: true } }));
+  }) ?? undefined, [edit]);
+  const routineReported = useRef(new Set());
+  useEffect(() => {
+    for (const c of chats) {
+      const r = c.routineRun;
+      if (!r?.ended || c.busy || routineReported.current.has(r.id)) continue;
+      routineReported.current.add(r.id);
+      conn().routines?.replied(r.id, routineTurnText(c.items, r.id));
+      edit(c.key, (x) => (x.routineRun?.id === r.id ? { ...x, routineRun: null } : x));
+    }
+  }, [chats, edit]);
+
   return {
     items: tree,
     rowProviders,
@@ -2242,6 +2354,8 @@ export function useAgent() {
     teammate: active.teammate || null,
     // The teammate's message the running turn is answering, for the header.
     teamTurn: active.busy ? active.teamTurn || null : null,
+    // The routine run the chat is doing, for the header's "· routine".
+    routineRun: active.busy ? active.routineRun || null : null,
     folderless: !!active.project && active.project === chatsDir.current,
     title: active.title,
     mode: active.mode,

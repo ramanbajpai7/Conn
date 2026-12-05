@@ -1,8 +1,8 @@
 /* The spaces rail: the thin strip on the window's ground, left of the sheet.
 
    The Conn mark opens the app menu, which carries everything the menu bar
-   used to (File, Edit, View, Help). Below it the spaces: Chats, the Board and
-   Pipelines. At the bottom Customize, Settings, the update button while there
+   used to (File, Edit, View, Help). Below it the spaces: Chats, the Board,
+   Pipelines and the Schedule. At the bottom Customize, Settings, the update button while there
    is one to act on, and Usage.
 
    The rail's empty space is part of the window's drag region; its buttons are
@@ -11,6 +11,7 @@
 import { Fragment, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   BlocksIcon,
+  CalendarClockIcon,
   CheckIcon,
   DownloadIcon,
   FolderOpenIcon,
@@ -49,6 +50,7 @@ import { getVersion, layout, subscribe } from './layout-store';
 import { syncPaneCover } from './pane-cover';
 import { getRailVersion, grouped, subscribeRail } from './rail-store';
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
+import { getRoutinesVersion, scheduleCounts, subscribeRoutines } from './routines-store';
 
 const IS_CATALOG = new Set(CATALOG_SECTIONS);
 
@@ -404,6 +406,7 @@ export default function SpacesRail() {
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
   useSyncExternalStore(subscribeRuns, getRunsVersion, getRunsVersion);
+  useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   const { settings } = useSettings();
 
   const page = boardState().page;
@@ -417,6 +420,9 @@ export default function SpacesRail() {
   // The Board's Needs-you lane for this window.
   const needs = needsHere();
   const going = runsState().runs.filter(isGoing).length;
+  // Routine runs waiting on you (amber), going (quiet), and whether runs
+  // were missed since the page was last opened (an info dot).
+  const sched = scheduleCounts();
   const chord = (id) => formatChord(keyOf(settings?.keybindings, id));
   const withChord = (text, id) => (chord(id) ? `${text} (${chord(id)})` : text);
 
@@ -451,6 +457,21 @@ export default function SpacesRail() {
           onClick={() => window.connChat?.pipelines()}>
           <WorkflowIcon />
           <Count n={going} slot="pipelines-going" tone="quiet" title={`${going} ${going === 1 ? 'run' : 'runs'} going`} />
+        </Space>
+        <Space
+          label="Schedule: routines and their runs"
+          title={sched.waiting ? `Schedule: ${sched.waiting} ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you` : sched.missed ? 'Schedule: runs were missed' : undefined}
+          active={page === 'schedule'}
+          onClick={() => window.connChat?.schedule()}>
+          <CalendarClockIcon />
+          {sched.waiting ? (
+            <Count n={sched.waiting} slot="schedule-needs" title={`${sched.waiting} routine ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you`} />
+          ) : (
+            <Count n={sched.going} slot="schedule-going" tone="quiet" title={`${sched.going} routine ${sched.going === 1 ? 'run' : 'runs'} going`} />
+          )}
+          {sched.missed && !sched.waiting && !sched.going && (
+            <span data-slot="schedule-missed" title="Runs were missed" className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-info" />
+          )}
         </Space>
       </div>
 

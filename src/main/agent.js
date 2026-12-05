@@ -9,6 +9,7 @@ const path = require('path');
 const { browserTools, toolContent, planBatch, runBatch, batchContent, INSTRUCTIONS, ALWAYS_LOADED } = require('../shared/browser-tools');
 const threadTool = require('../shared/thread-tool');
 const teamTool = require('../shared/team-message');
+const routineTools = require('../shared/routine-tool');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
@@ -21,7 +22,7 @@ const shellEnv = require('./shell-env');
 const OWNER_WAIT = 400;
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -61,6 +62,9 @@ class AgentSession extends EventEmitter {
     // on, so it is offered message_teammate. Settled at the start like the
     // computer; what it is told about the team comes in with `instructions`.
     this.team = team === true;
+    // Whether the chat is a teammate's, so it is offered the routine tools
+    // (teammates phase 4); a teammate alone on its team has them too.
+    this.routines = routines === true;
     // Skills switched off and project servers rejected, in the shape the CLI's
     // own settings use. catalog.js works these out; see sessionSettings there.
     this.settings = settings && Object.keys(settings).length ? settings : null;
@@ -220,6 +224,23 @@ class AgentSession extends EventEmitter {
         }
       },
     }] : [];
+    // A teammate's own routines. Main knows which teammate from the chat, so
+    // nothing passed here reaches another's; a refusal starts "Not saved:".
+    const routines = this.routines ? routineTools.NAMES.map((name) => ({
+      name,
+      description: routineTools.DESCRIPTIONS[name],
+      schema: routineTools.schema(name, z),
+      alwaysLoad: true,
+      handler: async (args, extra) => {
+        const actor = await this.#actorFor(extra);
+        try {
+          const { result } = await this.invoke(name, args, actor, { report: true });
+          return { content: [{ type: 'text', text: String(result?.text ?? '') }], ...(result?.isError && { isError: true }) };
+        } catch (e) {
+          return { content: [{ type: 'text', text: routineTools.notSaved(e.message) }], isError: true };
+        }
+      },
+    })) : [];
     return [...table.map((t) => ({
       name: t.name,
       description: t.description,
@@ -235,7 +256,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread, ...computer, ...team];
+    })), thread, ...computer, ...team, ...routines];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through

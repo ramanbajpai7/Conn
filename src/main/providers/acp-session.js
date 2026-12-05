@@ -9,6 +9,7 @@ const { READS } = require('../pane-lease');
 const { INSTRUCTIONS, BROWSER_BY_TITLE } = require('../../shared/browser-tools');
 const { computerTool } = require('../../shared/computer-tools');
 const { teamTool } = require('../../shared/team-message');
+const { routineTool } = require('../../shared/routine-tool');
 const { classify } = require('../../shared/turn-error');
 const shellEnv = require('../shell-env');
 const { acpFiles } = require('../../shared/unified-diff');
@@ -128,8 +129,8 @@ function callInput(update) {
    becomes its title), so "Run a command on the computer" or "Open a URL"
    alone names nothing; toolOf below still uses titles, for the row's label.
    message_teammate is Conn's the same way, by its server-qualified name
-   only (teammates phase 3). */
-const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+|message_teammate)$/;
+   only (teammates phase 3), and so are the routine tools (phase 4). */
+const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+|message_teammate|create_routine|list_routines|update_routine)$/;
 const HOST_KINDS = new Set(['execute', 'edit', 'delete', 'move']);
 function ownTool(call) {
   const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
@@ -138,7 +139,7 @@ function ownTool(call) {
   for (const n of [call?.title, raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool]) {
     const m = typeof n === 'string' ? OWN_NAME.exec(n) : null;
     if (!m) continue;
-    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1]) || teamTool(m[1])) return m[1];
+    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1]) || teamTool(m[1]) || routineTool(m[1])) return m[1];
   }
   return null;
 }
@@ -153,7 +154,7 @@ function permissionOf(mode, call, ownCalls = new Map()) {
   const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
   const own = ownTool(call) || (!HOST_KINDS.has(kind) && call?.toolCallId ? ownCalls.get(call.toolCallId) : null) || null;
   const shown = toolOf(call);
-  const looksOurs = browserTool(shown) || BROWSER_NAME.test(shown) || computerTool(shown) || teamTool(shown);
+  const looksOurs = browserTool(shown) || BROWSER_NAME.test(shown) || computerTool(shown) || teamTool(shown) || routineTool(shown);
   const tool = own || (looksOurs ? ((kind && kind !== 'other' && KIND_TOOL[kind]) || 'Tool') : shown);
   const input = callInput(call);
   const verdict = decideCodex(mode, tool, input);
@@ -186,7 +187,7 @@ function toolOf(call) {
     raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool,
   ].filter((v) => typeof v === 'string' && v);
   for (const n of named) {
-    const name = browserNamed(n) || computerTool(n) || teamTool(n);
+    const name = browserNamed(n) || computerTool(n) || teamTool(n) || routineTool(n);
     if (name) return name;
   }
   if (acpFiles(call?.content).length) return KIND_TOOL.edit;

@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
-  ImagesIcon, ListTreeIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, RepeatIcon, RotateCcwIcon, SendIcon, Trash2Icon, TriangleAlertIcon,
+  ImagesIcon, ListTreeIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SendIcon, Trash2Icon, TriangleAlertIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -35,6 +35,7 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LeadChip, TeammateAvatar } from '@/components/teammate-avatar';
 import { sizeLabel } from '@/lib/attachments';
@@ -43,6 +44,10 @@ import { runCommand, toast } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import { useLayout, usePaneCover } from './Shell';
 import { DOT, FixText, buildLine } from './computer-screen.jsx';
+import {
+  getRoutinesVersion, loadRoutines, openRoutineDialog, routinesState, setRoutineOn, startRoutines, subscribeRoutines, teammateRoutines,
+} from './routines-store.js';
+import { soon, zoneOf } from '../../../shared/routine.js';
 import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
 import {
   activeKey, getRailVersion, subscribeRail, teammateChats, teammateState,
@@ -354,6 +359,51 @@ function RecentRuns({ mate }) {
   );
 }
 
+/* The teammate's routines: name, schedule, next run and a switch each, and a
+   New routine row that opens the routine dialog with this teammate filled
+   in. A click on a routine opens it in the same dialog. */
+function Routines({ mate }) {
+  useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
+  useEffect(() => { startRoutines(); loadRoutines(); }, []);
+  const mine = teammateRoutines(mate.id);
+  const now = routinesState().data?.now || Date.now();
+  return (
+    <section data-slot="teammate-routines">
+      <div className={SECTION_HEAD}><span>Routines</span></div>
+      <div className={GROUP}>
+        {mine.map((r) => {
+          const next = r.on && r.next?.[0] ? `next ${soon(r.next[0], now, { zone: zoneOf(r.schedule?.timezone) })}` : 'Off';
+          return (
+            <div key={r.id} data-routine={r.id} className={cn(ROW, 'h-[50px]')}>
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 cursor-pointer flex-col items-start text-left outline-none"
+                title={`Edit ${r.name}`}
+                onClick={() => openRoutineDialog({ routine: r })}>
+                <span className={cn('max-w-full truncate font-medium text-[13px]', !r.on && 'text-fg-3')}>{r.name}</span>
+                <span data-slot="routine-when" className="max-w-full truncate text-[12px] text-fg-3">{r.sentence} · {next}</span>
+              </button>
+              <Switch
+                checked={r.on}
+                aria-label={r.on ? `Turn ${r.name} off` : `Turn ${r.name} on`}
+                onCheckedChange={(on) => setRoutineOn(r.id, on)} />
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          data-slot="new-routine"
+          className={cn(ROW, 'h-[42px] cursor-pointer hover:bg-hover focus-visible:bg-hover')}
+          onClick={() => openRoutineDialog({ teammate: mate.id })}>
+          <PlusIcon className="size-4 shrink-0 text-fg-2" />
+          <span className="flex-1 truncate font-medium text-[13px]">New routine</span>
+          <ChevronRightIcon className="size-3.5 shrink-0 text-fg-3" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function Activity({ mate, st, polling }) {
   const [hidden, setHidden] = useState(readHidden);
   const hide = () => {
@@ -364,6 +414,7 @@ function Activity({ mate, st, polling }) {
   return (
     <>
       {!hidden.has(mate.id) && <Suggested mate={mate} onHide={hide} />}
+      <Routines mate={mate} />
       <div className={SECTION_HEAD}><span>Computer</span></div>
       {mate.computer ? <ComputerCard mate={mate} st={st} polling={polling} /> : <NoComputer mate={mate} />}
       <RecentRuns mate={mate} />

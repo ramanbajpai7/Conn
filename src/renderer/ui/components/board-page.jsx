@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckIcon, CircleAlertIcon, CopyIcon, EyeOffIcon, FolderIcon, GitForkIcon, LayoutDashboardIcon, LoaderCircleIcon, Maximize2Icon, PlusIcon,
-  RefreshCwIcon, SquareIcon, SquareTerminalIcon, WorkflowIcon, XIcon,
+  RefreshCwIcon, RepeatIcon, SquareIcon, SquareTerminalIcon, WorkflowIcon, XIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -235,6 +235,12 @@ function Card({ card, lane, selected }) {
             </Chip>
           )}
           <Where card={card} />
+          {card.routine && (
+            <Chip data-slot="board-routine">
+              <RepeatIcon />
+              <span className="truncate">Routine</span>
+            </Chip>
+          )}
           {card.pipeline?.name && card.title !== `${card.pipeline.name} · ${card.pipeline.stage}` && (
             <Chip data-slot="board-pipeline">
               <WorkflowIcon />

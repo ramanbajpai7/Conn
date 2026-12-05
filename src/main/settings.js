@@ -90,6 +90,16 @@ const DEFAULTS = {
     messaging: true,
     perHour: 30,
   },
+  // Routines (routines.js, background.js). Background mode is off until the
+  // person turns it on (the owner's decision), and so is starting at login.
+  // `toldHidden` is whether the first close into the background was said.
+  routines: {
+    background: false,
+    openAtLogin: false,
+    paused: false,
+    notifyDone: false,
+    toldHidden: false,
+  },
   // Which editor the toolbar button opens. Empty until someone picks one, and
   // ignored if that editor is no longer installed.
   editor: {
@@ -196,6 +206,8 @@ function normalize(raw) {
   // The budget is a count, 0 to PER_HOUR_MAX, whatever a hand edit wrote.
   const perHour = Math.round(Number(out.team.perHour));
   out.team.perHour = Number.isFinite(perHour) ? Math.min(PER_HOUR_MAX, Math.max(0, perHour)) : DEFAULTS.team.perHour;
+  // Starting at login only means something while background mode is on.
+  if (!out.routines.background) out.routines.openAtLogin = false;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;
   if (raw.chat && raw.chat.sizeFrom === undefined && out.chat.fontSize === 13) out.chat.fontSize = DEFAULTS.chat.fontSize;
   const shown = out.opencode.shown;

@@ -195,8 +195,10 @@ contextBridge.exposeInMainWorld('conn', {
     // sendTo in useAgent.js. `text` is then only what was typed.
     // `team` is { id } for a teammate's message or reply, so main knows which
     // turn this is (see main/team-messages.js).
-    send: (chat, session, text, images, project, provider, handoff, team) =>
-      ipcRenderer.invoke('agent:send', { chat, session, text, images, project, provider, ...(handoff && { handoff }), ...(team && { team }) }),
+    // `routine` is { id } for a routine run's message: its run id (see
+    // main/routines.js).
+    send: (chat, session, text, images, project, provider, handoff, team, routine) =>
+      ipcRenderer.invoke('agent:send', { chat, session, text, images, project, provider, ...(handoff && { handoff }), ...(team && { team }), ...(routine && { routine }) }),
     interrupt: (chat) => ipcRenderer.invoke('agent:interrupt', { chat }),
     // A Claude chat cut back to just before one of its messages, as a new
     // session. Null when nothing came before it.
@@ -351,6 +353,29 @@ contextBridge.exposeInMainWorld('conn', {
     onChanged: on('team:changed'),
     onPause: on('team:pause'),
     onPauseGone: on('team:pauseGone'),
+  },
+
+  // Routines and the schedule (main/routines.js). Main hands a run over on
+  // onDeliver and hears back with taken; the window sends a finished run's
+  // reply text, and says when a run's message leaves a queue unsent.
+  routines: {
+    list: (range) => ipcRenderer.invoke('routines:list', range || {}),
+    history: (q) => ipcRenderer.invoke('routines:history', q || {}),
+    create: (input) => ipcRenderer.invoke('routines:create', input),
+    update: (id, patch) => ipcRenderer.invoke('routines:update', { id, patch }),
+    remove: (id) => ipcRenderer.invoke('routines:remove', { id }),
+    runNow: (id) => ipcRenderer.invoke('routines:runNow', { id }),
+    skip: (id, at, undo = false) => ipcRenderer.invoke('routines:skip', { id, at, undo }),
+    pause: (on) => ipcRenderer.invoke('routines:pause', { on }),
+    counts: () => ipcRenderer.invoke('routines:counts'),
+    taken: (id, result) => ipcRenderer.send('routines:taken', { id, ...result }),
+    replied: (run, text) => ipcRenderer.send('routines:replied', { run, text }),
+    unqueued: (run, why) => ipcRenderer.send('routines:unqueued', { run, ...(why && { why }) }),
+    onDeliver: on('routine:deliver'),
+    onChanged: on('routines:changed'),
+    onEnded: on('routines:ended'),
+    onMissed: on('routines:missed'),
+    onOpen: on('routines:open'),
   },
 
   // Each teammate's computer, a desktop in a local container. See

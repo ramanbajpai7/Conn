@@ -226,7 +226,7 @@ kbd {
 /* The window buttons float over the sheet's top right, so whichever header is
    rightmost there leaves them room: the side panel's strip while it is open,
    the chat's header (or a page's) while it is shut. */
-#sheet { --winctl: 104px; }
+#sheet { --winctl: 134px; }
 
 /* Menus, dialogs and toasts portal to the end of <body>. A drag region under
    one would still take its clicks, and a region marked no-drag later in the
@@ -313,7 +313,7 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
 /* Pages open inside #agent-root, which carries the open teammate's colour.
    They are the app's, not the teammate's, so they go back to the brand. */
 :is([data-slot="settings-page"], [data-slot="customize-page"], [data-slot="usage-page"],
-    [data-slot="board-page"], [data-slot="pipelines-page"]) {
+    [data-slot="board-page"], [data-slot="pipelines-page"], [data-slot="schedule-page"]) {
   --tm: var(--brand);
   --on-tm: var(--on-brand);
   --primary: var(--brand);

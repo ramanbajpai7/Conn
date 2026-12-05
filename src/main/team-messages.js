@@ -216,6 +216,7 @@ function createTeamMessages({
       id: newId(),
       at: now(),
       kind: 'reply',
+      ...(r.run && { source: 'routine', run: r.run }),
       chain: r.chain,
       depth: Math.max(0, r.depth - 1),
       parent: r.id,
@@ -300,6 +301,9 @@ function createTeamMessages({
         id: newId(),
         at: t,
         kind: 'request',
+        // A chain a routine run started is marked, so a held reply still
+        // finds its way and phase 8 can count what routines cost.
+        ...(origin.routine && { source: 'routine', run: origin.routine }),
         chain: origin.chain,
         depth: (origin.depth || 0) + 1,
         parent: origin.request || null,
@@ -342,18 +346,20 @@ function createTeamMessages({
       return { text: sentText({ to, started: !res.busy && !ahead, ahead, terminal: !chat, id: entry.id }) };
     },
 
-    /* The window sent a turn: the person's own message (no team), or the
-       message or reply with this id. */
-    started({ chat, team } = {}) {
+    /* The window sent a turn: the person's own message (no team), a routine
+       run's (`routine`, its run id: a new chain at depth 0 like the person's,
+       marked as the run's), or the message or reply with this id. */
+    started({ chat, team, routine = null } = {}) {
       if (!chat) return;
       const e = byId(team?.id);
       if (!e) {
-        origins.set(chat, { chain: newChain(), depth: 0, request: null });
+        origins.set(chat, { chain: newChain(), depth: 0, request: null, ...(routine && { routine }) });
         return;
       }
       e.to = { ...e.to, chat, session: e.to.session || sessionOf(chat) };
-      if (e.kind === 'request') origins.set(chat, { chain: e.chain, depth: e.depth, request: e.id });
-      else origins.set(chat, { chain: e.chain, depth: e.depth, request: byId(e.parent)?.parent || null });
+      const run = e.run ? { routine: e.run } : {};
+      if (e.kind === 'request') origins.set(chat, { chain: e.chain, depth: e.depth, request: e.id, ...run });
+      else origins.set(chat, { chain: e.chain, depth: e.depth, request: byId(e.parent)?.parent || null, ...run });
       if (e.state === 'queued') e.state = 'working';
       changed(e);
     },
@@ -424,7 +430,17 @@ function createTeamMessages({
     // A chat this window closed or deleted: nothing runs in it any more.
     forgetChat(chat) { origins.delete(chat); },
 
-    // For checks.
+    /* Whether work a chat handed to teammates is still out: a message it
+       sent not yet answered, or a reply to it not yet handled. A routine run
+       ends only once nothing is (phase 3's delegation rule). */
+    owed(chat) {
+      // A reply already working is the turn now ending, so it is not owed.
+      return ledger.some((e) => e.pid === process.pid
+        && ((e.kind === 'request' && e.from?.chat === chat && OPEN.has(e.state))
+          || (e.kind === 'reply' && e.to?.chat === chat && e.state === 'queued')));
+    },
+
+    // What the turn running in a chat is for. The routine tools read it.
     originOf: (chat) => origins.get(chat) || null,
     pauses: () => [...pauses.values()],
   };
