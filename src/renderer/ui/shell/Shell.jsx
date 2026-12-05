@@ -67,6 +67,7 @@ import {
   closeTab,
   getTabsVersion,
   KINDS,
+  revealTab,
   subscribeTabs,
   tabsOf,
 } from './tabs-store';
@@ -175,6 +176,14 @@ function AddTab({ dir, teammate }) {
   const views = MENU_ORDER.filter((k) => kinds.includes(k));
   const theirs = kinds.filter((k) => k === 'teammate' || k === 'computer');
 
+  // The commands behind these toggle, so picking a view that is already open
+  // would put the whole column away. From this menu it means "show me it".
+  const pick = (kind, command) => {
+    const there = !VIEW_KINDS[kind].adds && tabsOf(dir).find((t) => t.kind === kind);
+    if (there) revealTab(there.id);
+    else runCommand(command);
+  };
+
   const item = (kind) => {
     const { icon: Icon, label, command, adds, bind, title } = VIEW_KINDS[kind];
     // A kind the plus opens anew has no chord: the chord goes back to the one open.
@@ -183,7 +192,7 @@ function AddTab({ dir, teammate }) {
     // only ever the one, so it lands you on it; for a preview or a shell
     // it means another, which is what the toolbar button cannot ask for.
     return (
-      <DropdownMenuItem key={kind} title={title} onSelect={() => runCommand(adds || command)}>
+      <DropdownMenuItem key={kind} title={title} onSelect={() => pick(kind, adds || command)}>
         <Icon />
         {label}
         {kind === 'changes' && changesCount > 0 && (

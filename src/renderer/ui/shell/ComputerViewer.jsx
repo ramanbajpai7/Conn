@@ -226,9 +226,12 @@ export default function ComputerViewer() {
         <Button size="icon-xs" variant="ghost" className={HEAD_BUTTON} title="Maximize" onClick={winAction('maximize')}><SquareIcon /></Button>
         <Button size="icon-xs" variant="ghost" className={cn(HEAD_BUTTON, 'hover:bg-destructive hover:text-white')} title="Close" onClick={winAction('close')}><XIcon /></Button>
       </header>
+      {/* The frame takes the desktop's 16:10 shape, as large as fits, so the
+          screen fills it instead of sitting between black bars. */}
+      <div className="absolute inset-x-[48px] top-[52px] bottom-[76px] flex items-center justify-center [container-type:size]">
       <div
         className={cn(
-          'absolute inset-x-[48px] top-[52px] bottom-[76px] flex flex-col overflow-hidden rounded-[14px] shadow-[0_0_0_1px_hsl(var(--line))] transition-shadow motion-reduce:transition-none',
+          'relative flex h-[min(100cqh,100cqw*0.625)] w-[min(100cqw,100cqh*1.6)] flex-col overflow-hidden rounded-[14px] shadow-[0_0_0_1px_hsl(var(--line))] transition-shadow motion-reduce:transition-none',
           control && 'shadow-[0_0_0_2px_hsl(var(--primary))]',
         )}>
         {running ? (
@@ -242,6 +245,7 @@ export default function ComputerViewer() {
             You have control. {mate.name} is paused until you hand back.
           </span>
         )}
+      </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-[22px] flex justify-center">
         <Pill mate={mate} control={control} disabled={!running} />
