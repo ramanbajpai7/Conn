@@ -2,7 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
-const { BrowserPane, normalizeUrl, searchSuggestions } = require('./browser');
+const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
 const { abortAll: abortAllRecordings } = require('./recorder');
 const { Terminal } = require('./terminal');
 const { Bridge } = require('./bridge');
@@ -52,6 +52,8 @@ const pinned = require('./pinned');
 const chatTitles = require('./chat-titles');
 const chatTeammates = require('./chat-teammates');
 const { Teammates, Refusal } = require('./teammates');
+const { Computers } = require('./computers');
+const { computerTool, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { takesInstructions, splitInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
@@ -124,6 +126,15 @@ let chosenEffort = EFFORT.includes(settings.get('agent').effort) ? settings.get(
 const chatPrefs = createChatPrefs();
 // The saved agents the rail lists first. See teammates.js.
 const teammates = new Teammates();
+// Each teammate's own Linux desktop, in a local container. See computers.js.
+// The agent's copy of a screenshot is made the way the browser's is.
+const computers = new Computers({
+  teammate: (id) => teammates.get(id),
+  shotDir: ensurePrivateDir('conn-shots'),
+  shrink: (png, file) => modelCopy(png, file),
+});
+computers.setIdle(settings.get('computers').idleMinutes * 60 * 1000);
+settings.on('changed', (next) => computers.setIdle(next.computers.idleMinutes * 60 * 1000));
 let ledger = null;
 const usageLedger = () => (ledger ||= createUsageLedger(app.getPath('userData')));
 let history = null;
@@ -1284,12 +1295,35 @@ function lighten(msg) {
 /* The instructions of the teammate a chat belongs to. The window says which
    teammate when it starts the chat; a chat the phone resumes has only its
    session id, so the tag written against that session answers instead. */
-function teammateInstructions(chat, resume) {
+function teammateOfChat(chat, resume) {
   // The tag is written against the chat's first session, and a chat that
   // changed agent resumes on a later one, so the head is found first.
   const head = resume ? (recordOf(chatSegments.all(), resume)?.head || resume) : null;
   const id = chatPrefs.teammateOf(chat) || (head && chatTeammates.get(head)?.teammate) || null;
-  return (id && teammates.get(id)?.instructions?.trim()) || '';
+  return (id && teammates.get(id)) || null;
+}
+
+function teammateInstructions(chat, resume) {
+  return teammateOfChat(chat, resume)?.instructions?.trim() || '';
+}
+
+/* Whether a session starting now is offered the computer tools: the chat is a
+   teammate's, the teammate has a computer, and Docker can run one. Settled at
+   the start, since a session's tools are fixed then; a computer that is only
+   asleep still counts, because a tool call wakes it. */
+async function offersComputer(mate) {
+  if (!mate?.computer) return false;
+  return (await computers.availability()).ok;
+}
+
+// A computer_* call from a chat's agent, in-process or over the bridge. The
+// chat says whose computer; nothing the agent passes can name another.
+async function runComputerTool(chat, tool, args) {
+  const name = computerTool(tool);
+  const mate = chat ? teammateOfChat(chat, sessions.get(chat)?.sessionId || null) : null;
+  if (!name) throw new Error(`no computer tool ${tool}`);
+  if (!mate?.computer) throw new Error('This chat has no computer. Its teammate needs Computer turned on.');
+  return computers.tool(mate.id, name, args || {});
 }
 
 /* Each teammate's newest chat as main has it written down, whether or not its
@@ -1343,13 +1377,19 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   });
 
   const row = rowOf(runs);
+  const computer = await offersComputer(teammateOfChat(chat, resume));
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
     // edit reaches the next session without the chat being started again. Only
     // an agent with a channel for them gets them here; the window puts them
-    // ahead of the first message for the rest.
-    instructions: takesInstructions(runs) ? teammateInstructions(chat, resume) : '',
+    // ahead of the first message for the rest. Codex hears about the computer
+    // the same way; Claude's in-process session adds it itself, and the ACP
+    // agents read it off the conn MCP server.
+    instructions: takesInstructions(runs)
+      ? [runs === 'codex' && computer ? COMPUTER_INSTRUCTIONS.replace(/\bcomputer_/g, 'mcp__conn__computer_') : '', teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
+      : '',
+    computer,
     model: prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
@@ -1358,12 +1398,14 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     mcpOff: row.catalogKind === 'claude' ? row.catalog.offAtRuntime(cwd) : undefined,
     // The chat rides into the conn MCP server's environment, so its calls come
     // back naming this chat instead of being guessed from the folder.
-    bridgeEnv: { ...bridge.env(), CONN_CHAT: chat },
+    bridgeEnv: { ...bridge.env(), CONN_CHAT: chat, ...(computer ? { CONN_COMPUTER: '1' } : {}) },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
     invoke: (tool, args, actor, opts) => (tool === THREAD_ROUTE
       ? threadRead(chat, args).then((result) => (opts?.report ? { result } : result))
-      : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
+      : computerTool(tool)
+        ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
+        : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
   });
   agent.provider = runs;
   sessions.set(chat, agent);
@@ -1511,6 +1553,9 @@ function refusal(tool, verdict) {
 // Page changes the human already approved for this chat with Always. Cleared
 // when the chat changes mode, so a later Plan or Ask starts clean.
 const pageGrants = new Set();
+// The same for a chat's computer: Always on one computer card covers its
+// later computer calls, and nothing of the browser's.
+const computerGrants = new Set();
 const bridgePending = new Map();
 // Bridge batches still running, each with its chat, so Stop on the chat ends
 // them between steps: an agent's CLI need not cancel the call it stopped in.
@@ -1545,7 +1590,7 @@ function settleBridge(id, decision) {
   if (!entry) return false;
   bridgePending.delete(id);
   clearTimeout(entry.timer);
-  if (decision === 'always') pageGrants.add(entry.chat);
+  if (decision === 'always') (entry.computer ? computerGrants : pageGrants).add(entry.chat);
   send('agent:decided', { chat: entry.chat, id, decision });
   entry.resolve(decision === 'allow' || decision === 'always');
   return true;
@@ -1562,18 +1607,19 @@ function stopBridgeChat(chat) {
 // step's card says which step of which batch, since it has no call id the
 // transcript could find its row by.
 function askBridge(chat, tool, args, { reason, signal, batch }) {
+  const computer = !!computerTool(tool);
   return new Promise((resolve) => {
     const id = `b${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     const timer = setTimeout(() => settleBridge(id, 'deny'), 5 * 60 * 1000);
-    bridgePending.set(id, { resolve, timer, chat });
+    bridgePending.set(id, { resolve, timer, chat, computer });
     signal?.addEventListener('abort', () => settleBridge(id, 'deny'), { once: true });
     send('agent:permission', {
       chat,
       id,
-      tool: `browser_${tool}`,
+      tool: computer ? tool : `browser_${tool}`,
       input: args,
       reason,
-      agent: { id: 'bridge', label: 'preview' },
+      agent: { id: 'bridge', label: computer ? 'computer' : 'preview' },
       batch,
     });
   });
@@ -1589,6 +1635,20 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   if (tool === THREAD_ROUTE) {
     const result = await threadRead(named, args);
     return report ? { result } : result;
+  }
+  /* A computer call is judged by the calling chat's mode, exactly as a page
+     change is, and asked about on the same kind of card. Only a server the
+     app started for a chat can name a computer: a terminal has no teammate. */
+  if (computerTool(tool)) {
+    if (!named || !chatProjects.has(named)) throw new Error('Only a teammate\'s chat can use its computer.');
+    const verdict = decide(modeOfChat(named), tool, args);
+    if (verdict.action === 'deny') throw refusal(tool, verdict);
+    if (verdict.action === 'ask' && !computerGrants.has(named)) {
+      const ok = await askBridge(named, tool, args, { reason: verdict.reason, signal });
+      if (!ok) throw refusal(tool, { reason: `${tool} was not approved.` });
+    }
+    const result = await runComputerTool(named, tool, args);
+    return report ? { result, caused: null } : result;
   }
   if (named && !chatProjects.has(named)) throw new Error(`no chat ${named} in this window`);
   const chat = named || chatForTool(from);
@@ -2047,14 +2107,18 @@ function registerIpc() {
   });
 
   // --- terminal ---
-  ipcMain.handle('term:create', (_e, { cwd, cols, rows, shell: sh, project } = {}) => {
+  ipcMain.handle('term:create', (_e, { cwd, cols, rows, shell: sh, project, computer } = {}) => {
     const id = 't' + (terms.size + 1) + '-' + Date.now().toString(36);
     const extraPath = binDir(ROOT);
     // A shell belongs to the project it was opened in, so closing that project
     // takes its shells with it and leaves the other projects' alone.
     const home = project && open.has(project) ? project : focusedCwd();
+    // A shell on a teammate's computer: the window names the teammate and
+    // main builds the docker command, so nothing the window sends is run.
+    const inside = computer ? computers.terminalArgs(computer) : null;
+    if (computer && !inside) return { error: 'That computer is not running.' };
     const t = new Terminal({
-      id, cwd: cwd || home, cols, rows, shell: sh,
+      id, cwd: cwd || home, cols, rows, shell: inside ? inside.file : sh, args: inside?.args,
       env: {
         ...bridge.env(),
         // What `conn ask` typed in here reads to find its way back to the
@@ -2071,7 +2135,7 @@ function registerIpc() {
     t.on('url', (url) => send('term:url', { id, url, project: home }));
     t.project = home;
     terms.set(id, t);
-    return { id, shell: path.basename(t.shell), project: home };
+    return { id, shell: inside ? 'computer' : path.basename(t.shell), project: home };
   });
   ipcMain.on('term:input', (_e, { id, data }) => terms.get(id)?.write(data));
   ipcMain.on('term:resize', (_e, { id, cols, rows }) => terms.get(id)?.resize(cols, rows));
@@ -2173,6 +2237,7 @@ function registerIpc() {
     if (isMode(mode)) {
       chatPrefs.setMode(chat, mode);
       pageGrants.delete(chat);
+      computerGrants.delete(chat);
     }
     const live = sessions.get(chat);
     if (!live) return { mode: chatPrefs.modeOf(chat, chosenMode) };
@@ -2678,8 +2743,50 @@ function registerIpc() {
   ipcMain.handle('teammates:remove', (_e, { id } = {}) => {
     const ok = teammates.remove(id);
     if (ok) chatTeammates.forgetTeammate(id);
+    // A teammate that is gone has no computer to keep running. Its home stays
+    // unless the window asked for it to go too (computers:remove).
+    if (ok && computers.status(id).state === 'running') computers.stop(id).catch(() => {});
     return { ok };
   });
+
+  /* Each teammate's computer. Every change of state goes out on
+     computers:status, so the Screen tab, the rail's avatars and the editor
+     all follow one source. */
+  computers.on('status', (st) => send('computers:status', st));
+  // A computer switched off in the editor goes to sleep; its home stays.
+  teammates.on('changed', (list) => {
+    for (const t of list) {
+      if (!t.computer && ['running', 'starting'].includes(computers.status(t.id).state)) computers.stop(t.id).catch(() => {});
+    }
+  });
+  const mate = (id) => (typeof id === 'string' && teammates.get(id)) || null;
+  ipcMain.handle('computers:available', async () => computers.availability({ fresh: true }));
+  ipcMain.handle('computers:status', async (_e, { id } = {}) => {
+    if (!mate(id)) return { id, state: 'absent' };
+    try { return await computers.refresh(id); } catch (e) { return { id, state: 'error', reason: e.message }; }
+  });
+  ipcMain.handle('computers:start', async (_e, { id } = {}) => {
+    if (!mate(id)) return { error: 'That teammate is no longer on your team.' };
+    try { return await computers.start(id); } catch (e) { return { error: e.message }; }
+  });
+  ipcMain.handle('computers:stop', async (_e, { id } = {}) => {
+    try { return await computers.stop(id); } catch (e) { return { error: e.message }; }
+  });
+  ipcMain.handle('computers:restart', async (_e, { id } = {}) => {
+    if (!mate(id)) return { error: 'That teammate is no longer on your team.' };
+    try { return await computers.restart(id); } catch (e) { return { error: e.message }; }
+  });
+  // The container, and with `volume` its home too. Asked by the delete
+  // dialog, which shows the home's size first.
+  ipcMain.handle('computers:remove', async (_e, { id, volume = false } = {}) => {
+    try { return await computers.remove(id, { volume: volume === true }); } catch (e) { return { error: e.stderr || e.message }; }
+  });
+  ipcMain.handle('computers:size', async (_e, { id } = {}) => computers.volumeSize(id));
+  ipcMain.handle('computers:connectInfo', (_e, { id } = {}) => computers.connectInfo(id));
+  ipcMain.handle('computers:viewer', (_e, { id, on } = {}) => (mate(id) ? computers.viewer(id, !!on) : 0));
+  // Take control and Hand back. While the person has it, the agent's input
+  // and commands are refused without touching the screen.
+  ipcMain.handle('computers:control', (_e, { id, on } = {}) => ({ control: mate(id) ? computers.setControl(id, !!on) : false }));
   // The folder a teammate works in, picked without opening it: the window
   // opens it once there is a chat to run there.
   ipcMain.handle('teammates:pickFolder', async (_e, { dir } = {}) => {
@@ -3273,7 +3380,19 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => {
+/* Quitting stops every computer this run started. The stop is awaited, a few
+   seconds at most, so a desktop is not left running with nobody to look at it
+   and a password nobody knows. */
+let computersStopped = false;
+app.on('before-quit', (e) => {
+  if (!computersStopped && computers.all().some((st) => ['running', 'starting'].includes(st.state))) {
+    e.preventDefault();
+    computersStopped = true;
+    const cap = new Promise((r) => setTimeout(r, 10000));
+    Promise.race([computers.stopAll(), cap]).catch(() => {}).finally(() => app.quit());
+    return;
+  }
+  computersStopped = true;
   abortAllRecordings();
   ledger?.flush();
   stopAllChats();

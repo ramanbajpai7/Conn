@@ -71,6 +71,11 @@ const DEFAULTS = {
     reopenProject: true,
     checkUpdates: true,
   },
+  // Teammates' computers (computers.js). One nobody is watching and no agent
+  // has used for this long goes to sleep; its files stay.
+  computers: {
+    idleMinutes: 15,
+  },
   // Which editor the toolbar button opens. Empty until someone picks one, and
   // ignored if that editor is no longer installed.
   editor: {

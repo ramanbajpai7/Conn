@@ -335,6 +335,23 @@ contextBridge.exposeInMainWorld('conn', {
     onChange: on('teammates:changed'),
   },
 
+  // Each teammate's computer, a desktop in a local container. See
+  // main/computers.js. connectInfo answers { url, password } for a running one
+  // and null otherwise; the password is new on every start.
+  computers: {
+    available: () => ipcRenderer.invoke('computers:available'),
+    status: (id) => ipcRenderer.invoke('computers:status', { id }),
+    start: (id) => ipcRenderer.invoke('computers:start', { id }),
+    stop: (id) => ipcRenderer.invoke('computers:stop', { id }),
+    restart: (id) => ipcRenderer.invoke('computers:restart', { id }),
+    remove: (id, opts) => ipcRenderer.invoke('computers:remove', { id, volume: !!opts?.volume }),
+    size: (id) => ipcRenderer.invoke('computers:size', { id }),
+    connectInfo: (id) => ipcRenderer.invoke('computers:connectInfo', { id }),
+    viewer: (id, on) => ipcRenderer.invoke('computers:viewer', { id, on: !!on }),
+    control: (id, on) => ipcRenderer.invoke('computers:control', { id, on: !!on }),
+    onStatus: on('computers:status'),
+  },
+
   settings: {
     snapshot: () => ipcRenderer.sendSync('settings:sync'),
     get: () => ipcRenderer.invoke('settings:get'),

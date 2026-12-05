@@ -12,6 +12,11 @@ const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio
 const state = require('../cli/state');
 const { browserTools, toolContent, planBatch, batchContent } = require('../src/shared/browser-tools');
 const threadTool = require('../src/shared/thread-tool');
+const { computerTools, COMPUTER_INSTRUCTIONS } = require('../src/shared/computer-tools');
+
+// The app starts this server for a teammate's chat with CONN_COMPUTER set when
+// that teammate has a computer Docker can run. Only then are its tools listed.
+const computer = process.env.CONN_COMPUTER === '1' && !!process.env.CONN_CHAT;
 
 /* The flags that hand the claude CLI permission rules, hooks, or the skills
    and agents that declare hooks, none of which is in a settings file the
@@ -88,6 +93,7 @@ const server = new McpServer(
     'browser_snapshot returns [ref=eN] handles that browser_click and other actions take.',
     ...(ownRules ? [] : ['Put steps you can plan ahead in one browser_batch call; any browser tool is a step there, named bare.']),
     'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console.',
+    ...(computer ? [COMPUTER_INSTRUCTIONS] : []),
   ].join(' ') },
 );
 
@@ -124,6 +130,17 @@ if (process.env.CONN_CHAT) {
     const { result } = await call('thread_read', a, signal);
     return { content: [{ type: 'text', text: String(result ?? '') }] };
   }));
+}
+
+// The teammate's computer. The window judges each call by the chat's mode and
+// asks on its own card, so the agent's own approval of these is a formality.
+if (computer) {
+  for (const t of computerTools(z)) {
+    server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.schema }, wrap(async (a, signal) => {
+      const { result } = await call(t.name, a, signal);
+      return toolContent(t, result, fs.readFileSync, { args: a });
+    }));
+  }
 }
 
 // A client lists the tools only once it has said it is initialized, so the

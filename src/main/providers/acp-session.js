@@ -7,6 +7,7 @@ const { AcpRpc, HANDSHAKE_MS } = require('./acp-rpc');
 const { isMode, normalizeMode, decideCodex, browserTool } = require('../modes');
 const { READS } = require('../pane-lease');
 const { INSTRUCTIONS, BROWSER_BY_TITLE } = require('../../shared/browser-tools');
+const { computerTool } = require('../../shared/computer-tools');
 const { classify } = require('../../shared/turn-error');
 const shellEnv = require('../shell-env');
 const { acpFiles } = require('../../shared/unified-diff');
@@ -123,7 +124,7 @@ function toolOf(call) {
     raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool,
   ].filter((v) => typeof v === 'string' && v);
   for (const n of named) {
-    const name = browserNamed(n);
+    const name = browserNamed(n) || computerTool(n);
     if (name) return name;
   }
   if (acpFiles(call?.content).length) return KIND_TOOL.edit;
@@ -580,7 +581,10 @@ class AcpSession extends EventEmitter {
     // OpenCode get the same card a Claude chat gets. Approving here as well
     // would ask twice.
     const pageChange = browser && !READS.has(browser);
-    if (verdict.action === 'allow' || (verdict.action === 'ask' && pageChange)) {
+    // The same for a teammate's computer: the bridge asks, with the command
+    // or the action on the card, by the same mode.
+    const computerInput = !!computerTool(tool);
+    if (verdict.action === 'allow' || (verdict.action === 'ask' && (pageChange || computerInput))) {
       const opt = optionFor(options, 'allow');
       return respond.result({ outcome: opt ? { outcome: 'selected', optionId: opt.optionId } : { outcome: 'cancelled' } });
     }

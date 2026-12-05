@@ -1,5 +1,6 @@
 'use strict';
 const { BROWSER_BY_ROUTE, BROWSER_LABEL } = require('./browser-tools');
+const { COMPUTER_LABEL } = require('./computer-tools');
 
 // "error" on its own reads as the call having failed. It is the level asked for.
 const LEVELS = { error: 'errors', warning: 'warnings', info: 'info', debug: 'debug' };
@@ -58,6 +59,16 @@ const SUMMARY = {
   browser_tab_select: (i) => i.tab,
   browser_tab_close: (i) => i.tab,
   browser_batch: (i) => (Array.isArray(i.actions) ? i.actions.map((a) => String(a?.tool ?? '?').replace(/^browser_/, '')).join(', ') : ''),
+  // A teammate's computer: where the pointer goes, what is typed, what runs.
+  computer_screenshot: nothing,
+  computer_click: (i) => `${i.double ? 'double ' : ''}${i.button && i.button !== 'left' ? `${i.button} ` : ''}at ${i.x}, ${i.y}`,
+  computer_move: (i) => `to ${i.x}, ${i.y}`,
+  computer_drag: (i) => `${i.fromX}, ${i.fromY} to ${i.toX}, ${i.toY}`,
+  computer_type: (i) => JSON.stringify(i.text ?? ''),
+  computer_key: (i) => i.keys,
+  computer_scroll: (i) => `${i.direction || 'down'} ${i.amount || 3} at ${i.x}, ${i.y}`,
+  computer_exec: (i) => i.command,
+  computer_open: (i) => bareUrl(i.url),
 };
 
 const tail = (p) => String(p || '').split('/').filter(Boolean).slice(-2).join('/');
@@ -92,7 +103,7 @@ const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', '
 
 // What a person calls it: "Screenshot", not browser_screenshot.
 const toolName = (label) =>
-  BROWSER_LABEL.get(label) ?? NAMES.get(label) ?? String(label || '').replace(/^conn-/, '').replace(/^[^:\s]+:\s*/, '');
+  BROWSER_LABEL.get(label) ?? COMPUTER_LABEL.get(label) ?? NAMES.get(label) ?? String(label || '').replace(/^conn-/, '').replace(/^[^:\s]+:\s*/, '');
 
 function toolSummary(name, input) {
   const i = input || {};

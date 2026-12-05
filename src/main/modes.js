@@ -2,6 +2,7 @@
 const { TOOLS } = require('./tools');
 const { READS } = require('./pane-lease');
 const { BRIDGE_TOOL } = require('../shared/browser-tools');
+const { computerTool, LOOKS: COMPUTER_LOOKS } = require('../shared/computer-tools');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -128,6 +129,11 @@ function decide(mode, tool, input) {
   const browser = browserTool(tool);
   const looking = browser && READS.has(browser);
   if (looking || READ_ONLY.has(tool)) return ALLOW;
+  // A teammate's computer is a screen the person may be watching and a shell
+  // with their folder in it. Looking at it never asks; everything else is put
+  // to the mode the way the browser's input and Bash are.
+  const computer = computerTool(tool);
+  if (computer && COMPUTER_LOOKS.has(computer)) return ALLOW;
   // Reading this chat's own earlier items changes nothing, plan mode included.
   if (/conn_thread_read$/.test(String(tool))) return ALLOW;
   // A batch does nothing of its own. Each of its steps is put to this same
@@ -139,11 +145,19 @@ function decide(mode, tool, input) {
 
   if (mode === 'plan') {
     if (tool === 'ExitPlanMode') return ask();
+    if (computer) return deny('plan mode only looks at the computer');
     return deny(browser ? 'plan mode only looks at the page' : 'plan mode only reads');
   }
 
   if (mode === 'auto') {
     if (browser) return ALLOW;
+    // A command on the computer is held to the same rules as one on this
+    // machine: the computer has the person's folder mounted read-write.
+    if (computer === 'computer_exec') {
+      const why = riskOf(String(input?.command || ''));
+      return why ? ask(why) : ALLOW;
+    }
+    if (computer) return ALLOW;
     if (WRITES.has(tool)) return ALLOW;
     if (tool === 'Bash') {
       const why = riskOf(String(input?.command || ''));
@@ -161,5 +175,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool,
+  browserTool, computerTool,
 };

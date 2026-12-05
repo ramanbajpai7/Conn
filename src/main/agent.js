@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { browserTools, toolContent, planBatch, runBatch, batchContent, INSTRUCTIONS, ALWAYS_LOADED } = require('../shared/browser-tools');
 const threadTool = require('../shared/thread-tool');
+const { computerTools, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
 const { ruleFor, hookWatch, toolLists } = require('./permission-rules');
@@ -19,7 +20,7 @@ const shellEnv = require('./shell-env');
 const OWNER_WAIT = 400;
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -48,6 +49,9 @@ class AgentSession extends EventEmitter {
     // Conn's own browser notes, so they ride every turn of every session the
     // chat starts and never show up as something the person typed.
     this.instructions = typeof instructions === 'string' ? instructions.trim() : '';
+    // Whether the chat's teammate has a computer Docker can run, settled when
+    // the session starts: the tools a session is offered are fixed then.
+    this.computer = computer === true;
     // Skills switched off and project servers rejected, in the shape the CLI's
     // own settings use. catalog.js works these out; see sessionSettings there.
     this.settings = settings && Object.keys(settings).length ? settings : null;
@@ -143,7 +147,7 @@ class AgentSession extends EventEmitter {
   // What goes on the end of the CLI's own system prompt: the browser notes
   // when there is a browser to drive, then the teammate's instructions.
   #appended() {
-    return [this.preview ? INSTRUCTIONS : '', this.instructions].filter(Boolean).join('\n\n');
+    return [this.preview ? INSTRUCTIONS : '', this.computer ? COMPUTER_INSTRUCTIONS : '', this.instructions].filter(Boolean).join('\n\n');
   }
 
   /**
@@ -172,6 +176,23 @@ class AgentSession extends EventEmitter {
         }
       },
     };
+    // The teammate's own computer, by name straight to main, which wakes it if
+    // it sleeps. Permission came first, in canUseTool, like any other call.
+    const computer = this.computer ? computerTools(z).map((t) => ({
+      name: t.name,
+      description: t.description,
+      schema: t.schema,
+      alwaysLoad: t.name === 'computer_screenshot',
+      handler: async (args, extra) => {
+        const actor = await this.#actorFor(extra);
+        try {
+          const { result } = await this.invoke(t.name, args, actor, { report: true });
+          return toolContent(t, result, fs.readFileSync, { args });
+        } catch (e) {
+          return { content: [{ type: 'text', text: `error: ${e.message}` }], isError: true };
+        }
+      },
+    })) : [];
     return [...table.map((t) => ({
       name: t.name,
       description: t.description,
@@ -187,7 +208,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread];
+    })), thread, ...computer];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through
