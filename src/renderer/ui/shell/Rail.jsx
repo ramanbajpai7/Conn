@@ -11,8 +11,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { RENAME_MAX } from '../../../shared/chat-title';
 import { useCommandState } from 'cmdk';
 import {
-  BlocksIcon, CheckCheckIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, DownloadIcon, EllipsisIcon, FolderIcon, FolderMinusIcon, GitForkIcon,
-  FolderOpenIcon, FolderPlusIcon, GaugeIcon, LayoutDashboardIcon, LoaderCircleIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SearchIcon, SquarePenIcon, Trash2Icon, UserRoundPlusIcon, WorkflowIcon,
+  CheckCheckIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, EllipsisIcon, FolderIcon, FolderMinusIcon, GitForkIcon,
+  FolderOpenIcon, FolderPlusIcon, LoaderCircleIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SearchIcon, SquarePenIcon, Trash2Icon, UserRoundPlusIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -37,7 +37,6 @@ import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupContent,
@@ -56,9 +55,6 @@ import {
   pinChat, pinProject, projectOpen, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats, teammateLatest,
 } from './rail-store';
 import { toast } from './toast';
-import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-store';
-import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
-import { useUpdates } from '../useSettings';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -342,7 +338,6 @@ const SUB = 'mx-0 ml-4 border-l-0 px-0 pr-0';
 
 // The root font is 13px, so text-xs comes out under 10px. Sizes here are pixels.
 const ROW = 'h-9 text-[13px]';
-const FOOT = 'h-8 text-[13px] text-sidebar-foreground/60 [&>svg]:size-3.5';
 const GROUP_LABEL = 'h-8 font-normal text-[12px] text-muted-foreground';
 const GROUP_ACTION = 'top-3 text-sidebar-foreground/60 hover:text-sidebar-foreground [&>svg]:size-3.5';
 
@@ -946,14 +941,6 @@ function RenameDialog({ chat, onCancel, onConfirm }) {
 
 export default function Rail() {
   useRail();
-  useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
-  const page = boardState().page;
-  // Chats in this window waiting on you. Counted from the rail's own rows, so
-  // it moves with them and needs nothing polled.
-  const needs = needsHere();
-  useSyncExternalStore(subscribeRuns, getRunsVersion, getRunsVersion);
-  const going = runsState().runs.filter(isGoing).length;
-  const updates = useUpdates();
   const [doomed, setDoomed] = useState(null);
   const [naming, setNaming] = useState(null);
   const [leaving, setLeaving] = useState(null);
@@ -1014,33 +1001,6 @@ export default function Rail() {
     setLeaving(null);
   };
 
-  const downloading = updates.progress !== null;
-  const percent = updates.progress?.total
-    ? Math.max(0, Math.min(100, Math.round(updates.progress.received / updates.progress.total * 100)))
-    : 0;
-  const updateReady = updates.app.behind && updates.app.asset && updates.kind !== 'dev';
-  const needsRestart = updates.restart?.ready;
-
-  const updateClick = async () => {
-    if (updates.checking || downloading || updates.installing) return;
-    if (needsRestart) return updates.relaunch();
-    if (updates.file) return updates.install();
-    if (updateReady) return updates.download();
-    if (updates.app.behind) return window.connChat?.customize('updates');
-    return updates.check();
-  };
-
-  const updateLabel = updates.checking ? 'Checking…'
-    : downloading ? `Downloading ${percent}%`
-      : updates.installing ? 'Installing…'
-        : needsRestart ? 'Restart to update'
-          : updates.file ? (updates.kind === 'appimage' ? 'Show update' : 'Install update')
-            : updateReady ? 'Download update'
-              : updates.app.behind ? 'View update'
-                : 'Check for updates';
-
-  const updateTitle = updates.error ? `Update error: ${updates.error}` : updateLabel;
-
   // The handle beside this pane is the seam. A border here too sits against
   // it, and the line reads twice as thick.
   return (
@@ -1048,41 +1008,16 @@ export default function Rail() {
       <SidebarHeader className="gap-0 pb-0">
         {/* One row of icons, the way a messenger heads its list: the things
             you start from, each with its count where it has one. */}
-        <div data-slot="rail-actions" className="flex items-center gap-0.5 px-1 pt-0.5">
+        <div data-slot="rail-actions" data-drag className="flex items-center gap-0.5 px-1 pt-0.5">
           <RailIcon title="New chat in this folder" onClick={() => window.connRail.newChat()}>
             <SquarePenIcon />
           </RailIcon>
           {/* The palette, which finds chats, folders, files and commands in
-              one list. It used to sit in the title bar as a search field. */}
+              one list. */}
           <RailIcon title="Search chats, folders, files and commands (Ctrl+K)" onClick={() => window.connPalette?.open()}>
             <SearchIcon />
           </RailIcon>
-          {/* Every agent in every window on one page, sorted by what each
-              wants from you. The count is this window's chats waiting on you. */}
-          <RailIcon title="Board: every agent at once (Ctrl+Shift+M)" active={page === 'board'} onClick={() => window.connChat?.board()}>
-            <LayoutDashboardIcon />
-            {needs > 0 && (
-              <span
-                data-slot="board-needs"
-                title={`${needs} ${needs === 1 ? 'chat needs' : 'chats need'} you`}
-                className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-needs px-1 text-center text-[10px] leading-4 font-medium text-ground tabular-nums">
-                {needs}
-              </span>
-            )}
-          </RailIcon>
-          {/* Runs that go through several agents in stages. The count is the
-              runs still going, gates waiting on you included. */}
-          <RailIcon title="Pipelines: runs, and starting one" active={page === 'pipelines'} onClick={() => window.connChat?.pipelines()}>
-            <WorkflowIcon />
-            {going > 0 && (
-              <span
-                data-slot="pipelines-going"
-                title={`${going} ${going === 1 ? 'run' : 'runs'} going`}
-                className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-muted-foreground px-1 text-center text-[10px] leading-4 font-medium text-background tabular-nums">
-                {going}
-              </span>
-            )}
-          </RailIcon>
+          {/* The Board and Pipelines moved to the spaces rail. */}
           <RailIcon title="New teammate" className="ml-auto" onClick={() => openEditor()}>
             <UserRoundPlusIcon />
           </RailIcon>
@@ -1126,55 +1061,6 @@ export default function Rail() {
           )}
         </SidebarGroup>
       </SidebarContent>
-
-      <SidebarFooter data-slot="rail-foot" className="gap-0 border-t px-2 py-1.5">
-        <SidebarMenu className="gap-px">
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              className={FOOT}
-              title={updateTitle}
-              aria-label={updateLabel}
-              disabled={updates.checking || !!downloading || updates.installing}
-              onClick={updateClick}>
-              {downloading ? (
-                <svg viewBox="0 0 24 24" className="size-4 shrink-0" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".2" strokeWidth="2.5" />
-                  <circle
-                    cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2.5"
-                    strokeDasharray={2 * Math.PI * 9}
-                    strokeDashoffset={2 * Math.PI * 9 * (1 - percent / 100)}
-                    strokeLinecap="round" transform="rotate(-90 12 12)" />
-                </svg>
-              ) : updates.checking || updates.installing ? (
-                <LoaderCircleIcon className="size-4 animate-spin" />
-              ) : needsRestart ? (
-                <RotateCcwIcon />
-              ) : updates.file ? (
-                updates.kind === 'appimage' ? <FolderOpenIcon /> : <CheckIcon />
-              ) : updateReady ? (
-                <DownloadIcon />
-              ) : (
-                <RotateCcwIcon />
-              )}
-              <span>{updateLabel}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            {/* Skills, agents and MCP servers for this folder, and the app's
-                settings, on a page in the chat's place. */}
-            <SidebarMenuButton className={FOOT} title="Skills, MCP servers and settings" onClick={() => window.connChat?.customize()}>
-              <BlocksIcon />
-              <span>Customize</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton className={FOOT} title="Tokens, cost and plan limits for every chat and agent" onClick={() => window.connChat?.usage()}>
-              <GaugeIcon />
-              <span>Usage</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
 
       <NewChatDialog open={starting} onOpenChange={setStarting} />
       <ConfirmRemove folder={leaving} onCancel={() => setLeaving(null)} onConfirm={removeFolder} />

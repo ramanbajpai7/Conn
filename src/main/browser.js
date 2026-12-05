@@ -151,6 +151,7 @@ class BrowserPane extends EventEmitter {
     this.view = new WebContentsView({
       webPreferences: { ...PANE_PREFS, partition: this.partition },
     });
+    this.view.setBorderRadius(10); // matches #paneslot's corners
     this.wc = this.view.webContents;
     disguiseGoogleSignInPage(this.wc);
     this.wc.setBackgroundThrottling(false); // it runs parked offscreen when the pane is closed

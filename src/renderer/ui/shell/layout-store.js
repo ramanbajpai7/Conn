@@ -16,8 +16,11 @@ export const layout = {
   previewFull: false,
   tooNarrowForRail: false,
   // How many files git has not been told about yet. changes-store.js counts
-  // them and the toolbar's Changes tab wears the number.
+  // them and the side panel's "+" menu wears the number on Changes.
   changesCount: 0,
+  // The Customize page's section while it is up, null otherwise. App.jsx owns
+  // it; the spaces rail reads it to say whether Customize or Settings is on.
+  customizeAt: null,
 };
 
 const listeners = new Set();

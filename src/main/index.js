@@ -2046,6 +2046,8 @@ function registerIpc() {
     if (!win || win.isDestroyed()) return;
     if (action === 'minimize') return win.minimize();
     if (action === 'close') return win.close();
+    // The app menu's Quit, the frameless window's stand-in for the menu bar's.
+    if (action === 'quit') return app.quit();
     if (action === 'maximize') return win.isMaximized() ? win.unmaximize() : win.maximize();
     if (action === 'fullScreen') return win.setFullScreen(!win.isFullScreen());
     // Clipboard and undo belong to whatever has focus, which may well be the
