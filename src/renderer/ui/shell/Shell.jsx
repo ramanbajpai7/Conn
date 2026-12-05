@@ -19,16 +19,19 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { BotIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { formatChord, keyOf } from '@/lib/keys';
+import { cn } from '@/lib/utils';
 import { useSettings } from '../useSettings';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
@@ -64,6 +67,7 @@ import {
   closeTab,
   getTabsVersion,
   KINDS,
+  revealTab,
   subscribeTabs,
   tabsOf,
 } from './tabs-store';
@@ -119,10 +123,10 @@ const sheetWidth = () => innerWidth - SHEET_CHROME;
 export const VIEW_KINDS = {
   // Whose chat this is: the teammate, its computer at a glance, and what it
   // made. Only offered in a teammate's chat; see useKinds.
-  teammate: { icon: CircleUserRoundIcon, label: 'Teammate', command: 'teammate', title: 'Teammate' },
+  teammate: { icon: CircleUserRoundIcon, label: 'Profile', command: 'teammate', title: "Teammate's profile" },
   // A teammate's own desktop. Only offered where the chat on screen is with a
   // teammate whose Computer is on; see useKinds.
-  computer: { icon: MonitorIcon, label: 'Screen', command: 'screen', title: "Teammate's computer" },
+  computer: { icon: MonitorIcon, label: 'Computer', command: 'screen', title: "Teammate's computer" },
   // `adds` is what the strip's plus runs when the kind can be opened more than
   // once. Only a preview can.
   browser: { icon: GlobeIcon, label: 'Browser', command: 'preview', adds: 'newPreview', bind: 'preview', title: 'Preview browser' },
@@ -135,7 +139,7 @@ export const VIEW_KINDS = {
 };
 
 /* The kinds a chat can open: every one, less the teammate panel in a plain
-   chat and the Screen where the chat on screen is not with a teammate that
+   chat and the Computer where the chat on screen is not with a teammate that
    has a computer. The strip's plus and the toolbar both read this, so neither
    offers a view with nothing behind it. */
 export function useKinds() {
@@ -153,18 +157,52 @@ const labelOf = (tab, teammate) => {
   return VIEW_KINDS[tab.kind].label;
 };
 
+const MENU_ORDER = ['browser', 'terminal', 'files', 'changes', 'worktrees', 'agents', 'canvas'];
+
 /* The side panel's "+": every view the column can show, which is also where
-   the title bar's row of view buttons went. Starting one. Files, Changes,
-   Agents and Canvas may already be open in this folder,
-   in which case the store hands back the one that is there, so every kind is
-   offered every time rather than the menu guessing which are spent. */
-function AddTab() {
+   the title bar's row of view buttons went. Files, Changes, Agents and Canvas
+   may already be open in this folder, in which case the store hands back the
+   one that is there, so every kind is offered every time rather than the menu
+   guessing which are spent; a tick says which are open. In a teammate's chat
+   its Profile and Computer follow under its name. */
+function AddTab({ dir, teammate }) {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
   const kinds = useKinds();
   const { settings } = useSettings();
   // How many files git has not been told about, once Changes has read them.
   const { changesCount } = useLayout();
+  const opened = new Set(tabsOf(dir).map((t) => t.kind));
+  const views = MENU_ORDER.filter((k) => kinds.includes(k));
+  const theirs = kinds.filter((k) => k === 'teammate' || k === 'computer');
+
+  // The commands behind these toggle, so picking a view that is already open
+  // would put the whole column away. From this menu it means "show me it".
+  const pick = (kind, command) => {
+    const there = !VIEW_KINDS[kind].adds && tabsOf(dir).find((t) => t.kind === kind);
+    if (there) revealTab(there.id);
+    else runCommand(command);
+  };
+
+  const item = (kind) => {
+    const { icon: Icon, label, command, adds, bind, title } = VIEW_KINDS[kind];
+    // A kind the plus opens anew has no chord: the chord goes back to the one open.
+    const chord = bind && !adds ? formatChord(keyOf(settings?.keybindings, bind), { compact: true }) : '';
+    // The plus asks for another tab. For the tree and the diff there is
+    // only ever the one, so it lands you on it; for a preview or a shell
+    // it means another, which is what the toolbar button cannot ask for.
+    return (
+      <DropdownMenuItem key={kind} title={title} onSelect={() => pick(kind, adds || command)}>
+        <Icon />
+        {label}
+        {kind === 'changes' && changesCount > 0 && (
+          <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground leading-4 tabular-nums">{changesCount}</span>
+        )}
+        {chord && <DropdownMenuShortcut>{chord}</DropdownMenuShortcut>}
+        <CheckIcon aria-label={opened.has(kind) ? 'Open' : undefined} className={cn('ml-auto text-fg-3', chord && 'ml-0', !opened.has(kind) && 'invisible')} />
+      </DropdownMenuItem>
+    );
+  };
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -172,7 +210,7 @@ function AddTab() {
         <Button
             variant="ghost"
             size="icon-sm"
-            className="text-muted-foreground hover:text-foreground"
+            className="flex-none text-fg-3 hover:bg-hover hover:text-fg"
             title="Open another tab">
           <PlusIcon />
         </Button>
@@ -181,28 +219,20 @@ function AddTab() {
           The shell that just came up cannot take it for itself: the menu holds
           focus until it has finished closing, and this is that moment. */}
       <DropdownMenuContent align="start" className="min-w-52" onCloseAutoFocus={(e) => { e.preventDefault(); focusShell(); }}>
-        {kinds.map((kind) => {
-          const { icon: Icon, label, command, adds, bind, title } = VIEW_KINDS[kind];
-          // A kind the plus opens anew has no chord: the chord goes back to the one open.
-          const chord = bind && !adds ? formatChord(keyOf(settings?.keybindings, bind), { compact: true }) : '';
-          // The plus asks for another tab. For the tree and the diff there is
-          // only ever the one, so it lands you on it; for a preview or a shell
-          // it means another, which is what the toolbar button cannot ask for.
-          return (
-            <DropdownMenuItem key={kind} title={title} onSelect={() => runCommand(adds || command)}>
-              <Icon />
-              {label}
-              {kind === 'changes' && changesCount > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground leading-4 tabular-nums">{changesCount}</span>
-              )}
-              {chord && <DropdownMenuShortcut>{chord}</DropdownMenuShortcut>}
-            </DropdownMenuItem>
-          );
-        })}
+        {views.map(item)}
+        {theirs.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="py-1 text-[11px] font-normal text-fg-3">{teammate?.name}</DropdownMenuLabel>
+            {theirs.map(item)}
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
+
+const STRIP_BUTTON = 'flex-none text-fg-3 hover:bg-hover hover:text-fg';
 
 /* The strip along the top of the right column: a tab per preview, plus the file
    tree and the diff. It draws the row of the chat on screen in the focused
@@ -224,6 +254,8 @@ function TabStrip() {
   const active = activeTab(dir);
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const teammate = teammateById(teammatesState().active);
+  const { rightOpen, previewFull } = useLayout();
+  const full = previewFull && rightOpen;
 
   return (
     <Tabs
@@ -254,7 +286,7 @@ function TabStrip() {
           const faviconOk = favicon && !favicon.startsWith('data:,');
           const recording = tab.kind === 'browser' && previewOf(tab.id).recording;
           return (
-            <TabsTrigger key={tab.id} value={tab.id} title={label} className="group h-7 flex-none gap-1.5 px-2.5 text-xs">
+            <TabsTrigger key={tab.id} value={tab.id} title={label} className="group h-7 flex-none gap-1.5 rounded-lg px-2.5 text-[12.5px] text-fg-3 hover:text-fg-2 data-[state=active]:pr-1.5">
               {tab.kind === 'teammate' && teammate ? (
                 <TeammateAvatar teammate={teammate} size={16} />
               ) : faviconOk ? (
@@ -273,7 +305,7 @@ function TabStrip() {
                 role="button"
                 tabIndex={-1}
                 aria-label={`Close ${label}`}
-                className="-mr-1 rounded-sm opacity-0 transition-opacity group-hover:opacity-60 group-data-[state=active]:opacity-60 hover:!opacity-100 hover:text-destructive"
+                className="-mr-0.5 grid size-[18px] place-items-center rounded-[4px] text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-data-[state=active]:opacity-100 hover:bg-raised hover:text-fg"
                 onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); closeTab(dir, tab.id); }}>
                 <XIcon className="size-3" />
               </span>
@@ -281,27 +313,36 @@ function TabStrip() {
           );
         })}
 
-        <AddTab />
+        <AddTab dir={dir} teammate={teammate} />
 
         {/* The column closes itself when the last tab goes, so an empty strip
             means a chat that has never had one open. Say so, rather than
             leaving a lone plus over a blank column. */}
         {!tabs.length && <span className="px-1 text-xs text-muted-foreground">Nothing open in this chat</span>}
 
-        {/* Puts the column away, as the chat header's toggle does. Only with
-            the label, which is what makes the strip read as a window of its
-            own. */}
-        {teammate && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ml-auto flex-none text-muted-foreground hover:text-foreground"
-            title="Close this column"
-            aria-label="Close this column"
-            onClick={() => runCommand('hideRight')}>
-            <PanelRightCloseIcon />
-          </Button>
-        )}
+        <span className="ml-auto" />
+        {/* The column across the whole sheet and back, as the browser's own
+            menu does. Not called what that menu item is called: scripts find
+            the item by its words. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={STRIP_BUTTON}
+          title={full ? 'Back beside the chat' : 'Full width'}
+          aria-label={full ? 'Back beside the chat' : 'Full width'}
+          onClick={() => runCommand('previewFull')}>
+          {full ? <Minimize2Icon /> : <Maximize2Icon />}
+        </Button>
+        {/* Puts the column away, as the chat header's toggle does. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={STRIP_BUTTON}
+          title="Close this column"
+          aria-label="Close this column"
+          onClick={() => runCommand('hideRight')}>
+          <PanelRightCloseIcon />
+        </Button>
       </TabsList>
     </Tabs>
   );
@@ -495,8 +536,8 @@ export default function Shell() {
       </div>
       </div>
 
-      {/* A teammate's computer, large, over the chat and the column. Mounted
-          once, opened from the panel's thumbnail. */}
+      {/* A teammate's computer, large, over the whole window. Mounted once,
+          opened from the Profile's Computer card or the Computer tab. */}
       <ComputerViewer />
 
       {/* Nothing until it is asked for, and asked for from anywhere: it listens

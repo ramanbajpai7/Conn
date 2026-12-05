@@ -19,6 +19,9 @@ export const STATUS = {
   error: 'Stopped',
 };
 
+// What main sets the desktop to (computers.js SCREEN).
+export const SCREEN_SIZE = '1280×800';
+
 export const DOT = {
   running: 'bg-working',
   starting: 'bg-working animate-pulse motion-reduce:animate-none',

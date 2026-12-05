@@ -557,6 +557,15 @@ export default function App() {
         focusFloat();
         input.current?.focus();
       },
+      // A suggestion from the teammate panel: the words replace the draft,
+      // the caret goes after them, and nothing is sent.
+      prefill: (words) => {
+        showChat();
+        focusFloat();
+        if (input.current?.replaceText) input.current.replaceText(words);
+        else setText(words);
+        input.current?.focus();
+      },
     };
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
   }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, openUsage, showChat, dictation.toggle, exportChat, copyLastReply]);

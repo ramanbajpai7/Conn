@@ -1,24 +1,28 @@
-/* The teammate panel: the tab that leads the right column in a teammate's
-   chat. Who the chat is with, its computer at a glance, and what it made.
+/* The teammate's Profile: the tab that leads the right column in a teammate's
+   chat. Who the chat is with, what it is doing, its computer at a glance, and
+   what it made.
 
-   Activity holds the Computer card: a small live picture of the desktop, its
-   state in a word, and Wake or Sleep. The picture is a JPEG main makes on
-   request (computers.thumb), never a live connection, and it is asked for
-   only while somebody can see it: this tab in front, the column open, the
-   window not hidden, Activity chosen and the large viewer shut. Asleep, it is
-   not asked for at all, since main would not wake the computer for it anyway.
-   Clicking the picture opens the large viewer (ComputerViewer.jsx).
+   Activity holds three things. Suggested: rows that put a sentence in the
+   composer to finish (a routine, a message to another teammate), hidden for
+   good per teammate once you say so. Computer: a card with the state in a
+   word and a small picture of the desktop, a JPEG main makes on request
+   (computers.thumb), never a live connection, asked for only while somebody
+   can see it: this tab in front, the column open, the window not hidden,
+   Activity chosen and the large viewer shut. Asleep, it is not asked for at
+   all, since main would not wake the computer for it anyway. Clicking the
+   card opens the large viewer (ComputerViewer.jsx). Recent runs: the
+   teammate's newest chats as the rail knows them.
 
    Library is what the teammate made on its computer: the screenshots it took
-   and the files in its Downloads, newest first.
+   and the files in its Downloads, by day, newest first.
 
    Like every tab that is not a preview this is HTML in the preview's slot, so
    app.js parks the native view while it is in front, and the strip above is
    untouched. */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  DownloadIcon, EllipsisIcon, ExternalLinkIcon, FileIcon, FolderOpenIcon, ImagesIcon, Maximize2Icon, MonitorIcon,
-  MonitorOffIcon, MoonIcon, PencilIcon, PowerIcon, RotateCcwIcon, Trash2Icon, TriangleAlertIcon,
+  ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
+  ImagesIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, RepeatIcon, RotateCcwIcon, SendIcon, Trash2Icon, TriangleAlertIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -35,18 +39,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { sizeLabel } from '@/lib/attachments';
 import { cn } from '@/lib/utils';
-import { toast } from '../../app.js';
+import { runCommand, toast } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import { useLayout, usePaneCover } from './Shell';
 import { DOT, FixText, buildLine } from './computer-screen.jsx';
 import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
-import { activeKey, relative } from './rail-store';
+import {
+  activeKey, getRailVersion, subscribeRail, teammateChats, teammateState,
+} from './rail-store';
 import {
   getTeammatesVersion, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
 import {
   checkDocker, computerOf, getComputersVersion, libraryDelete, libraryFull, libraryOf, libraryOpen, libraryPicture,
-  loadComputer, loadLibrary, loadThumb, openViewer, sleep, subscribeComputers, thumbOf, viewerOn, wake,
+  loadComputer, loadLibrary, loadThumb, openViewer, subscribeComputers, thumbOf, viewerOn, wake,
 } from './computers-store.js';
 
 const subscribeTop = (fn) => {
@@ -92,63 +98,107 @@ const WORD = {
   running: 'Awake',
   sleeping: 'Asleep',
   starting: 'Starting',
-  building: 'Building',
+  building: 'Starting',
   unavailable: 'Unavailable',
   error: 'Stopped',
-  absent: 'Off',
+  absent: 'Asleep',
 };
+
+// ---------------------------------------------------------------- days
+
+const DAY = 24 * 60 * 60 * 1000;
+
+// "Today", "Yesterday", a weekday within the week, and a date before that.
+function dayOf(ms, now = Date.now()) {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  const today = midnight.getTime();
+  if (ms >= today) return 'Today';
+  if (ms >= today - DAY) return 'Yesterday';
+  if (ms >= today - 6 * DAY) return new Date(ms).toLocaleDateString(undefined, { weekday: 'long' });
+  const sameYear = new Date(ms).getFullYear() === midnight.getFullYear();
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 // ---------------------------------------------------------------- Activity
 
+const SECTION_HEAD = 'mx-0.5 mt-[22px] mb-2 flex items-center justify-between text-[12px] font-medium text-fg-3';
+const SECTION_LINK = 'cursor-pointer rounded-sm text-[12px] text-fg-3 outline-none hover:text-fg focus-visible:ring-[3px] focus-visible:ring-ring/50';
+const GROUP = 'overflow-hidden rounded-[10px] border border-line bg-sheet';
+const ROW = 'flex w-full items-center gap-2.5 px-3 text-left outline-none transition-colors [&+&]:border-t [&+&]:border-line';
+
+/* Hidden per teammate, and for good: a person who said no to the
+   suggestions once should not be asked again on the next start. */
+const HIDDEN_KEY = 'conn:suggested-hidden';
+const readHidden = () => {
+  try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]')); } catch { return new Set(); }
+};
+
+/* Each one puts a sentence in the composer to finish, rather than opening a
+   form: the teammate is the one that sets things up. */
+function Suggested({ mate, onHide }) {
+  const other = teammatesState().list.find((t) => t.id !== mate.id && t.pinned)
+    || teammatesState().list.find((t) => t.id !== mate.id);
+  const prefill = (words) => window.connChat?.prefill?.(words);
+  const rows = [
+    [RepeatIcon, 'Create a routine', 'Set up a routine: every weekday at 9am, '],
+    [SendIcon, 'Message another teammate', other ? `Message ${other.name}: ` : 'Message another teammate: '],
+  ];
+  return (
+    <section data-slot="suggested">
+      <div className={SECTION_HEAD}>
+        <span>Suggested</span>
+        <button type="button" className={SECTION_LINK} title={`Hide suggestions for ${mate.name}`} onClick={onHide}>Hide</button>
+      </div>
+      <div className={GROUP}>
+        {rows.map(([Icon, label, words]) => (
+          <button
+            key={label}
+            type="button"
+            data-slot="suggestion"
+            className={cn(ROW, 'h-[42px] cursor-pointer hover:bg-hover focus-visible:bg-hover')}
+            onClick={() => prefill(words)}>
+            <Icon className="size-4 shrink-0 text-fg-2" />
+            <span className="flex-1 truncate font-medium text-[13px]">{label}</span>
+            <ChevronRightIcon className="size-3.5 shrink-0 text-fg-3" />
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function StatusPill({ st }) {
   return (
-    <span data-slot="computer-state" data-state={st.state} className="flex items-center gap-1.5 text-muted-foreground text-xs">
-      <span className={cn('size-1.5 rounded-full bg-muted-foreground/40', DOT[st.state])} />
-      {WORD[st.state] || st.state}
+    <span data-slot="computer-state" data-state={st.state} className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-fg-3">
+      <span className={cn('size-[7px] shrink-0 rounded-full bg-fg-3', DOT[st.state])} />
+      <span className="truncate">{WORD[st.state] || st.state}</span>
     </span>
   );
 }
 
-/* The picture, or what stands in for one. A computer that is awake but has
-   not been photographed yet shows a spinner; one asleep shows that, and a
-   click on it still opens the viewer, which wakes it. */
+/* The picture, or what stands in for one: a neutral tile with the state
+   word, while asleep or before the first picture has come. */
 function Thumb({ mate, st, thumb }) {
   const running = st.state === 'running';
-  const canOpen = ['running', 'sleeping', 'absent', 'starting'].includes(st.state);
   return (
-    <button
-      type="button"
+    <span
       data-slot="computer-thumb"
       data-at={thumb?.at || undefined}
-      disabled={!canOpen}
-      title={canOpen ? `Open ${mate.name}'s computer` : undefined}
-      onClick={() => openViewer(mate.id)}
-      className={cn(
-        'group/thumb relative block aspect-[16/10] w-full overflow-hidden bg-muted/50 outline-none',
-        'focus-visible:ring-[3px] focus-visible:ring-ring/50 enabled:cursor-pointer disabled:cursor-default',
-      )}>
+      className="relative block h-16 w-[104px] shrink-0 overflow-hidden rounded-lg border border-line bg-raised">
       {running && thumb?.url ? (
         <img src={thumb.url} alt={`${mate.name}'s screen`} draggable={false} className="size-full object-cover" />
       ) : (
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-fg-3">
           {running || st.state === 'starting' || st.state === 'building'
-            ? <Spinner className="size-4" />
-            : st.state === 'sleeping' ? <MoonIcon className="size-5 opacity-70" /> : <MonitorIcon className="size-5 opacity-70" />}
-          <span className="text-xs">
-            {running ? 'Looking at the screen…' : st.state === 'sleeping' ? 'Asleep. Open it to wake it.' : st.state === 'starting' ? 'Starting…' : st.state === 'building' ? 'Setting up…' : ''}
-          </span>
+            ? <Spinner className="size-3.5" />
+            : st.state === 'sleeping' || st.state === 'absent' ? <MoonIcon className="size-3.5" /> : <MonitorIcon className="size-3.5" />}
+          <span className="text-[10.5px]">{WORD[st.state] || ''}</span>
         </span>
       )}
-      {canOpen && (
-        <span className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-1 text-[11px] text-foreground opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
-          <Maximize2Icon className="size-3" />
-          Open
-        </span>
-      )}
-      {st.control && running && (
-        <span className="absolute top-2 left-2 rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">You have control</span>
-      )}
-    </button>
+    </span>
   );
 }
 
@@ -169,128 +219,170 @@ function ComputerCard({ mate, st, polling }) {
 
   const busy = running && st.busy && st.busy !== mate.id ? teammateById(st.busy) : null;
   const { line, step, total, pct } = buildLine(st.progress);
+  const canOpen = ['running', 'sleeping', 'absent', 'starting'].includes(st.state);
 
   let detail = null;
-  if (running) {
-    detail = st.control ? `${mate.name} waits until you hand it back.`
-      : busy ? `In use by ${busy.name}.`
-        : st.mode === 'shared' ? 'Shared by the team.' : null;
-  } else if (st.state === 'sleeping') detail = `${st.why === 'idle' ? 'Nobody used it for a while. ' : ''}Its files and browser are kept.`;
-  else if (st.state === 'starting') detail = 'The desktop comes up in a few seconds.';
-  else if (st.state === 'absent') detail = 'It starts the first time it is needed.';
+  if (running) detail = st.control ? 'you have control' : busy ? `in use by ${busy.name}` : st.mode === 'shared' ? 'shared by the team' : null;
+  else if (st.state === 'sleeping' || st.state === 'absent') detail = 'wakes when opened';
+  else if (st.state === 'starting') detail = 'up in a few seconds';
+  else if (st.state === 'building') detail = 'setting up';
 
   return (
-    <section data-slot="computer-card" data-state={st.state} className="overflow-hidden rounded-xl border bg-card">
-      <header className="flex h-10 items-center gap-2 border-b px-3">
-        <MonitorIcon className="size-3.5 text-muted-foreground" />
-        <span className="flex-1 font-medium text-[13px]">Computer</span>
-        <StatusPill st={st} />
-      </header>
+    <section data-slot="computer-card" data-state={st.state} className="overflow-hidden rounded-[10px] border border-line">
+      <button
+        type="button"
+        disabled={!canOpen}
+        title={canOpen ? `Open ${mate.name}'s computer` : undefined}
+        onClick={() => openViewer(mate.id)}
+        className="flex w-full items-center gap-3.5 p-3 text-left outline-none transition-colors enabled:cursor-pointer enabled:hover:bg-hover focus-visible:bg-hover">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate font-medium text-[13px]">{mate.name}'s computer</span>
+          <span className="flex min-w-0 items-center gap-1 text-[12.5px] text-fg-3">
+            <StatusPill st={st} />
+            {detail && <span data-slot="computer-detail" className="truncate">· {detail}</span>}
+          </span>
+        </span>
+        {!['unavailable', 'error'].includes(st.state) && <Thumb mate={mate} st={st} thumb={thumb} />}
+      </button>
 
-      {!['unavailable', 'error'].includes(st.state) && <Thumb mate={mate} st={st} thumb={thumb} />}
-
-      <div className="flex flex-col gap-2.5 px-3 py-3">
-        {st.state === 'building' && (
-          <div className="flex flex-col gap-1.5">
-            <Progress value={total ? pct : 4} className="h-1" />
-            <p data-slot="computer-card-progress" className="truncate font-mono text-[11px] text-muted-foreground" title={line}>
-              {total ? `Step ${step} of ${total} · ` : ''}{line || 'Starting the build'}
-            </p>
-          </div>
-        )}
-        {st.state === 'unavailable' && (
-          <div className="flex gap-2.5">
-            <MonitorOffIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 text-[13px]">
+      {st.state === 'building' && (
+        <div className="flex flex-col gap-1.5 border-t border-line px-3 py-2.5">
+          <Progress value={total ? pct : 4} className="h-1" />
+          <p data-slot="computer-card-progress" className="truncate font-mono text-[11px] text-fg-3" title={line}>
+            {total ? `Step ${step} of ${total} · ` : ''}{line || 'Starting the build'}
+          </p>
+        </div>
+      )}
+      {st.state === 'unavailable' && (
+        <div className="flex gap-2.5 border-t border-line px-3 py-2.5">
+          <MonitorOffIcon className="mt-0.5 size-4 shrink-0 text-fg-3" />
+          <div className="flex min-w-0 flex-col items-start gap-2 text-[13px]">
+            <div>
               <p className="font-medium">{st.reason || 'Docker is not available.'}</p>
-              {st.fix && <p className="mt-0.5 text-muted-foreground"><FixText>{st.fix}</FixText></p>}
+              {st.fix && <p className="mt-0.5 text-fg-3"><FixText>{st.fix}</FixText></p>}
             </div>
+            <Button size="sm" variant="outline" onClick={() => checkDocker().then(() => loadComputer(mate.id))}>Check again</Button>
           </div>
-        )}
-        {st.state === 'error' && (
-          <div className="flex gap-2.5">
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-            <div className="min-w-0 text-[13px]">
+        </div>
+      )}
+      {st.state === 'error' && (
+        <div className="flex gap-2.5 border-t border-line px-3 py-2.5">
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-failed" />
+          <div className="flex min-w-0 flex-col items-start gap-2 text-[13px]">
+            <div>
               <p className="font-medium">The computer did not start</p>
-              {st.reason && <p className="mt-0.5 break-words text-muted-foreground">{st.reason}</p>}
+              {st.reason && <p className="mt-0.5 break-words text-fg-3">{st.reason}</p>}
             </div>
-          </div>
-        )}
-        {detail && <p data-slot="computer-detail" className="text-muted-foreground text-xs">{detail}</p>}
-
-        <div className="flex items-center gap-1.5">
-          {running && (
-            <Button size="sm" variant="outline" onClick={() => openViewer(mate.id)}>
-              <Maximize2Icon />
-              Open
-            </Button>
-          )}
-          {running && (
-            <Button size="sm" variant="ghost" className="text-muted-foreground" title="Put the computer to sleep. Its files are kept." onClick={() => sleep(mate.id)}>
-              <MoonIcon />
-              Sleep
-            </Button>
-          )}
-          {['sleeping', 'absent'].includes(st.state) && (
-            <Button size="sm" onClick={() => wake(mate.id)}>
-              <PowerIcon />
-              Wake
-            </Button>
-          )}
-          {st.state === 'error' && (
             <Button size="sm" variant="outline" onClick={() => wake(mate.id)}>
               <RotateCcwIcon />
               Try again
             </Button>
-          )}
-          {st.state === 'unavailable' && (
-            <Button size="sm" variant="outline" onClick={() => checkDocker().then(() => loadComputer(mate.id))}>
-              Check again
-            </Button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
 
 function NoComputer({ mate }) {
   return (
-    <section data-slot="computer-card" data-state="off" className="rounded-xl border border-dashed px-4 py-4">
-      <div className="flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          <MonitorOffIcon className="size-4" />
-        </span>
-        <div className="flex min-w-0 flex-col gap-1">
-          <p className="font-medium text-[13px]">No computer</p>
-          <p className="text-muted-foreground text-xs">
-            A Linux desktop of its own, with a browser where sign-ins stick, a terminal and your folder. You can watch it work and take over.
-          </p>
-          <Button size="sm" variant="outline" className="mt-1.5 self-start" onClick={() => openEditor(mate)}>Turn it on</Button>
-        </div>
+    <section data-slot="computer-card" data-state="off" className="flex items-start gap-3 rounded-[10px] border border-line border-dashed p-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-raised text-fg-3">
+        <MonitorOffIcon className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <p className="font-medium text-[13px]">No computer</p>
+        <p className="text-[12.5px] text-fg-3">
+          A Linux desktop of its own, with a browser where sign-ins stick, a terminal and your folder. You can watch it work and take over.
+        </p>
+        <Button size="sm" variant="outline" className="mt-1.5" onClick={() => openEditor(mate)}>Turn it on</Button>
       </div>
     </section>
   );
 }
 
-// ----------------------------------------------------------------- Library
-
-const DAY = 24 * 60 * 60 * 1000;
-
-// Today, the six days before it, and everything older.
-function groupsOf(items, now = Date.now()) {
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-  const today = midnight.getTime();
-  const week = today - 6 * DAY;
-  const groups = [['Today', []], ['This week', []], ['Earlier', []]];
-  for (const it of [...items].sort((a, b) => b.at - a.at)) {
-    groups[it.at >= today ? 0 : it.at >= week ? 1 : 2][1].push(it);
-  }
-  return groups.filter(([, list]) => list.length);
+/* A run, as far as the list knows one: the chat, and what its last turn
+   came to. */
+function runOf(chat) {
+  const { state } = teammateState([chat]);
+  if (state === 'waiting') return { icon: CircleAlertIcon, tone: 'text-needs', label: 'Needs you', note: 'waiting for you' };
+  if (state === 'working') return { icon: null, tone: 'text-working', label: 'Working', note: 'working' };
+  if (state === 'failed') return { icon: CircleXIcon, tone: 'text-failed', label: 'Failed', note: 'failed' };
+  return { icon: CircleCheckIcon, tone: 'text-working', label: 'Done', note: '' };
 }
 
-function ItemMenu({ id, item, onDelete }) {
+const RUNS_SHOWN = 5;
+
+function RecentRuns({ mate }) {
+  useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  const chats = teammateChats(mate.id).slice(0, RUNS_SHOWN);
+  return (
+    <section data-slot="recent-runs">
+      <div className={SECTION_HEAD}>
+        <span>Recent runs</span>
+        <button type="button" className={SECTION_LINK} onClick={() => runCommand('board', true)}>See all</button>
+      </div>
+      <div className={GROUP}>
+        {!chats.length && (
+          <p className="flex h-[46px] items-center px-3 text-[13px] text-fg-3">No runs yet. The first message starts one.</p>
+        )}
+        {chats.map((c) => {
+          const run = runOf(c);
+          const Icon = run.icon;
+          const when = c.at ? `${dayOf(c.at)} ${clock(c.at)}` : '';
+          return (
+            <button
+              key={c.key || c.id}
+              type="button"
+              data-slot="run"
+              data-state={run.label.toLowerCase()}
+              title={c.title}
+              className={cn(ROW, 'h-[46px] cursor-pointer hover:bg-hover focus-visible:bg-hover')}
+              onClick={() => window.connChat?.open(c)}>
+              {Icon ? <Icon aria-label={run.label} className={cn('size-4 shrink-0', run.tone)} /> : <Spinner aria-label={run.label} className={cn('size-4 shrink-0', run.tone)} />}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium text-[13px]">{c.title || 'Untitled'}</span>
+                <span className="truncate text-[12px] text-fg-3">{[when, run.note].filter(Boolean).join(' · ')}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Activity({ mate, st, polling }) {
+  const [hidden, setHidden] = useState(readHidden);
+  const hide = () => {
+    const next = new Set(hidden).add(mate.id);
+    setHidden(next);
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next])); } catch { /* private mode */ }
+  };
+  return (
+    <>
+      {!hidden.has(mate.id) && <Suggested mate={mate} onHide={hide} />}
+      <div className={SECTION_HEAD}><span>Computer</span></div>
+      {mate.computer ? <ComputerCard mate={mate} st={st} polling={polling} /> : <NoComputer mate={mate} />}
+      <RecentRuns mate={mate} />
+    </>
+  );
+}
+
+// ----------------------------------------------------------------- Library
+
+// By day, newest first: Today, Yesterday, the weekdays before, then dates.
+function groupsOf(items, now = Date.now()) {
+  const groups = new Map();
+  for (const it of [...items].sort((x, y) => y.at - x.at)) {
+    const day = dayOf(it.at, now);
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day).push(it);
+  }
+  return [...groups];
+}
+
+function ItemMenu({ id, item, onDelete, className }) {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
   const act = async (reveal) => {
@@ -305,7 +397,7 @@ function ItemMenu({ id, item, onDelete }) {
           size="icon-xs"
           aria-label={`More for ${item.name}`}
           title="More"
-          className="shrink-0 text-muted-foreground"
+          className={cn('shrink-0 text-fg-3', className)}
           onClick={(e) => e.stopPropagation()}>
           <EllipsisIcon />
         </Button>
@@ -345,41 +437,41 @@ function Shot({ id, item, onOpen, onDelete }) {
     return () => { live = false; io.disconnect(); };
   }, [el, id, item.name]);
   return (
-    <div ref={setEl} data-slot="library-item" data-kind="screenshot" data-name={item.name} className="group/shot flex min-w-0 flex-col gap-1">
+    <div ref={setEl} data-slot="library-item" data-kind="screenshot" data-name={item.name} className="group/shot relative min-w-0">
       <button
         type="button"
         onClick={() => onOpen(item)}
-        title="Show it larger"
-        className="relative aspect-[16/10] w-full cursor-pointer overflow-hidden rounded-lg border bg-muted/50 outline-none transition-shadow hover:ring-2 hover:ring-ring/30 focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        title={`${item.name} · ${new Date(item.at).toLocaleString()}`}
+        className="relative block aspect-[16/10] w-full cursor-pointer overflow-hidden rounded-lg border border-line bg-raised outline-none transition-[border-color,translate] hover:-translate-y-px hover:border-line-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:hover:translate-y-0">
         {url && <img src={url} alt="" draggable={false} className="size-full object-cover" />}
-      </button>
-      <div className="flex items-center gap-1 pl-0.5">
-        <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={new Date(item.at).toLocaleString()}>
-          Screenshot · {relative(item.at)}
+        <span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-b from-transparent to-black/60 px-1.5 pt-2 pb-[3px] text-left text-[10.5px] text-white">
+          {item.name}
         </span>
-        <ItemMenu id={id} item={item} onDelete={onDelete} />
-      </div>
+      </button>
+      <ItemMenu
+        id={id}
+        item={item}
+        onDelete={onDelete}
+        className="absolute top-1 right-1 bg-black/45 text-white opacity-0 hover:bg-black/65 hover:text-white focus-visible:opacity-100 group-hover/shot:opacity-100 data-[state=open]:opacity-100" />
     </div>
   );
 }
 
 function Download({ id, item, onDelete }) {
   return (
-    <div data-slot="library-item" data-kind="download" data-name={item.name} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-accent/40">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-        <FileIcon className="size-4" />
-      </span>
+    <div data-slot="library-item" data-kind="download" data-name={item.name} className="flex h-[42px] items-center gap-2.5 pr-1.5 pl-3 [&+&]:border-t [&+&]:border-line">
+      <DownloadIcon className="size-4 shrink-0 text-fg-2" />
       <button
         type="button"
-        className="flex min-w-0 flex-1 cursor-pointer flex-col items-start text-left"
+        className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium text-[13px] outline-none hover:underline focus-visible:underline"
         title={`Open ${item.name}`}
         onClick={async () => {
           const res = await libraryOpen(id, item);
           if (res?.error) toast('Could not open it', res.error);
         }}>
-        <span className="w-full truncate text-[13px]">{item.name}</span>
-        <span className="text-[11px] text-muted-foreground">{[sizeLabel(item.size || 0), relative(item.at)].filter(Boolean).join(' · ')}</span>
+        {item.name}
       </button>
+      <span className="shrink-0 text-[12px] text-fg-3 tabular-nums">{sizeLabel(item.size || 0)}</span>
       <ItemMenu id={id} item={item} onDelete={onDelete} />
     </div>
   );
@@ -410,9 +502,9 @@ function Library({ mate, st, showing }) {
   }
 
   return (
-    <div data-slot="library" className="flex flex-col gap-5">
-      {mate.computer && asleep && (
-        <p data-slot="library-asleep" className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+    <div data-slot="library" className="mt-[22px] flex flex-col gap-[22px]">
+      {mate.computer && asleep && items.length > 0 && (
+        <p data-slot="library-asleep" className="-mb-2 flex items-center gap-1.5 text-[12px] text-fg-3">
           <MoonIcon className="size-3" />
           The computer is asleep, so Downloads show what it last reported.
         </p>
@@ -431,15 +523,18 @@ function Library({ mate, st, showing }) {
         const shots = list.filter((i) => i.kind === 'screenshot');
         const files = list.filter((i) => i.kind === 'download');
         return (
-          <section key={title} className="flex flex-col gap-2">
-            <h4 className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">{title}</h4>
+          <section key={title} data-slot="library-day" className="flex flex-col gap-2">
+            <h4 className={cn(SECTION_HEAD, 'mt-0 mb-0')}>
+              <span>{title}</span>
+              <span className="font-normal">{list.length} {list.length === 1 ? 'item' : 'items'}</span>
+            </h4>
             {shots.length > 0 && (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
+              <div className="grid grid-cols-3 gap-2">
                 {shots.map((it) => <Shot key={it.name} id={mate.id} item={it} onOpen={open} onDelete={setDoomed} />)}
               </div>
             )}
             {files.length > 0 && (
-              <div className="-mx-2 flex flex-col">
+              <div className={GROUP}>
                 {files.map((it) => <Download key={it.name} id={mate.id} item={it} onDelete={setDoomed} />)}
               </div>
             )}
@@ -447,7 +542,7 @@ function Library({ mate, st, showing }) {
         );
       })}
       {!hasDownloads && items.length > 0 && (
-        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-[12px] text-fg-3">
           <DownloadIcon className="size-3" />
           Files {mate.name} downloads land here too.
         </p>
@@ -508,6 +603,54 @@ function Library({ mate, st, showing }) {
 
 // ------------------------------------------------------------------- panel
 
+const STATE_WORD = {
+  working: ['working', 'text-working'],
+  waiting: ['needs you', 'text-needs'],
+};
+
+const SEG_LIST = 'mx-auto mt-[18px] mb-1 h-auto gap-0.5 rounded-full border border-line bg-raised p-0.5';
+const SEG_TAB = cn(
+  'h-[26px] flex-none rounded-full border-0 px-3 text-[12.5px] font-medium text-fg-3 hover:text-fg',
+  'data-[state=active]:bg-sheet data-[state=active]:text-fg data-[state=active]:shadow-[0_1px_2px_rgb(0_0_0/.08),inset_0_0_0_1px_hsl(var(--line))]',
+  'dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-sheet dark:data-[state=active]:shadow-[0_1px_2px_rgb(0_0_0/.25),inset_0_0_0_1px_hsl(var(--line))]',
+);
+
+function Profile({ mate, st, showing, polling, tab, setTab }) {
+  useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  const { state } = teammateState(teammateChats(mate.id));
+  const [word, tone] = STATE_WORD[state] || ['idle', ''];
+  return (
+    <Tabs value={tab} onValueChange={setTab} className="block min-h-0 flex-1 overflow-y-auto px-5 pt-7 pb-8">
+      <div className="relative flex flex-col items-center gap-1 text-center">
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="absolute -top-2 right-0 text-fg-3 hover:bg-hover hover:text-fg"
+          title={`Edit ${mate.name}`}
+          aria-label={`Edit ${mate.name}`}
+          onClick={() => openEditor(mate)}>
+          <PencilIcon />
+        </Button>
+        <TeammateAvatar teammate={mate} size={72} state={state} computer={st.state === 'running' && !!mate.computer} className="mb-3" />
+        <h3 data-slot="teammate-panel-name" className="max-w-full truncate font-semibold text-[18px] tracking-[-0.01em]">{mate.name}</h3>
+        <p data-slot="teammate-panel-role" className="max-w-full truncate text-[13px] text-fg-3">
+          {mate.role || runsOn(mate)} · <span data-slot="teammate-panel-state" className={tone}>{word}</span>
+        </p>
+        <TabsList className={SEG_LIST}>
+          <TabsTrigger value="activity" className={SEG_TAB}>Activity</TabsTrigger>
+          <TabsTrigger value="library" className={SEG_TAB}>Library</TabsTrigger>
+        </TabsList>
+      </div>
+      <TabsContent value="activity">
+        <Activity mate={mate} st={st} polling={polling} />
+      </TabsContent>
+      <TabsContent value="library">
+        <Library mate={mate} st={st} showing={showing && tab === 'library'} />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 export default function TeammatePanel() {
   const { rightOpen } = useLayout();
   const top = useSyncExternalStore(subscribeTop, onTop, onTop);
@@ -529,30 +672,7 @@ export default function TeammatePanel() {
           Activity | Library tabs would otherwise sit in the column's DOM as
           if they were the strip's, in chats that never opened it. */}
       {!top ? null : mate ? (
-        <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-          <div className="flex shrink-0 flex-col gap-3 px-4 pt-4">
-            <div className="flex items-center gap-3">
-              <TeammateAvatar teammate={mate} size={40} computer={st.state === 'running' && !!mate.computer} />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span data-slot="teammate-panel-name" className="truncate font-medium text-[15px]">{mate.name}</span>
-                <span className="truncate text-muted-foreground text-xs">{runsOn(mate)}</span>
-              </div>
-              <Button size="icon-sm" variant="ghost" className="text-muted-foreground" title={`Edit ${mate.name}`} aria-label={`Edit ${mate.name}`} onClick={() => openEditor(mate)}>
-                <PencilIcon />
-              </Button>
-            </div>
-            <TabsList className="h-8 w-full">
-              <TabsTrigger value="activity" className="text-xs">Activity</TabsTrigger>
-              <TabsTrigger value="library" className="text-xs">Library</TabsTrigger>
-            </TabsList>
-          </div>
-          <TabsContent value="activity" className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
-            {mate.computer ? <ComputerCard mate={mate} st={st} polling={polling} /> : <NoComputer mate={mate} />}
-          </TabsContent>
-          <TabsContent value="library" className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
-            <Library mate={mate} st={st} showing={showing && tab === 'library'} />
-          </TabsContent>
-        </Tabs>
+        <Profile mate={mate} st={st} showing={showing} polling={polling} tab={tab} setTab={setTab} />
       ) : (
         <Empty className="flex-1">
           <EmptyHeader>
