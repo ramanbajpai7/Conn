@@ -206,7 +206,7 @@ export function RoutineDialog() {
     // the first routine's save among them.
     if (!editing && first && !background) {
       toast('Routines run only while Conn is open', 'Keep Conn running in the background so they still happen with the window closed.', [{
-        label: 'Keep running in the background',
+        label: 'Keep running',
         run: () => { window.conn.settings.set({ routines: { background: true } }).then(() => loadRoutines()).catch(() => {}); },
       }]);
     }

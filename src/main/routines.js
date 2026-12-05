@@ -499,7 +499,9 @@ function createRoutines({
       .slice(0, 10);
     const lo = Number.isFinite(from) ? from : t - 7 * 24 * 3600 * 1000;
     const hi = Number.isFinite(to) ? to : t + 7 * 24 * 3600 * 1000;
-    const week = all.flatMap((r) => R.occurrences(r.schedule, lo - 1, hi).map((at) => ({ routine: r.id, at, on: r.on })));
+    // A time from before the routine existed was never going to run, so the
+    // week leaves it out rather than drawing it as if it had been skipped.
+    const week = all.flatMap((r) => R.occurrences(r.schedule, Math.max(lo - 1, (r.createdAt || 0) - 1), hi).map((at) => ({ routine: r.id, at, on: r.on })));
     const runs = ledger.filter((e) => {
       const at = e.due ? Date.parse(e.due) : e.startedAt || e.at;
       return at >= lo && at <= hi;

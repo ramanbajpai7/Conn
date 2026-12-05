@@ -18,6 +18,9 @@ const state = {
   data: null,
   // The week on screen, by the time its first day starts at midnight.
   weekStart: null,
+  // Until the person moves to another week, the page shows the week the
+  // scheduler's clock is in, and follows it across midnight on Saturday.
+  weekFollows: true,
   history: { runs: [], more: false, filter: 'all', loading: false, seen: false },
   // { teammate, routine } while the routine dialog is up, else null.
   dialog: null,
@@ -79,8 +82,12 @@ export async function loadRoutines() {
       const from = state.weekStart ?? startOfWeek(Date.now());
       const res = await conn().routines.list({ from, to: weekEnd(from) });
       if (res && !res.error) {
-        // The page follows the scheduler's clock, which a test can move.
-        if (state.weekStart === null) state.weekStart = startOfWeek(res.now);
+        // The page follows the scheduler's clock, which a test can move. The
+        // first ask goes by the window's clock, so a week that turns out
+        // different is asked for again.
+        const week = startOfWeek(res.now || Date.now());
+        if (state.weekFollows && week !== from) { state.weekStart = week; again = true; }
+        else if (state.weekStart === null) state.weekStart = week;
         state.data = res;
         state.loaded = true;
         changed();
@@ -133,12 +140,14 @@ export function moveWeek(by) {
   const d = new Date(base);
   d.setDate(d.getDate() + by * 7);
   state.weekStart = startOfWeek(d.getTime() + DAY / 2);
+  state.weekFollows = false;
   changed();
   loadRoutines();
 }
 
 export function thisWeek() {
   state.weekStart = startOfWeek(state.data?.now || Date.now());
+  state.weekFollows = true;
   changed();
   loadRoutines();
 }
