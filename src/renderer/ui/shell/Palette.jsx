@@ -15,7 +15,7 @@
    Files and the words inside chats are the sections that have to ask main.
    Chats, folders and commands are all in memory, so the list is whole from the
    first keystroke. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
   GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
@@ -33,6 +33,9 @@ import { formatChord, keyOf } from '@/lib/keys';
 import { useSettings } from '../useSettings';
 import { shortPath, useProject } from '../useProject.js';
 import { getRailVersion, grouped, refreshRail, relative, subscribeRail } from './rail-store';
+import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from './teammates-store';
+import { openTeammate } from './Rail.jsx';
+import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 
 const NO_BODIES = { results: [], titleOnly: [], searched: 0, left: 0 };
 /* The commands worth reaching by name. Everything runCommand answers to is not
@@ -76,6 +79,18 @@ function marked(snippet, q) {
   );
 }
 
+// A chat's face: its teammate's, or its agent's logo on a tile.
+function Face({ chat }) {
+  const teammate = chat.teammate ? teammateById(chat.teammate) : null;
+  return teammate
+    ? <TeammateAvatar teammate={teammate} size={24} />
+    : <ProviderTile provider={chat.agent || chat.provider} size={24} />;
+}
+
+const Key = ({ children }) => (
+  <kbd className="inline-grid h-[18px] min-w-[18px] place-items-center rounded-[4px] border border-line bg-raised px-1 font-mono text-[10.5px] text-fg-2">{children}</kbd>
+);
+
 const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 // A key pressed with the cursor in a terminal belongs to the shell. The
@@ -88,6 +103,7 @@ export default function Palette() {
   const [bodies, setBodies] = useState(NO_BODIES);
   const window_ = useProject();
   const { settings } = useSettings();
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
 
   // The rail's store already holds every chat this window knows about, in the
   // order it draws them, with the ones marked done kept apart. Reading it here
@@ -160,8 +176,9 @@ export default function Palette() {
   const folderRows = (window_.projects || []).filter((p) => hit(`${p.name} ${p.dir}`));
   const recentRows = recents.filter((r) => hit(`${r.name} ${r.path}`));
   const commandRows = COMMANDS.filter((c) => hit(c.label));
+  const teammateRows = teammatesState().list.filter((t) => hit(`${t.name} ${t.role || ''}`)).slice(0, q ? 4 : 6);
   const findFolder = hit('find a folder on this machine');
-  const nothing = !chatRows.length && !files.length && !folderRows.length
+  const nothing = !teammateRows.length && !chatRows.length && !files.length && !folderRows.length
     && !recentRows.length && !commandRows.length && !findFolder && !mentionRows.length;
 
   /* The chords live with the rest of the keyboard list. This only has to be
@@ -177,16 +194,42 @@ export default function Palette() {
         <DialogTitle>Command palette</DialogTitle>
         <DialogDescription>Search chats, folders and files, or run a command.</DialogDescription>
       </DialogHeader>
-      <DialogContent className="overflow-hidden p-0 sm:max-w-2xl" showCloseButton={false}>
+      <DialogContent
+        className="top-[16vh] translate-y-0 gap-0 overflow-hidden rounded-[14px] border-line bg-sheet p-0 shadow-2xl sm:max-w-[640px]"
+        showCloseButton={false}>
         {/* Ours, not cmdk's. See the note above the row lists. */}
-        <Command shouldFilter={false} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground">
+        <Command
+          shouldFilter={false}
+          className={[
+            'bg-sheet',
+            '**:data-[slot=command-input-wrapper]:h-[52px] **:data-[slot=command-input-wrapper]:gap-2.5 **:data-[slot=command-input-wrapper]:border-line **:data-[slot=command-input-wrapper]:px-4',
+            '[&_[cmdk-input]]:h-[52px] [&_[cmdk-input]]:text-[15px] [&_[cmdk-input]]:placeholder:text-fg-3',
+            '[&_[cmdk-group]]:px-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-[11.5px] [&_[cmdk-group-heading]]:text-fg-3',
+            '[&_[cmdk-item]]:min-h-[40px] [&_[cmdk-item]]:gap-2.5 [&_[cmdk-item]]:rounded-lg [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:text-[13px] [&_[cmdk-item][data-selected=true]]:bg-hover',
+            '[&_[cmdk-item]>svg]:mx-1',
+          ].join(' ')}>
           <CommandInput
             value={query}
             onValueChange={setQuery}
-            placeholder="Search chats, folders and files, or type a command" />
-          <CommandList className="max-h-[60vh]">
+            placeholder="Search teammates, chats, folders and files, or type a command" />
+          <CommandList className="max-h-[min(420px,60vh)] py-1">
             {nothing && (
-              <div className="py-8 text-center text-muted-foreground text-sm">Nothing matches that.</div>
+              <div className="py-8 text-center text-[13px] text-fg-3">Nothing matches that.</div>
+            )}
+
+            {!!teammateRows.length && (
+              <CommandGroup heading="Teammates">
+                {teammateRows.map((t) => (
+                  <CommandItem
+                    key={t.id}
+                    value={`teammate ${t.id}`}
+                    onSelect={() => run(() => openTeammate(t))}>
+                    <TeammateAvatar teammate={t} size={24} />
+                    <span className="truncate font-medium">{t.name}</span>
+                    {t.role && <span className="truncate text-[12.5px] text-fg-3">{t.role}</span>}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
             )}
 
             {!!chatRows.length && (
@@ -196,9 +239,9 @@ export default function Palette() {
                     key={chat.key || chat.id}
                     value={`chat ${chat.key || chat.id}`}
                     onSelect={() => run(() => window.connChat?.open(chat))}>
-                    <MessageSquareIcon />
-                    <span className="truncate">{chat.title}</span>
-                    <span className="ml-auto shrink-0 text-muted-foreground text-xs">
+                    <Face chat={chat} />
+                    <span className="truncate font-medium">{chat.title}</span>
+                    <span className="ml-auto shrink-0 text-[12.5px] text-fg-3">
                       {folder.name} · {relative(chat.at)}
                     </span>
                   </CommandItem>
@@ -212,13 +255,14 @@ export default function Palette() {
                   <CommandItem
                     key={`mention ${chat.key || chat.id}`}
                     value={`mention ${chat.key || chat.id}`}
+                    className="py-1.5"
                     onSelect={() => run(() => window.connChat?.open(chat))}>
-                    <MessageSquareIcon />
+                    <Face chat={chat} />
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate">{chat.title}</span>
-                      <span className="truncate text-muted-foreground text-xs">{marked(snippet, q.replace(/\s+/g, ' '))}</span>
+                      <span className="truncate font-medium">{chat.title}</span>
+                      <span className="truncate text-[12px] text-fg-3">{marked(snippet, q.replace(/\s+/g, ' '))}</span>
                     </span>
-                    <span className="ml-auto shrink-0 text-muted-foreground text-xs">
+                    <span className="ml-auto shrink-0 text-[12.5px] text-fg-3">
                       {folder.name} · {relative(chat.at)}
                     </span>
                   </CommandItem>
@@ -227,13 +271,13 @@ export default function Palette() {
             )}
 
             {bodies.searched > 0 && bodies.left > 0 && (
-              <div className="px-3 py-1.5 text-muted-foreground text-xs">
+              <div className="px-4 py-1.5 text-[12px] text-fg-3">
                 Searched the {bodies.searched === 1 ? 'most recent chat' : `${bodies.searched} most recent chats`}. {bodies.left} older {bodies.left === 1 ? 'chat was' : 'chats were'} left out.
               </div>
             )}
 
             {!!titleOnly.length && (
-              <div className="px-3 py-1.5 text-muted-foreground text-xs">
+              <div className="px-4 py-1.5 text-[12px] text-fg-3">
                 {listed(titleOnly)} chats match by title only.
               </div>
             )}
@@ -251,7 +295,7 @@ export default function Palette() {
                         root of the project would otherwise print its own name
                         twice across the row. */}
                     {f.path !== f.name && (
-                      <span className="ml-auto shrink-0 truncate text-muted-foreground text-xs">
+                      <span className="ml-auto shrink-0 truncate text-[12.5px] text-fg-3">
                         {f.path.slice(0, f.path.length - f.name.length - 1)}
                       </span>
                     )}
@@ -270,7 +314,7 @@ export default function Palette() {
                     <c.icon />
                     <span>{c.label}</span>
                     {formatChord(keyOf(settings?.keybindings, c.bind)) && (
-                      <span className="ml-auto shrink-0 text-muted-foreground text-xs">
+                      <span className="ml-auto shrink-0 font-mono text-[11.5px] text-fg-3">
                         {formatChord(keyOf(settings?.keybindings, c.bind))}
                       </span>
                     )}
@@ -288,7 +332,7 @@ export default function Palette() {
                     onSelect={() => run(() => window.conn.project.focus(p.dir))}>
                     <FolderIcon />
                     <span className="truncate">{p.name}</span>
-                    <span className="ml-auto shrink-0 truncate text-muted-foreground text-xs">
+                    <span className="ml-auto shrink-0 truncate text-[12.5px] text-fg-3">
                       {shortPath(p.dir, window_.home)}
                     </span>
                   </CommandItem>
@@ -300,7 +344,7 @@ export default function Palette() {
                     onSelect={() => run(() => openFolder({ dir: r.path }))}>
                     <FolderPlusIcon />
                     <span className="truncate">{r.name}</span>
-                    <span className="ml-auto shrink-0 truncate text-muted-foreground text-xs">
+                    <span className="ml-auto shrink-0 truncate text-[12.5px] text-fg-3">
                       {shortPath(r.path, window_.home)}
                     </span>
                   </CommandItem>
@@ -314,6 +358,11 @@ export default function Palette() {
               </CommandGroup>
             )}
           </CommandList>
+          <div data-slot="palette-keys" className="flex flex-none items-center gap-4 border-line border-t px-4 py-2 text-[11.5px] text-fg-3">
+            <span className="flex items-center gap-1.5"><Key>↑</Key><Key>↓</Key> move</span>
+            <span className="flex items-center gap-1.5"><Key>Enter</Key> open</span>
+            <span className="flex items-center gap-1.5"><Key>Esc</Key> close</span>
+          </div>
         </Command>
       </DialogContent>
     </Dialog>

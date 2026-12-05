@@ -22,6 +22,8 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Composer } from '@/components/composer';
 import { QuestionCard } from '@/components/question-card';
 import { CustomizePage } from '@/components/customize-page';
+import { CATALOG_SECTIONS } from '@/components/catalog-panel';
+import { SettingsPage } from '@/components/settings-page';
 import { ReleaseNotesText, PROVIDERS } from '@/components/settings-panel';
 import { UsagePage } from '@/components/usage-page';
 import { TokenInput } from '@/components/token-input';
@@ -352,11 +354,11 @@ export default function App() {
     set({ notices: { whatsNew: whatsNew.version } });
     setWhatsNew(null);
   }, [whatsNew, set]);
-  // The Customize page, in the chat's place. null when the chat is showing;
-  // otherwise the section on screen, so Help → Check for updates lands on
-  // updates and the skills chip lands on skills.
+  // The Customize or the Settings page, in the chat's place. null when the
+  // chat is showing; otherwise the section on screen, so Check for updates
+  // lands on Settings › Updates and the skills chip on Customize › Skills.
   const [customizeAt, setCustomizeAt] = useState(null);
-  // The Board or the Pipelines page, in the chat's place too, but with the
+  // The Board, Pipelines or Usage page, in the chat's place too, but with the
   // rail left up.
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   const page = boardState().page;
@@ -370,13 +372,15 @@ export default function App() {
   const closeCustomize = useCallback(() => setCustomizeAt(null), []);
   const customizeAtRef = useRef(customizeAt);
   customizeAtRef.current = customizeAt;
-  const [usageOpen, setUsageOpen] = useState(false);
-  const openUsage = useCallback(() => setUsageOpen(true), []);
-  const closeUsage = useCallback(() => setUsageOpen(false), []);
+  // The pages with the rail left up. Opening one puts Settings or Customize
+  // away, which would otherwise stay drawn over it.
+  const showSpace = useCallback((which, show) => {
+    if (show !== false) setCustomizeAt(null);
+    showPage(which, show);
+  }, []);
   // Picking a chat, from the rail or the palette, means you want to read it, so
   // whichever full page is up gives the window back.
   const showChat = useCallback(() => {
-    setUsageOpen(false);
     setCustomizeAt(null);
     setPage(null);
   }, []);
@@ -522,14 +526,14 @@ export default function App() {
         return customize('appearance');
       },
       customize: (at) => customize(typeof at === 'string' ? at : 'mcp'),
-      usage: openUsage,
+      usage: () => showSpace('usage', true),
       // What a pipeline run needs from the chats: start one off screen, send to
       // it, read it back.
       spawn: agent.spawn,
       sendTo: agent.sendTo,
       chatOf: agent.chatOf,
-      board: (show) => showPage('board', show),
-      pipelines: (show) => showPage('pipelines', show),
+      board: (show) => showSpace('board', show),
+      pipelines: (show) => showSpace('pipelines', show),
       exportChat,
       copyLastReply,
       dictate: dictation.toggle,
@@ -568,7 +572,7 @@ export default function App() {
       },
     };
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
-  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, openUsage, showChat, dictation.toggle, exportChat, copyLastReply]);
+  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, showSpace, showChat, dictation.toggle, exportChat, copyLastReply]);
 
   // Escape also stops the turn when focus is nowhere or in the transcript,
   // wherever the transcript is drawn. Customize hides the chat, and its own
@@ -756,18 +760,24 @@ export default function App() {
       <>
         <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
         <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
-        <UsagePage providers={agent.providers} open={usageOpen} onClose={closeUsage} />
         <PipelineDialog />
-        <CustomizePage
-          section={customizeAt}
-          onSection={setCustomizeAt}
-          onClose={closeCustomize}
-          catalog={catalog}
-          settings={settings}
-          set={set}
-          reset={reset}
-          agent={agent}
-          updates={updates} />
+        {CATALOG_SECTIONS.includes(customizeAt) ? (
+          <CustomizePage
+            section={customizeAt}
+            onSection={setCustomizeAt}
+            onClose={closeCustomize}
+            catalog={catalog} />
+        ) : (
+          <SettingsPage
+            section={customizeAt}
+            onSection={setCustomizeAt}
+            onClose={closeCustomize}
+            settings={settings}
+            set={set}
+            reset={reset}
+            agent={agent}
+            updates={updates} />
+        )}
       </>
     );
   }
@@ -844,7 +854,6 @@ export default function App() {
     <>
       <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
       <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
-      <UsagePage providers={agent.providers} open={usageOpen} onClose={closeUsage} />
       <PipelineDialog />
     </>
   );
@@ -883,6 +892,7 @@ export default function App() {
   );
 
   if (page === 'pipelines') return <>{dialogs}<PipelinesPage /></>;
+  if (page === 'usage') return <>{dialogs}<UsagePage providers={agent.providers} /></>;
 
   if (page === 'board') {
     const sheet = boardState().selected?.where === 'here' && (

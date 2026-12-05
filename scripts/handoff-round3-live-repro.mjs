@@ -225,7 +225,7 @@ try {
     check('H: neither chat is in the rail', !railAfter.some((r) => /hid |both /.test(r)), railAfter);
 
     // Settings › Chat.
-    await click(s, 'Customize');
+    await click(s, 'Settings');
     await sleep(1000);
     await click(s, 'Chat');
     await sleep(1500);
@@ -309,7 +309,7 @@ try {
     await reload();
     const before = await rows();
     await deleteRow('rem ALPHA');
-    await click(s, 'Customize');
+    await click(s, 'Settings');
     await sleep(1000);
     await click(s, 'Chat');
     await sleep(1500);

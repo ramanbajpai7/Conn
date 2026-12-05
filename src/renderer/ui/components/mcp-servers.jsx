@@ -70,7 +70,7 @@ function AddServer({ catalog, onDone }) {
   const ready = form.name.trim() && (stdio ? form.command.trim() : form.url.trim());
 
   return (
-    <form onSubmit={submit} className="mb-3 rounded-xl border bg-card p-3">
+    <form onSubmit={submit} className="mb-3 rounded-[10px] border border-line bg-sheet p-4">
       <div className="flex gap-2">
         <Input value={form.name} onChange={set('name')} placeholder="name" className="h-8 flex-1" autoFocus />
         <Select value={form.type} onValueChange={pick('type')}>
@@ -183,12 +183,12 @@ function GalleryRow({ entry, row, pending, catalog }) {
       <BrandTile icon={entry.icon} name={entry.name} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="text-sm">{entry.name}</span>
+          <span className="font-medium text-[14px]">{entry.name}</span>
           {viaCli && state === 'available' && !pasting && (
             <span className="text-muted-foreground text-xs">uses your {entry.name} CLI sign-in</span>
           )}
         </div>
-        <div className={cn('truncate text-xs', note ? 'text-destructive' : 'text-muted-foreground')} title={note || entry.description}>
+        <div className={cn('truncate text-[13px]', note ? 'text-destructive' : 'text-fg-2')} title={note || entry.description}>
           {note || entry.description}
         </div>
       </div>
@@ -251,10 +251,10 @@ function ConfiguredRow({ s, pending, catalog }) {
       <BrandTile name={s.name} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="text-sm">{s.name}</span>
+          <span className="font-medium text-[14px]">{s.name}</span>
           <span className="text-muted-foreground text-xs">{s.scope} · {s.type}{s.tools != null && ` · ${s.tools} tools`}</span>
         </div>
-        <div className={cn('truncate text-xs', error ? 'text-destructive' : 'font-mono text-muted-foreground')} title={error || s.target}>
+        <div className={cn('truncate text-[12.5px]', error ? 'text-destructive' : 'font-mono text-fg-2')} title={error || s.target}>
           {error || s.target}
         </div>
       </div>
@@ -374,7 +374,7 @@ export function Servers({ catalog, query, setQuery }) {
             connects them itself. They are handy and they are also the reason a
             local server offering the same thing can end up unused, so the switch
             lives where the servers are. */}
-        <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5">
+        <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-[10px] border border-line bg-sheet px-4 py-3">
           <Checkbox
             checked={catalog.connectors}
             onCheckedChange={(on) => catalog.setConnectors(on === true)} />
@@ -387,7 +387,7 @@ export function Servers({ catalog, query, setQuery }) {
         </label>
       </div>
 
-      <p className="border-t px-1 pt-2 text-muted-foreground text-xs">
+      <p className="mt-3 flex-none px-0.5 text-[12px] text-fg-3 leading-relaxed">
         Servers come from Conn's own list, from .mcp.json here, from ~/.claude.json, and from the plugins you have on. A
         server added mid-chat joins that chat straight away. Authenticate opens your browser to sign in, and every agent
         uses that one sign-in.

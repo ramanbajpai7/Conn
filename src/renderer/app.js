@@ -714,8 +714,11 @@ export function enterFullPage({ keepRail = false } = {}) {
   } else if (beforeFullPage.keepRail && !keepRail) {
     beforeFullPage.railOpen = state.railOpen;
   }
+  // From Settings to the Board the rail comes back as it was before Settings
+  // put it away, rather than staying put away for good.
+  const railOpen = keepRail ? (beforeFullPage.keepRail ? state.railOpen : beforeFullPage.railOpen) : false;
   beforeFullPage.keepRail = keepRail;
-  setLayout({ railOpen: keepRail ? state.railOpen : false, rightOpen: false });
+  setLayout({ railOpen, rightOpen: false });
   syncRight();
 }
 

@@ -338,6 +338,16 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
    settings is what reply text ends up at; --chat-scale is that over the
    15px replies are drawn at. */
 #agent-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Pages open inside #agent-root, which carries the open teammate's colour.
+   They are the app's, not the teammate's, so they go back to the brand. */
+:is([data-slot="settings-page"], [data-slot="customize-page"], [data-slot="usage-page"],
+    [data-slot="board-page"], [data-slot="pipelines-page"]) {
+  --tm: var(--brand);
+  --on-tm: var(--on-brand);
+  --primary: var(--brand);
+  --primary-foreground: var(--on-brand);
+  --ring: var(--brand);
+}
 /* The composer floating over a full-width page is still the chat's. The float
    sets the box's width, so the scale goes on what is inside it. */
 #agent-root, #composer-float > * {

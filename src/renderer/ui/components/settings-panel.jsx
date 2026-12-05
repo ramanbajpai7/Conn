@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  CheckIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
+  BellIcon, CheckIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
   InfoIcon, KeyboardIcon, MessageSquareIcon, MonitorIcon, MonitorCogIcon, MoonIcon, PaletteIcon, PowerIcon,
   RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, SparklesIcon, SquareTerminalIcon, SunIcon,
 } from 'lucide-react';
@@ -40,19 +40,26 @@ import {
 } from '../shell/computers-store.js';
 import { buildLine } from '../shell/computer-screen.jsx';
 
-export const SETTINGS_SECTIONS = [
+// The Settings page's nav: what is yours wherever you sit, what belongs to
+// this machine, and the agents. The ids are the sections `settings` opens at.
+const YOU = [
   ['appearance', 'Appearance', PaletteIcon],
+  ['chat', 'Chat', MessageSquareIcon],
+  ['keyboard', 'Keyboard', KeyboardIcon],
+  ['notifications', 'Notifications', BellIcon],
+];
+const THIS_COMPUTER = [
+  ['terminal', 'Terminal', SquareTerminalIcon],
+  ['computer', 'Computer and Docker', MonitorCogIcon],
+  ['startup', 'Startup', PowerIcon],
+  ['updates', 'Updates', DownloadIcon],
+  ['phone', 'Phone', SmartphoneIcon],
+];
+const AGENTS = [
   ['agent', 'Agent', SparklesIcon],
   ['permissions', 'Permissions', ShieldCheckIcon],
-  ['chat', 'Chat', MessageSquareIcon],
-  ['terminal', 'Terminal', SquareTerminalIcon],
-  ['computer', 'Computer', MonitorCogIcon],
-  ['keyboard', 'Keyboard', KeyboardIcon],
-  ['updates', 'Updates', DownloadIcon],
-  ['startup', 'Startup', PowerIcon],
-  ['phone', 'Phone', SmartphoneIcon],
-  ['about', 'About', InfoIcon],
 ];
+export const ABOUT = ['about', 'About', InfoIcon];
 
 const THEMES = [
   ['system', 'System', MonitorIcon],
@@ -73,23 +80,27 @@ const HANDOFF = {
 
 function Row({ label, hint, children }) {
   return (
-    <Field orientation="horizontal" className="gap-6 py-4">
-      <FieldContent className="min-w-0">
-        <FieldLabel>{label}</FieldLabel>
-        {hint && <FieldDescription>{hint}</FieldDescription>}
+    <Field orientation="horizontal" className="gap-6 py-3.5">
+      <FieldContent className="min-w-0 gap-0.5">
+        <FieldLabel className="font-medium text-[14px]">{label}</FieldLabel>
+        {hint && <FieldDescription className="text-[13px] text-fg-2">{hint}</FieldDescription>}
       </FieldContent>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </Field>
   );
 }
 
+// One card group under the page's title: a small label, a line on what the
+// group is for when it needs one, and its rows.
 function Section({ title, icon, note, children }) {
   return (
-    <div className="mb-9">
-      <h3 className="flex items-center gap-2 font-medium text-base">{icon}{title}</h3>
-      {note && <p className="mt-1.5 text-[13px] text-muted-foreground leading-relaxed">{note}</p>}
-      <FieldGroup className="mt-3 gap-0 divide-y divide-border/60 rounded-xl border bg-card px-4">{children}</FieldGroup>
-    </div>
+    <section className="mb-7">
+      <h3 className="mb-2 flex items-center gap-1.5 px-0.5 font-medium text-[12px] text-fg-3">{icon}{title}</h3>
+      {note && <p className="-mt-1 mb-2 px-0.5 text-[12px] text-fg-3 leading-relaxed">{note}</p>}
+      {children && (
+        <FieldGroup className="gap-0 divide-y divide-line rounded-[10px] border border-line bg-sheet px-4">{children}</FieldGroup>
+      )}
+    </section>
   );
 }
 
@@ -123,7 +134,7 @@ function Appearance({ settings, set }) {
   const current = accentOf(a.accent).id;
 
   return (
-    <Section title="Appearance">
+    <Section title="Look">
       <Row label="Theme" hint="System follows the desktop while the window is open.">
         <Segmented
           value={a.theme}
@@ -303,6 +314,13 @@ export const PROVIDERS = {
 export const AGENT_SECTIONS = Object.entries(PROVIDERS)
   .map(([id, p]) => [`agent-${id}`, p.label, (props) => <ProviderLogo id={id} {...props} />]);
 
+export const SETTINGS_GROUPS = [
+  ['You', YOU],
+  ['This computer', THIS_COMPUTER],
+  ['Agents', [...AGENTS, ...AGENT_SECTIONS]],
+];
+export const SETTINGS_SECTIONS = [...YOU, ...THIS_COMPUTER, ...AGENTS, ...AGENT_SECTIONS, ABOUT];
+
 // Copying in silence looks like a button that did nothing.
 const copy = (text) => {
   navigator.clipboard?.writeText(text);
@@ -386,8 +404,7 @@ function AgentPage({ provider, settings, set, agent, updates }) {
   return (
     <>
       <Section
-        title={p.label}
-        icon={<ProviderLogo id={provider} className="size-4" />}
+        title={`The ${p.cli} CLI`}
         note={`Conn runs the ${p.cli} you installed, with the login you already have. A chat already running keeps the one it started with.`}>
         <Row
           label="Re-check"
@@ -560,7 +577,7 @@ function ChatPrefs({ settings, set }) {
   const custom = known.includes(c.fontFamily) ? null : c.fontFamily;
   return (
     <Section
-      title="Chat"
+      title="Text"
       note="The transcript and the composer. The rail, the toolbar and the terminal keep their own sizes.">
       <Row label="Text size" hint="What the body text is drawn at. Everything in the pane scales with it.">
         <Select
@@ -604,8 +621,15 @@ function ChatPrefs({ settings, set }) {
           </SelectContent>
         </Select>
       </Row>
+    </Section>
+  );
+}
+
+function Notifications({ settings, set }) {
+  return (
+    <Section title="While Conn is in the background">
       <Row
-        label="Notify when a chat finishes or needs you while Conn is in the background"
+        label="Notify when a chat finishes or needs you"
         hint="A turn that ran longer than 5 seconds, or any permission request. Clicking the notification opens the chat.">
         <Switch
           checked={settings.notifications.enabled}
@@ -725,7 +749,7 @@ function TerminalPrefs({ settings, set }) {
   const custom = known.includes(t.fontFamily) ? null : t.fontFamily;
 
   return (
-    <Section title="Terminal" note="Applies to the tabs already open as well as new ones.">
+    <Section title="Font" note="Applies to the tabs already open as well as new ones.">
       <Row label="Font size">
         <Select
           value={String(t.fontSize)}
@@ -831,7 +855,7 @@ function Updates({ settings, set, updates }) {
   return (
     <>
       {updates.restart?.ready && (
-        <Alert>
+        <Alert className="mb-7">
           <RefreshCwIcon />
           <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-3">
             <span>Conn {updates.restart.installed} is installed. Restart to use it.</span>
@@ -1022,11 +1046,11 @@ function ComputerPrefs({ settings, set }) {
 
   return (
     <>
-      <Section title="Computer" note="Teammates can have a Linux desktop of their own, run in Docker on this machine, that you can watch and take over.">
-        <Field className="gap-3 py-4">
+      <Section title="Teammates' computers" note="Teammates can have a Linux desktop of their own, run in Docker on this machine, that you can watch and take over.">
+        <Field className="gap-3 py-3.5">
           <FieldContent>
-            <FieldLabel>Computers</FieldLabel>
-            <FieldDescription>Switching puts the computers that are up to sleep. No home is deleted.</FieldDescription>
+            <FieldLabel className="font-medium text-[14px]">Computers</FieldLabel>
+            <FieldDescription className="text-[13px] text-fg-2">Switching puts the computers that are up to sleep. No home is deleted.</FieldDescription>
           </FieldContent>
           <RadioGroup value={mode} onValueChange={pick} disabled={switching} data-slot="computer-mode" className="gap-2">
             {Object.entries(MODES_COPY).map(([value, [label, hint]]) => (
@@ -1056,11 +1080,11 @@ function ComputerPrefs({ settings, set }) {
             className="w-20 text-right tabular-nums" />
           <span className="text-muted-foreground text-sm">minutes</span>
         </Row>
-        <Field className="gap-2 py-4">
+        <Field className="gap-2 py-3.5">
           <div className="flex items-center gap-6">
             <FieldContent className="min-w-0">
-              <FieldLabel>Update computer</FieldLabel>
-              <FieldDescription>
+              <FieldLabel className="font-medium text-[14px]">Update computer</FieldLabel>
+              <FieldDescription className="text-[13px] text-fg-2">
                 Builds the desktop again from what this Conn ships. Homes are kept; a computer that is up moves over the next time it starts.
               </FieldDescription>
             </FieldContent>
@@ -1091,14 +1115,14 @@ function ComputerPrefs({ settings, set }) {
       <Section
         title="Disk used"
         note={inv?.image?.size ? `The desktop image takes ${bytesLabel(inv.image.size)}, shared by every computer.` : 'Each computer keeps a home: its browser profile, downloads and settings.'}>
-        {inv?.error && <p className="py-4 text-muted-foreground text-sm">{inv.error}</p>}
-        {!inv && <p className="py-4 text-muted-foreground text-sm">Asking Docker…</p>}
-        {inv && !inv.error && !computers.length && <p className="py-4 text-muted-foreground text-sm">No computers yet. One is made the first time a teammate needs it.</p>}
+        {inv?.error && <p className="py-3.5 text-[13px] text-fg-2">{inv.error}</p>}
+        {!inv && <p className="py-3.5 text-[13px] text-fg-2">Asking Docker…</p>}
+        {inv && !inv.error && !computers.length && <p className="py-3.5 text-[13px] text-fg-2">No computers yet. One is made the first time a teammate needs it.</p>}
         {computers.map((row) => (
           <Field key={row.computer} orientation="horizontal" data-slot="computer-row" data-key={row.computer} className="gap-4 py-3">
             <FieldContent className="min-w-0">
-              <FieldLabel className="truncate">{row.name}</FieldLabel>
-              <FieldDescription className="flex items-center gap-1.5">
+              <FieldLabel className="truncate font-medium text-[14px]">{row.name}</FieldLabel>
+              <FieldDescription className="flex items-center gap-1.5 text-[13px] text-fg-2">
                 <span className={cn('size-1.5 rounded-full bg-muted-foreground/40', row.state === 'running' && 'bg-working', UP.includes(row.state) && row.state !== 'running' && 'bg-needs')} />
                 {STATE_WORD[row.state] || row.state}
                 {row.size != null && ` · ${bytesLabel(row.size)}`}
@@ -1165,7 +1189,7 @@ function ComputerPrefs({ settings, set }) {
 function Startup({ settings, set }) {
   const s = settings.startup;
   return (
-    <Section title="Startup">
+    <Section title="When Conn opens">
       <Row
         label="Reopen the last folder"
         hint="Off, a bare launch opens with no folder chosen. Launching from a terminal still uses that folder.">
@@ -1221,13 +1245,13 @@ function Phone() {
   }, []);
 
   if (!card) return null;
-  if (card.status === 'off') return <Section title="Phone" note={card.note} />;
+  if (card.status === 'off') return <Section title="Pair a phone" note={card.note} />;
   return (
-    <Section title="Phone" note="Scan this with Conn on your phone. A new scan replaces the link.">
+    <Section title="Pair a phone" note="Scan this with Conn on your phone. A new scan replaces the link.">
       <div className="py-4">
         <PhoneQr text={card.ticket} />
         <div className="mt-4 flex items-center justify-between gap-3">
-          <FieldLabel>Code</FieldLabel>
+          <FieldLabel className="font-medium text-[14px]">Code</FieldLabel>
           <Button variant="outline" onClick={() => copy(card.ticket)}>Copy</Button>
         </div>
         <p className="mt-2 break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px] leading-relaxed text-muted-foreground">
@@ -1250,7 +1274,7 @@ function About({ updates, reset }) {
 
   return (
     <>
-      <Section title="About">
+      <Section title="This install">
         <Row label="Conn"><Mono>{updates.app.current}</Mono></Row>
         <Row label="Installed as"><Mono>{updates.kind}</Mono></Row>
         <Row label="Claude CLI" hint={paths?.claude}>
@@ -1349,6 +1373,7 @@ export function SettingsPanel({ section, ...props }) {
       {section === 'chat' && <ChatPrefs {...props} />}
       {section === 'chat' && <DictationPrefs {...props} />}
       {section === 'chat' && <HiddenChats />}
+      {section === 'notifications' && <Notifications {...props} />}
       {section === 'terminal' && <TerminalPrefs {...props} />}
       {section === 'computer' && <ComputerPrefs {...props} />}
       {section === 'keyboard' && <KeyboardPage {...props} />}

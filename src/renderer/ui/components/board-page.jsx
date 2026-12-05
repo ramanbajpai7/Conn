@@ -11,22 +11,25 @@
    from the lane it is in. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  CheckIcon, CopyIcon, EyeOffIcon, GitForkIcon, LayoutDashboardIcon, LoaderCircleIcon, Maximize2Icon, RefreshCwIcon, SquareIcon,
-  SquareTerminalIcon, WorkflowIcon, XIcon,
+  CheckIcon, CircleAlertIcon, CopyIcon, EyeOffIcon, FolderIcon, GitForkIcon, LayoutDashboardIcon, LoaderCircleIcon, Maximize2Icon, PlusIcon,
+  RefreshCwIcon, SquareIcon, SquareTerminalIcon, WorkflowIcon, XIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { ProviderLogo } from '@/components/provider-logo';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { PageHead, PageTop } from '@/components/page';
+import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { stripAnsi } from '@/lib/ansi';
 import { canStop, findSelected, LANES, lineOf, placeOf, RECENT_SHOWN } from '@/lib/board';
 import { cn } from '@/lib/utils';
-import { zoomLevel } from '../../app.js';
+import { runCommand, zoomLevel } from '../../app.js';
 import { getRailVersion, relative, subscribeRail } from '../shell/rail-store';
 import {
   boardState, canPutAway, clearSelection, getBoardVersion, hideCard, lanesNow, logsOf, openAsChat, putAway, refreshBoard, selectCard,
   setPage, stopOutside, subscribeBoard,
 } from '../shell/board-store';
 import { toast } from '../shell/toast';
+import { getTeammatesVersion, providerLabel, subscribeTeammates, teammateById } from '../shell/teammates-store';
 
 const closeBoard = () => setPage(null);
 
@@ -112,19 +115,51 @@ function hideOutside(card) {
 }
 const DOT = {
   needs: 'bg-needs',
-  working: null,
-  done: 'bg-[hsl(var(--token-conn))]',
-  recent: 'bg-foreground/25',
+  working: 'bg-working',
+  done: 'bg-fg-3',
+  recent: 'bg-line-2',
 };
 
+function Chip({ className, children, ...rest }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex h-5 min-w-0 max-w-full items-center gap-1 rounded-full border border-line bg-raised px-[7px] text-[11.5px] text-fg-2 [&_svg]:size-3 [&_svg]:shrink-0',
+        className,
+      )}
+      {...rest}>
+      {children}
+    </span>
+  );
+}
+
 function Where({ card }) {
-  if (card.where === 'peer') return <span className="shrink-0 rounded border px-1 text-[10px] text-muted-foreground">other window</span>;
+  if (card.where === 'peer') return <Chip>other window</Chip>;
   if (card.where !== 'outside') return null;
   return (
-    <span className="flex shrink-0 items-center gap-1 rounded border px-1 text-[10px] text-muted-foreground">
-      <SquareTerminalIcon className="size-2.5" />
+    <Chip>
+      <SquareTerminalIcon />
       {card.kind === 'background' ? 'background' : 'terminal'}
-    </span>
+    </Chip>
+  );
+}
+
+// Whose card it is: the teammate's face, or the agent's logo on its tile.
+function Who({ card }) {
+  const teammate = card.teammate ? teammateById(card.teammate) : null;
+  if (teammate) {
+    return (
+      <>
+        <TeammateAvatar teammate={teammate} size={20} />
+        <span className="min-w-0 truncate">{teammate.name}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      <ProviderTile provider={card.provider} size={20} />
+      <span className="min-w-0 truncate">{card.where === 'outside' ? 'Claude Code' : providerLabel(card.provider)}</span>
+    </>
   );
 }
 
@@ -134,7 +169,7 @@ const SLOT = ['', 'min-w-6', 'min-w-12', 'min-w-18'];
 
 function Card({ card, lane, selected }) {
   const place = placeOf(card.project);
-  const line = lineOf(card);
+  const line = lineOf(card) || (card.failed ? 'Failed' : '');
   const outside = card.where === 'outside';
   const attach = outside ? attachOf(card) : null;
   const actions = [
@@ -167,24 +202,19 @@ function Card({ card, lane, selected }) {
         title={card.where === 'peer' ? `Open ${card.title} in its window` : outside ? 'Show what Claude Code says about it' : `Open ${card.title} beside the board`}
         onClick={open}
         className={cn(
-          'flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg border bg-card px-3 py-2 text-left transition-colors',
-          'hover:border-foreground/20 hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          selected && 'border-foreground/40 bg-secondary/60 ring-1 ring-foreground/20',
+          'flex w-full min-w-0 flex-col gap-2 overflow-hidden rounded-[10px] border border-line bg-sheet p-3 text-left transition-colors',
+          'hover:border-line-2 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          lane === 'needs' && 'border-needs/40',
+          selected && 'border-fg-3 bg-hover',
         )}>
-        <span className="flex w-full min-w-0 items-center gap-2">
-          <span className="flex size-3.5 shrink-0 items-center justify-center">
-            {lane === 'working' ? (
-              <LoaderCircleIcon className="size-3.5 animate-spin text-working" />
-            ) : (
-              <span aria-hidden className={cn('size-2 rounded-full', DOT[lane], card.failed && 'bg-destructive')} />
-            )}
-          </span>
-          <span data-slot="board-card-title" className="min-w-0 flex-1 truncate text-[13px] font-medium">{card.title}</span>
+        <span className="flex w-full min-w-0 items-center gap-2 text-[12.5px] text-fg-2">
+          <Who card={card} />
+          <span className="flex-1" />
           {(card.at > 0 || actions.length > 0) && (
             <span
               data-slot="board-card-time"
               className={cn(
-                'shrink-0 text-right text-[11px] text-muted-foreground tabular-nums',
+                'shrink-0 text-right text-[11.5px] text-fg-3 tabular-nums',
                 SLOT[actions.length],
                 actions.length > 0 && 'group-hover/card:invisible group-has-[:focus-visible]/card:invisible',
               )}>
@@ -192,33 +222,42 @@ function Card({ card, lane, selected }) {
             </span>
           )}
         </span>
-        <span className="flex w-full min-w-0 items-center gap-1.5 pl-5.5 text-[11px] text-muted-foreground">
-          {card.provider && <ProviderLogo id={card.provider} className="size-3 shrink-0" />}
-          <span className="truncate" title={card.project}>{place.name}</span>
+        <span data-slot="board-card-title" className="line-clamp-2 break-words font-medium text-[13.5px] leading-[1.4] text-foreground">{card.title}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Chip title={card.project}>
+            <FolderIcon />
+            <span className="truncate">{place.name}</span>
+          </Chip>
           {place.worktree && (
-            <span className="flex min-w-0 shrink items-center gap-0.5 truncate" title={`Worktree ${place.worktree}`}>
-              <GitForkIcon className="size-2.5 shrink-0" />
+            <Chip title={`Worktree ${place.worktree}`}>
+              <GitForkIcon />
               <span className="truncate">{place.worktree}</span>
-            </span>
+            </Chip>
           )}
-          <span className="ml-auto" />
           <Where card={card} />
+          {card.pipeline?.name && card.title !== `${card.pipeline.name} · ${card.pipeline.stage}` && (
+            <Chip data-slot="board-pipeline">
+              <WorkflowIcon />
+              <span className="truncate">{card.pipeline.name} · {card.pipeline.stage}</span>
+            </Chip>
+          )}
+          {line && (
+            <Chip
+              title={line}
+              className={cn(
+                card.failed ? 'border-failed/40 text-failed' : lane === 'needs' ? 'border-needs/40 text-needs' : lane === 'working' && 'border-working/40 text-working',
+              )}>
+              {lane === 'working' ? <LoaderCircleIcon className="animate-spin" /> : (lane === 'needs' || card.failed) && <CircleAlertIcon />}
+              <span className="truncate">{line}</span>
+            </Chip>
+          )}
         </span>
-        {card.pipeline?.name && card.title !== `${card.pipeline.name} · ${card.pipeline.stage}` && (
-          <span data-slot="board-pipeline" className="flex items-center gap-1 truncate pl-5.5 text-[11px] text-muted-foreground">
-            <WorkflowIcon className="size-3 shrink-0" />
-            {card.pipeline.name} · {card.pipeline.stage}
-          </span>
-        )}
-        {line && (
-          <span className={cn('truncate pl-5.5 text-[12px]', card.failed ? 'text-destructive' : 'text-foreground/75')}>{line}</span>
-        )}
-        {attach && <span className="truncate pl-5.5 font-mono text-[11px] text-muted-foreground">{attach}</span>}
+        {attach && <span className="truncate font-mono text-[11px] text-fg-3">{attach}</span>}
       </button>
       {actions.length > 0 && (
         <span
           data-slot="board-card-actions"
-          className="absolute top-1.5 right-3.25 flex opacity-0 transition-opacity group-hover/card:opacity-100 group-has-[:focus-visible]/card:opacity-100">
+          className="absolute top-2.5 right-2.5 flex opacity-0 transition-opacity group-hover/card:opacity-100 group-has-[:focus-visible]/card:opacity-100">
           {actions.map((a) => (
             <Button
               key={a.label}
@@ -283,7 +322,7 @@ function Sheet({ label, children }) {
       data-slot="board-sheet"
       aria-label={label}
       style={{ width }}
-      className="relative flex min-h-0 max-w-[calc(100%-280px)] min-w-[360px] flex-none flex-col border-l border-border/60 bg-background">
+      className="relative flex min-h-0 max-w-[calc(100%-280px)] min-w-[360px] flex-none flex-col border-line border-t border-l bg-sheet">
       <div
         role="separator"
         aria-orientation="vertical"
@@ -415,17 +454,20 @@ function Lane({ lane, cards, selected }) {
   const capped = lane.id === 'recent' && cards.length > RECENT_SHOWN;
   const shown = capped ? cards.slice(0, RECENT_SHOWN) : cards;
   return (
-    <section data-slot="board-lane" data-lane={lane.id} aria-label={lane.label} className="flex min-h-0 min-w-0 flex-col rounded-xl bg-muted/40 p-2">
-      <header className="flex items-center gap-2 px-1 pb-2">
-        <span className="text-[12px] font-medium">{lane.label}</span>
-        <span data-slot="board-count" className="rounded-full bg-background px-1.5 text-[11px] text-muted-foreground tabular-nums">{cards.length}</span>
+    <section data-slot="board-lane" data-lane={lane.id} aria-label={lane.label} className="flex min-h-0 min-w-0 flex-col rounded-[12px] bg-list p-2">
+      <header className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
+        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOT[lane.id])} />
+        <span className="font-medium text-[13px]">{lane.label}</span>
+        <span data-slot="board-count" className="text-[13px] text-fg-3 tabular-nums">{cards.length}</span>
       </header>
       {/* While a toast is up in the lanes' bottom right corner, the list has
           room past its last card, so a long lane scrolls that card clear. */}
-      <div data-slot="board-lane-list" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto [html:has([data-sonner-toast])_&]:pb-30">
+      <div data-slot="board-lane-list" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [html:has([data-sonner-toast])_&]:pb-30">
         {shown.map((c) => <Card key={`${c.where}:${c.pid || ''}:${c.key || c.id}`} card={c} lane={lane.id} selected={c === selected} />)}
-        {!cards.length && <p className="px-1 py-2 text-[12px] text-muted-foreground">{lane.empty}</p>}
-        {capped && <p className="px-1 py-1 text-[11px] text-muted-foreground">{cards.length - RECENT_SHOWN} more, older</p>}
+        {!cards.length && (
+          <p className="rounded-[10px] border border-line-2 border-dashed px-3 py-4 text-center text-[12.5px] text-fg-3">{lane.empty}</p>
+        )}
+        {capped && <p className="px-1.5 py-1 text-[11.5px] text-fg-3">{cards.length - RECENT_SHOWN} more, older</p>}
       </div>
     </section>
   );
@@ -438,6 +480,7 @@ export function BoardPage({ chat = null }) {
   // runs; the rail moves with this window's chats. Either is a new picture.
   const boardVersion = useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   const railVersion = useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const st = boardState();
   const lanes = useMemo(() => lanesNow(), [railVersion, boardVersion]);
   const picked = st.selected;
@@ -451,22 +494,26 @@ export function BoardPage({ chat = null }) {
   const windows = st.peers.length;
   const outsideNote = st.outside && !st.outside.ok && !st.outside.unsupported ? st.outside.error : null;
 
+  const nothing = LANES.every((lane) => !lanes[lane.id].length);
+  const reach = windows ? `Every chat in this window and ${windows} other${windows === 1 ? '' : 's'}` : 'Every chat in this window';
+
   return (
-    <div data-slot="board-page" className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <div data-drag data-head-right className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
-        <LayoutDashboardIcon className="size-4 text-muted-foreground" />
-        <span className="font-medium">Board</span>
-        {/* The actions sit by the title. Esc closes it too. */}
-        <Button variant="ghost" size="icon-xs" aria-label="Refresh the board" title="Ask the other windows and Claude Code again" onClick={() => refreshBoard()}>
-          <RefreshCwIcon />
-        </Button>
-        <span className="min-w-0 truncate text-[12px] text-muted-foreground">
-          {windows ? `This window and ${windows} other${windows === 1 ? '' : 's'}` : 'This window'}
-          {st.outside?.ok ? ', plus Claude Code outside Conn' : ''}
-        </span>
-        <Button className="ml-auto shrink-0" variant="ghost" size="icon-xs" aria-label="Close the board" title="Back to the chat (Esc)" onClick={closeBoard}>
-          <XIcon />
-        </Button>
+    <div data-slot="board-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
+      <div data-drag className="flex-none">
+        <PageTop />
+        <PageHead
+          className="mx-auto w-full max-w-[1280px] px-8 pt-2 pb-5"
+          title="Board"
+          description={`${reach}${st.outside?.ok ? ', plus Claude Code outside Conn' : ''}, by what it needs from you.`}>
+          {/* Esc and the rail's Chats close it. */}
+          <Button variant="ghost" size="icon-sm" aria-label="Refresh the board" title="Ask the other windows and Claude Code again" onClick={() => refreshBoard()}>
+            <RefreshCwIcon />
+          </Button>
+          <Button size="sm" className="rounded-full" title="A new chat in this folder" onClick={() => runCommand('newChat')}>
+            <PlusIcon />
+            New chat
+          </Button>
+        </PageHead>
       </div>
       <div className="flex min-h-0 flex-1">
         {/* Columns follow the lanes' own width, which the window's does not
@@ -477,11 +524,25 @@ export function BoardPage({ chat = null }) {
           <div
             ref={lanesBox}
             data-slot="board-lanes"
-            className="grid min-h-0 flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-2 p-3 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
-            {LANES.map((lane) => <Lane key={lane.id} lane={lane} cards={lanes[lane.id]} selected={card} />)}
+            className="mx-auto grid min-h-0 w-full max-w-[1280px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
+            {nothing ? (
+              <Empty className="col-span-full row-span-full">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon"><LayoutDashboardIcon /></EmptyMedia>
+                  <EmptyTitle>Nothing on the board yet</EmptyTitle>
+                  <EmptyDescription>Chats land here as they run, sorted by what each needs from you: waiting on you, working, done or recent.</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button size="sm" className="rounded-full" onClick={() => runCommand('newChat')}>
+                    <PlusIcon />
+                    New chat
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : LANES.map((lane) => <Lane key={lane.id} lane={lane} cards={lanes[lane.id]} selected={card} />)}
           </div>
           {outsideNote && (
-            <p className="flex-none border-t px-4 py-1.5 text-[11px] text-muted-foreground">Claude Code sessions outside Conn: {outsideNote}</p>
+            <p className="flex-none border-line border-t px-8 py-1.5 text-[11.5px] text-fg-3">Claude Code sessions outside Conn: {outsideNote}</p>
           )}
         </div>
         {picked?.where === 'here' && chat && (

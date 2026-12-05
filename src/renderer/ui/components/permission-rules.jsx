@@ -66,35 +66,35 @@ export function PermissionRules() {
   const scopes = Object.keys(SCOPES).filter((s) => project || s === 'user');
 
   return (
-    <div className="mb-9">
+    <div className="mb-7">
       <div className="flex items-center gap-2">
-        <h3 className="flex-1 font-medium text-base">Saved permission rules</h3>
+        <h3 className="flex-1 px-0.5 font-medium text-[12px] text-fg-3">Approval rules</h3>
         <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label="Read the rules again" title="Read the rules again" onClick={load}>
           <RotateCwIcon className="size-3.5" />
         </Button>
       </div>
-      <p className="mt-1.5 text-[13px] text-muted-foreground leading-relaxed">
+      <p className="mt-0.5 px-0.5 text-[13px] text-fg-2 leading-relaxed">
         What <strong className="font-medium text-foreground">Always</strong> on a permission card saved for Claude, and any rules you wrote
         yourself{info.name ? <>, for <span className="text-foreground">{info.name}</span></> : ''}. Removing one means Claude asks again
         next time. Codex, Cursor, Grok, OpenCode and Copilot keep their own Always rules, which are not listed here.
       </p>
       {error && <p className="mt-2 text-destructive text-xs">{error}</p>}
       {state.errors.map((e) => <p key={e} className="mt-2 text-destructive text-xs">{e}</p>)}
-      <div className="mt-3 flex flex-col gap-3">
+      <div className="mt-4 flex flex-col gap-3">
         {scopes.map((scope) => {
           const rules = state.rules.filter((r) => r.scope === scope);
           return (
-            <div key={scope} className="rounded-xl border bg-card px-4 py-2.5">
+            <div key={scope} className="rounded-[10px] border border-line bg-sheet px-4 py-3">
               <div className="flex items-baseline gap-2">
-                <span className="text-[13px] font-medium">{SCOPES[scope].label}</span>
-                <span className="truncate font-mono text-[11px] text-muted-foreground">{SCOPES[scope].note}</span>
+                <span className="font-medium text-[14px]">{SCOPES[scope].label}</span>
+                <span className="truncate font-mono text-[11px] text-fg-3">{SCOPES[scope].note}</span>
               </div>
               {rules.length ? (
-                <ul className="mt-1 divide-y divide-border/60">
+                <ul className="mt-1 divide-y divide-line">
                   {rules.map((r) => <Rule key={`${r.kind}:${r.rule}`} r={r} busy={busy} onRemove={remove} />)}
                 </ul>
               ) : (
-                <p className="py-1.5 text-muted-foreground text-xs">{state.loading ? 'Reading…' : 'No rules.'}</p>
+                <p className="py-1.5 text-[13px] text-fg-2">{state.loading ? 'Reading…' : 'No rules.'}</p>
               )}
             </div>
           );

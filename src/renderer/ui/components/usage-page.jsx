@@ -1,20 +1,22 @@
-/* Usage: what Claude and Codex have spent, in a dialog over the chat. An
-   Overall tab adds them up; each then gets a tab with its plan windows, its
-   days, models and projects. Both are read from their own transcripts, so the
-   dialog has history from the first time it opens. The other CLIs keep no
+/* Usage: what Claude and Codex have spent, on a page in the chat's place. A
+   big number for the period, split by CLI or by model, then the plan windows,
+   the days, models and projects. Overall adds them up; each CLI has its own
+   view too. Both are read from their own transcripts, so the page has history
+   from the first time it opens. The other CLIs keep no
    history Conn can read, so they are not shown here. Money is API list prices,
    for scale. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCwIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Group, PageHead, PageTop, Seg } from '@/components/page';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { PlanRow } from '@/components/usage-meter';
 import { blankUsage, compact, money, shortModel, totals } from '@/lib/usage';
 import { cn } from '@/lib/utils';
+import { setPage } from '../shell/board-store';
+import { usePageEscape } from './board-page';
 
 const DAY = 24 * 60 * 60 * 1000;
 const COUNTS = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'costUSD'];
@@ -43,30 +45,82 @@ const price = (models) => totals({ ...blankUsage(), banked: models });
 const tokensOf = (t) => t.input + t.output + t.cacheRead + t.cacheWrite;
 const spanOf = (byDay, n) => merge(...lastDays(n).map((d) => byDay?.[d]));
 
-function Stat({ label, models }) {
-  const t = price(models);
+// The series of the stacked bar, in order. Brand first, as the prototype's
+// "You" is; Other is always the quiet one.
+const SERIES = ['hsl(var(--brand))', 'hsl(var(--info))', '#9d7cf4', 'hsl(var(--working))', 'hsl(var(--needs))'];
+const OTHER = 'hsl(var(--fg-3) / 0.6)';
+const MOST = 4;
+
+// The span's parts, biggest first, cut to a few and the rest as Other. Shares
+// are of money while there is any, of tokens otherwise.
+function partsOf(rows) {
+  const priced = rows.map((r) => ({ ...r, t: price(r.models) })).filter((r) => tokensOf(r.t) > 0);
+  const byCost = priced.some((r) => r.t.cost > 0);
+  const size = (r) => (byCost ? r.t.cost : tokensOf(r.t));
+  priced.sort((a, b) => size(b) - size(a));
+  const head = priced.slice(0, priced.length > MOST + 1 ? MOST : MOST + 1);
+  const rest = priced.slice(head.length);
+  const parts = head.map((r, i) => ({ key: r.key, label: r.label, size: size(r), t: r.t, color: SERIES[i] }));
+  if (rest.length) {
+    const t = price(merge(...rest.map((r) => r.models)));
+    parts.push({ key: 'other', label: `${rest.length} more`, size: byCost ? t.cost : tokensOf(t), t, color: OTHER });
+  }
+  const total = parts.reduce((n, x) => n + x.size, 0);
+  return { parts, total, byCost };
+}
+
+function Stacked({ title, rows }) {
+  const { parts, total, byCost } = partsOf(rows);
+  if (!total) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-3">
-      <span className="text-muted-foreground text-xs">{label}</span>
-      <span className="font-mono text-lg tabular-nums">
-        {t.cost ? money(t.cost) : compact(tokensOf(t))}
-        {!t.cost && <span className="ml-1 text-muted-foreground text-xs">tokens</span>}
-      </span>
-      <span className="truncate text-muted-foreground text-xs" title="Fresh input and cache writes, output, cache reads">
-        {compact(t.input + t.cacheWrite)} in · {compact(t.output)} out · {compact(t.cacheRead)} cached
-      </span>
-      {t.cost > 0 && t.unpriced && <span className="text-muted-foreground text-[11px]">plus models with no list price</span>}
+    <div data-slot="usage-split" className="mt-6">
+      <div className="sr-only">{title}</div>
+      <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-[6px]" role="img" aria-label={title}>
+        {parts.map((x) => (
+          <div
+            key={x.key}
+            className="h-full first:rounded-l-[4px] last:rounded-r-[4px]"
+            title={`${typeof x.label === 'string' ? x.label : x.key}: ${byCost ? money(x.t.cost) : `${compact(tokensOf(x.t))} tokens`}`}
+            // By share, not raw size: grow factors that add up to less than 1
+            // only fill that fraction of the bar, and costs are fractions of a cent.
+            style={{ flex: `${x.size / total} 1 0`, background: x.color, minWidth: 3 }} />
+        ))}
+      </div>
+      <div className="mt-3.5 flex flex-wrap gap-x-7 gap-y-2 text-[13px]">
+        {parts.map((x) => (
+          <span key={x.key} className="flex items-baseline gap-2">
+            <span className="size-2.5 shrink-0 translate-y-px self-center rounded-[3px]" style={{ background: x.color }} />
+            <span className="flex items-center gap-1.5">{x.label}</span>
+            <span className="font-semibold tabular-nums">{byCost ? money(x.t.cost) : compact(tokensOf(x.t))}</span>
+            <span className="text-[12px] text-fg-3 tabular-nums">{Math.round((x.size / total) * 100)}%</span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
 
-function Stats({ byDay }) {
+const SPANS = [[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']];
+const SPAN_WORD = { 1: 'today', 7: 'in the last 7 days', 30: 'in the last 30 days' };
+
+// The big number for the span, what it is made of, and the split under it.
+function Hero({ byDay, span, title, rows }) {
+  const t = price(spanOf(byDay, span));
+  const tokens = tokensOf(t);
   return (
-    <div className="grid grid-cols-3 gap-3">
-      <Stat label="Today" models={spanOf(byDay, 1)} />
-      <Stat label="Last 7 days" models={spanOf(byDay, 7)} />
-      <Stat label="Last 30 days" models={spanOf(byDay, 30)} />
-    </div>
+    <section>
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+        <span data-slot="usage-total" className="font-semibold text-[48px] leading-none tracking-[-0.03em] tabular-nums">
+          {t.cost ? money(t.cost) : compact(tokens)}
+        </span>
+        <span className="pb-1.5 text-[13px] text-fg-3" title="Fresh input and cache writes, output, cache reads">
+          {t.cost ? `${SPAN_WORD[span]} · ${compact(tokens)} tokens` : `tokens ${SPAN_WORD[span]}`}
+          {' · '}{compact(t.input + t.cacheWrite)} in · {compact(t.output)} out · {compact(t.cacheRead)} cached
+          {t.cost > 0 && t.unpriced && ' · plus models with no list price'}
+        </span>
+      </div>
+      <Stacked title={title} rows={rows} />
+    </section>
   );
 }
 
@@ -76,32 +130,32 @@ function Days({ byDay }) {
   const days = lastDays(30).map((d) => ({ d, t: price(byDay?.[d] || {}) }));
   const max = Math.max(1, ...days.map(({ t }) => tokensOf(t)));
   return (
-    <section className="flex flex-col gap-2">
-      <Heading>Tokens per day, last 30 days</Heading>
-      <div className="flex h-24 items-end gap-[3px]">
-        {days.map(({ d, t }) => (
-          <div
-            key={d}
-            className="flex h-full flex-1 items-end"
-            title={`${d}: ${compact(tokensOf(t))} tokens${t.cost ? `, ${money(t.cost)}` : ''}`}>
-            <div className="w-full rounded-sm bg-foreground/60" style={{ height: `${(tokensOf(t) / max) * 100}%`, minHeight: tokensOf(t) ? 2 : 0 }} />
-          </div>
-        ))}
+    <Group label="Tokens per day, last 30 days">
+      <div>
+        <div className="flex h-32 items-end gap-[3px] px-4 pt-4">
+          {days.map(({ d, t }) => (
+            <div
+              key={d}
+              className="flex h-full flex-1 items-end"
+              title={`${d}: ${compact(tokensOf(t))} tokens${t.cost ? `, ${money(t.cost)}` : ''}`}>
+              <div className="w-full rounded-t-[3px] bg-brand/80" style={{ height: `${(tokensOf(t) / max) * 100}%`, minHeight: tokensOf(t) ? 2 : 0 }} />
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-between px-4 pt-1.5 pb-3 text-[11px] text-fg-3">
+          <span>{days[0].d}</span>
+          <span>today</span>
+        </div>
       </div>
-      <div className="flex justify-between text-muted-foreground text-[11px]">
-        <span>{days[0].d}</span>
-        <span>today</span>
-      </div>
-    </section>
+    </Group>
   );
 }
 
-const Heading = ({ children }) => <div className="font-medium text-xs">{children}</div>;
-const Num = ({ children }) => <span className="text-right font-mono tabular-nums">{children}</span>;
+const Num = ({ children }) => <span className="text-right tabular-nums">{children}</span>;
 
 function Grid({ children, className = '' }) {
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)_repeat(5,5.5rem)] items-baseline gap-x-3 ${className}`}>
+    <div className={`grid grid-cols-[minmax(0,1fr)_repeat(5,5.5rem)] items-baseline gap-x-3 px-4 ${className}`}>
       {children}
     </div>
   );
@@ -116,15 +170,14 @@ function Table({ title, first, rows, limit }) {
     .slice(0, limit);
   if (!priced.length) return null;
   return (
-    <section className="flex flex-col gap-1 text-xs">
-      <Heading>{title}</Heading>
-      <Grid className="text-muted-foreground">
+    <Group label={title} cardClassName="text-[13px]">
+      <Grid className="py-2 text-[12px] text-fg-3">
         <span>{first}</span>
         {['Input', 'Cache read', 'Cache write', 'Output', 'Cost'].map((c) => <span key={c} className="text-right">{c}</span>)}
       </Grid>
       {priced.map(({ key, label, hint, t }) => (
-        <Grid key={key} className="border-t pt-1">
-          <span className="flex min-w-0 items-center gap-1.5 truncate" title={hint || label}>{label}</span>
+        <Grid key={key} className="py-2.5">
+          <span className="flex min-w-0 items-center gap-1.5 truncate font-medium" title={hint || label}>{label}</span>
           <Num>{compact(t.input)}</Num>
           <Num>{compact(t.cacheRead)}</Num>
           <Num>{compact(t.cacheWrite)}</Num>
@@ -132,11 +185,11 @@ function Table({ title, first, rows, limit }) {
           <Num>{t.cost ? money(t.cost) : '—'}</Num>
         </Grid>
       ))}
-    </section>
+    </Group>
   );
 }
 
-const modelRows = (byDay) => Object.entries(spanOf(byDay, 30))
+const modelRows = (byDay, span) => Object.entries(spanOf(byDay, span))
   .map(([model, m]) => ({ key: model, label: shortModel(model), hint: model, models: { [model]: m } }));
 
 const projectName = (p) => (p === 'unknown' ? 'Unknown folder' : p.split(/[\\/]/).filter(Boolean).pop() || p);
@@ -149,74 +202,91 @@ const agoText = (t) => {
   return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
 };
 
+const Plain = ({ children }) => <p className="px-4 py-3.5 text-[13px] text-fg-2">{children}</p>;
+
+function PlanWindows({ label, windows, note, extra }) {
+  return (
+    <Group label={label} action={note && <span className="shrink-0 text-[12px] text-fg-3">{note}</span>} cardClassName="text-[13px]">
+      {windows.map((w) => (
+        <div key={w.id} className="px-4 py-3">
+          <PlanRow label={w.label} limit={{ utilization: w.usedPercent, resets_at: w.resetsAt }} />
+        </div>
+      ))}
+      {extra && (
+        <div className="flex items-baseline gap-2 px-4 py-3">
+          <span className="text-fg-2">Extra usage this month</span>
+          <span className="ml-auto tabular-nums">{money(extra.used)} of {money(extra.limit)}</span>
+        </div>
+      )}
+    </Group>
+  );
+}
+
 function Plan({ id, plan }) {
   const label = PROVIDERS[id]?.label || id;
   if (!plan?.windows?.length) {
     return (
-      <p className="rounded-xl border bg-card p-3 text-muted-foreground text-xs">
-        {id === 'claude' || id === 'codex'
-          ? `${label} did not report plan limits. It may be signed in with an API key, which is billed per token instead.`
-          : `${label} does not report plan limits to Conn.`}
-      </p>
+      <Group label="Plan">
+        <Plain>
+          {id === 'claude' || id === 'codex'
+            ? `${label} did not report plan limits. It may be signed in with an API key, which is billed per token instead.`
+            : `${label} does not report plan limits to Conn.`}
+        </Plain>
+      </Group>
     );
   }
   const asOf = Math.min(...plan.windows.map((w) => w.asOf || Date.now()));
   return (
-    <section className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 text-xs">
-      <div className="flex items-baseline gap-2">
-        <Heading>Plan{plan.name ? ` · ${plan.name}` : ''}</Heading>
-        {Date.now() - asOf > 5 * 60000 && (
-          <span className="ml-auto text-muted-foreground">as of {agoText(asOf)}, from the last {label} session</span>
-        )}
-      </div>
-      {plan.windows.map((w) => (
-        <PlanRow key={w.id} label={w.label} limit={{ utilization: w.usedPercent, resets_at: w.resetsAt }} />
-      ))}
-      {plan.extra && (
-        <div className="flex items-baseline gap-2">
-          <span className="text-muted-foreground">Extra usage this month</span>
-          <span className="ml-auto font-mono tabular-nums">
-            {money(plan.extra.used)} of {money(plan.extra.limit)}
-          </span>
-        </div>
-      )}
-    </section>
+    <PlanWindows
+      label={`Plan${plan.name ? ` · ${plan.name}` : ''}`}
+      windows={plan.windows}
+      extra={plan.extra}
+      note={Date.now() - asOf > 5 * 60000 ? `as of ${agoText(asOf)}, from the last ${label} session` : null} />
   );
 }
 
-function ProviderTab({ id, p }) {
+const SPAN_LABEL = { 1: 'today', 7: 'last 7 days', 30: 'last 30 days' };
+
+function ProviderTab({ id, p, span }) {
   const label = PROVIDERS[id]?.label || id;
   const projects = Object.entries(p.byProject || {}).map(([project, models]) => ({
     key: project, label: projectName(project), hint: project, models,
   }));
   const empty = !Object.keys(p.byDay || {}).length;
   return (
-    <div className="flex flex-col gap-5">
-      <Plan id={id} plan={p.plan} />
+    <div className="flex flex-col">
       {empty ? (
-        <p className="text-muted-foreground text-xs">
-          {p.source === 'transcripts'
-            ? `No ${label} requests in the last 30 days.`
-            : `Nothing spent in a ${label} chat in Conn yet. ${label} keeps no usage history Conn can read, so only chats run here count.`}
-        </p>
-      ) : (
-        <>
-          <Stats byDay={p.byDay} />
-          <Days byDay={p.byDay} />
-          <Table title="Models, last 30 days" first="Model" rows={modelRows(p.byDay)} />
-          <Table title="Projects, last 30 days" first="Project" rows={projects} limit={10} />
-          <p className="text-muted-foreground text-[11px]">
+        <Group label={label}>
+          <Plain>
             {p.source === 'transcripts'
-              ? `Read from ${label}'s own transcripts on this machine, so chats outside Conn count too.`
-              : 'Only chats run in Conn count here.'}
-          </p>
-        </>
+              ? `No ${label} requests in the last 30 days.`
+              : `Nothing spent in a ${label} chat in Conn yet. ${label} keeps no usage history Conn can read, so only chats run here count.`}
+          </Plain>
+        </Group>
+      ) : (
+        <Hero byDay={p.byDay} span={span} title={`${label} by model`} rows={modelRows(p.byDay, span)} />
       )}
+      <div className="mt-8 flex flex-col">
+        <Plan id={id} plan={p.plan} />
+        {!empty && (
+          <>
+            <Days byDay={p.byDay} />
+            <Table title={`Models, ${SPAN_LABEL[span]}`} first="Model" rows={modelRows(p.byDay, span)} />
+            {/* Projects are kept for the whole 30 days, not per day. */}
+            <Table title="Projects, last 30 days" first="Project" rows={projects} limit={10} />
+            <p className="px-0.5 text-[12px] text-fg-3">
+              {p.source === 'transcripts'
+                ? `Read from ${label}'s own transcripts on this machine, so chats outside Conn count too.`
+                : 'Only chats run in Conn count here.'}
+            </p>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
-function OverallTab({ ids, data }) {
+function OverallTab({ ids, data, span }) {
   const all = {};
   for (const id of ids) {
     for (const [day, models] of Object.entries(data[id]?.byDay || {})) all[day] = merge(all[day], models);
@@ -225,31 +295,33 @@ function OverallTab({ ids, data }) {
     key: id,
     label: <><ProviderLogo id={id} className="size-3.5" />{PROVIDERS[id]?.label || id}</>,
     hint: PROVIDERS[id]?.label || id,
-    models: spanOf(data[id]?.byDay, 30),
+    models: spanOf(data[id]?.byDay, span),
   }));
+  // By CLI while more than one spent anything in the span, by model otherwise:
+  // a bar of one colour says nothing.
+  const spending = perProvider.filter((r) => tokensOf(price(r.models)) > 0);
+  const split = spending.length > 1 ? perProvider : modelRows(all, span);
   const windows = ids.flatMap((id) => (data[id]?.plan?.windows || []).map((w) => ({ ...w, id: `${id}:${w.id}`, label: `${PROVIDERS[id]?.label || id}, ${w.label}` })));
   return (
-    <div className="flex flex-col gap-5">
-      <Stats byDay={all} />
-      {windows.length > 0 && (
-        <section className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 text-xs">
-          <Heading>Plan windows</Heading>
-          {windows.map((w) => (
-            <PlanRow key={w.id} label={w.label} limit={{ utilization: w.usedPercent, resets_at: w.resetsAt }} />
-          ))}
-        </section>
-      )}
-      <Days byDay={all} />
-      <Table title="By CLI, last 30 days" first="CLI" rows={perProvider} />
-      <Table title="Top models, last 30 days" first="Model" rows={modelRows(all)} limit={10} />
+    <div className="flex flex-col">
+      <Hero byDay={all} span={span} title={spending.length > 1 ? 'By CLI' : 'By model'} rows={split} />
+      <div className="mt-8 flex flex-col">
+        {windows.length > 0 && <PlanWindows label="Plan windows" windows={windows} />}
+        <Days byDay={all} />
+        <Table title={`By CLI, ${SPAN_LABEL[span]}`} first="CLI" rows={perProvider} />
+        <Table title={`Top models, ${SPAN_LABEL[span]}`} first="Model" rows={modelRows(all, span)} limit={10} />
+      </div>
     </div>
   );
 }
 
-export function UsagePage({ providers, open, onClose }) {
+/* Usage: what Claude and Codex have spent, on a page in the chat's place. */
+export function UsagePage({ providers }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState('overall');
+  const [span, setSpan] = useState(30);
+  usePageEscape(() => setPage(null), '120px');
 
   const load = useCallback(() => {
     setLoading(true);
@@ -258,7 +330,7 @@ export function UsagePage({ providers, open, onClose }) {
       .catch(() => setData({}))
       .finally(() => setLoading(false));
   }, []);
-  useEffect(() => { if (open) load(); }, [open, load]);
+  useEffect(() => { load(); }, [load]);
 
   // Claude and Codex only. Cursor, Grok and OpenCode keep no usage history
   // Conn can read, so a tab for them is empty. A CLI removed since still
@@ -267,48 +339,46 @@ export function UsagePage({ providers, open, onClose }) {
     const installed = new Set((providers || []).filter((p) => p.installed).map((p) => p.id));
     return ['claude', 'codex'].filter((id) => installed.has(id) || Object.keys(data?.[id]?.byDay || {}).length);
   }, [providers, data]);
+  const shown = tab === 'overall' || ids.includes(tab) ? tab : 'overall';
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="flex max-h-[min(85vh,760px)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-        <div className="flex flex-none items-center gap-2 border-b border-border/60 py-3 pr-12 pl-4">
-          <DialogTitle className="text-sm font-medium">Usage</DialogTitle>
-          <Button variant="ghost" size="icon" className="ml-auto size-7" title="Read again" onClick={load} disabled={loading}>
-            <RefreshCwIcon className={cn(loading && 'animate-spin')} />
-          </Button>
-        </div>
+    <div data-slot="usage-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
+      <PageTop />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[1040px] px-10 pt-2 pb-16">
+          <PageHead title="Usage" description="What your agents spent, read from each CLI's own history on this machine.">
+            <Seg label="Period" value={span} onChange={setSpan} options={SPANS} />
+            <Button variant="ghost" size="icon-sm" title="Read again" aria-label="Read again" onClick={load} disabled={loading}>
+              <RefreshCwIcon className={cn(loading && 'animate-spin')} />
+            </Button>
+          </PageHead>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <Tabs value={tab} onValueChange={setTab} className="gap-5 text-sm">
-          <TabsList variant="line" className="w-full justify-start border-b pb-1">
-            <TabsTrigger value="overall" className="flex-none">Overall</TabsTrigger>
-            {ids.map((id) => (
-              <TabsTrigger key={id} value={id} className="flex-none">
-                <ProviderLogo id={id} className="size-3.5" />
-                {PROVIDERS[id]?.label || id}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
-          {!data ? (
-            <p className="text-muted-foreground text-xs">Reading usage from each CLI's history…</p>
-          ) : (
-            <>
-              <TabsContent value="overall"><OverallTab ids={ids} data={data} /></TabsContent>
-              {ids.map((id) => (
-                <TabsContent key={id} value={id}>
-                  <ProviderTab id={id} p={data[id] || { byDay: {}, byProject: {}, plan: null, source: 'conn' }} />
-                </TabsContent>
-              ))}
-            </>
+          {ids.length > 0 && (
+            <Seg
+              label="Agent"
+              value={shown}
+              onChange={setTab}
+              options={[
+                ['overall', 'Overall'],
+                ...ids.map((id) => [id, <><ProviderLogo id={id} className="size-3.5" />{PROVIDERS[id]?.label || id}</>]),
+              ]} />
           )}
 
-          <p className="text-muted-foreground text-[11px] leading-relaxed">
+          <div className="mt-6">
+            {!data ? (
+              <p className="text-[13px] text-fg-3">Reading usage from each CLI's history…</p>
+            ) : shown === 'overall' ? (
+              <OverallTab ids={ids} data={data} span={span} />
+            ) : (
+              <ProviderTab id={shown} p={data[shown] || { byDay: {}, byProject: {}, plan: null, source: 'conn' }} span={span} />
+            )}
+          </div>
+
+          <p className="mt-4 px-0.5 text-[12px] text-fg-3 leading-relaxed">
             Money is API list prices, for scale. A subscription bills against its plan windows instead. Models with no known list price show tokens only.
           </p>
-        </Tabs>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }

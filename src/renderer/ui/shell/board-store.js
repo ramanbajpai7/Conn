@@ -23,8 +23,8 @@ export const POLL_MS = 4000;
 const PUBLISH_AFTER_MS = 300;
 
 // The pages that take the chat's place with the rail left up. One value, so
-// the Board and the Pipelines page can never both be up.
-const PAGES = ['board', 'pipelines'];
+// two of the Board, Pipelines and Usage can never both be up.
+const PAGES = ['board', 'pipelines', 'usage'];
 
 const state = {
   // null, or one of PAGES.

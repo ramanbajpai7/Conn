@@ -513,8 +513,8 @@ function Library({ mate, st, showing }) {
         <Empty className="border-0 p-6">
           <EmptyHeader>
             <EmptyMedia variant="icon"><ImagesIcon /></EmptyMedia>
-            <EmptyTitle className="text-base">Nothing here yet</EmptyTitle>
-            <EmptyDescription className="text-[13px]">
+            <EmptyTitle>Nothing here yet</EmptyTitle>
+            <EmptyDescription>
               Screenshots {mate.name} takes and files it downloads on its computer show up here.
             </EmptyDescription>
           </EmptyHeader>

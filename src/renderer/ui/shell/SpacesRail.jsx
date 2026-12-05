@@ -457,7 +457,7 @@ export default function SpacesRail() {
             chat's place. */}
         <Space
           label="Customize"
-          title="Skills, MCP servers and settings"
+          title="Skills, agents and MCP servers"
           active={customizing}
           onClick={() => window.connChat?.customize()}>
           <BlocksIcon />
@@ -472,6 +472,7 @@ export default function SpacesRail() {
         <Space
           label="Usage"
           title="Tokens, cost and plan limits for every chat and agent"
+          active={page === 'usage'}
           onClick={() => window.connChat?.usage()}>
           <GaugeIcon />
         </Space>

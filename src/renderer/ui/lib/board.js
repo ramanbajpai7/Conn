@@ -104,6 +104,7 @@ export function cardsFromRail(groups, { isDone = () => false } = {}) {
         gate: !!row.gate,
         activity: row.activity || null,
         pipeline: row.pipeline || null,
+        teammate: row.teammate || null,
         // A chat that changed agent: every session it ran on, first one first.
         // Opening the card opens all of it, and none of them is an outside card.
         segments: row.segments?.length > 1 ? row.segments.map(({ provider, session }) => ({ provider, session })) : null,

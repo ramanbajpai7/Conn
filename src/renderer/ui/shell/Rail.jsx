@@ -111,7 +111,7 @@ const PIN_MAX = 4;
    not got is reached by opening that folder first; the rail then lists it,
    with the agent it ran on, and it opens like any other. With none, a new
    one. */
-async function openTeammate(teammate) {
+export async function openTeammate(teammate) {
   let chat = teammateChats(teammate.id)[0] || null;
   const stored = teammateLatest(teammate.id);
   if (!chat && stored?.dir) {
