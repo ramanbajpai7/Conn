@@ -80,30 +80,51 @@ const NAMES = new Set(TABLE.map((t) => t.name));
 /** computer_* name -> what the transcript calls it. */
 const COMPUTER_LABEL = new Map(TABLE.map((t) => [t.name, t.label]));
 
-/** The title the MCP server gives a tool -> its name. Copilot asks under it. */
+/** The title the MCP server gives a tool -> its name. Display only: a title
+    never makes a call one of ours (see connComputerTool). */
 const COMPUTER_BY_TITLE = new Map(TABLE.map((t) => [t.title, t.name]));
 
-/* The bare computer_* name a tool is called by, however it arrives: bare from
-   an ACP agent, mcp__preview__ from Claude, mcp__conn__ from codex, conn- or
-   its title from Copilot. Null for anything else. */
+/* The bare computer_* name a tool is called by, however it arrives: bare on
+   the bridge route, mcp__preview__ from Claude, mcp__conn__ from codex, conn-
+   from Copilot. Null for anything else. Titles are not names: an agent can
+   give its own tools any title it likes. */
 function computerTool(raw) {
-  const s = String(raw || '');
-  const name = COMPUTER_BY_TITLE.get(s) ?? s.replace(/^mcp__(?:preview|conn)__/, '').replace(/^conn-(?=computer_)/, '');
+  const name = String(raw || '').replace(/^mcp__(?:preview|conn)__/, '').replace(/^conn-(?=computer_)/, '');
   return NAMES.has(name) ? name : null;
+}
+
+/* The same for a call an ACP agent reports, which is ours only when it names
+   the conn server: mcp__conn__computer_click or conn-computer_click. A bare
+   computer_click there could be any tool of the agent's own. */
+function connComputerTool(raw) {
+  const s = String(raw || '');
+  return /^(?:mcp__conn__|conn-)computer_\w+$/.test(s) ? computerTool(s) : null;
 }
 
 // Only the screenshot leaves the screen as it was.
 const LOOKS = new Set(['computer_screenshot']);
 
-/* Said to Claude in its system prompt and to codex in its instructions, after
-   the browser's notes, when the chat's teammate has a computer. The tools
-   describe themselves; this only says what the computer is and how to look. */
-const COMPUTER_INSTRUCTIONS = [
-  'You have a Linux computer of your own, a desktop the human can watch in the Screen tab: Chromium, a terminal and a file manager.',
-  'Your folder is shared with it at /workspace.',
-  'Use computer_screenshot to look before you click; coordinates are its screen pixels.',
-  'computer_exec runs a command there, computer_open opens a page in its browser.',
-  'If a computer tool says the person has control, stop and wait for them to hand it back.',
-].join(' ');
+/* The teammate's computer as its workplace, said to the agent when the chat's
+   teammate has one: to Claude in its system prompt, to codex in its
+   instructions, to the ACP agents ahead of the first message and in the conn
+   MCP server's own instructions. `prefix` is how that agent sees the tools'
+   names (mcp__conn__ for codex). The tools describe themselves; this says what
+   the computer is for and how to behave on it. */
+function computerInstructions(prefix = '') {
+  const n = (name) => `${prefix}${name}`;
+  return [
+    'You have your own Linux computer, a desktop the person can watch: Chromium, a terminal and a file manager.',
+    'Do web tasks there, in its Chromium, where sign-ins persist between sessions: signing in, filling in forms, research.',
+    `Your folder is shared with it under /workspace, and ${n('computer_exec')} starts in it; keep the files you make there.`,
+    `Use ${n('computer_screenshot')} to look before you click (coordinates are its screen pixels), and again after each meaningful step.`,
+    'Ask the person before paying for anything or doing anything that cannot be undone.',
+    'If a computer tool says the person has control, or that another teammate is using the computer, wait and try again.',
+    'Keep using the preview browser tools for this project\'s own dev server.',
+  ].join(' ');
+}
+const COMPUTER_INSTRUCTIONS = computerInstructions();
 
-module.exports = { computerTools, computerTool, COMPUTER_LABEL, COMPUTER_BY_TITLE, COMPUTER_INSTRUCTIONS, LOOKS, NAMES };
+module.exports = {
+  computerTools, computerTool, connComputerTool, computerInstructions, COMPUTER_LABEL, COMPUTER_BY_TITLE, COMPUTER_INSTRUCTIONS, LOOKS, NAMES,
+};
+
