@@ -347,11 +347,13 @@ section#right { display: flex; flex-direction: column; background: hsl(var(--she
 /* The page is a separate web contents the window paints on top of this
    document, so this div is the hole it is flown into and stays empty. */
 #stage { position: relative; flex: 1; min-height: 0; background: var(--bg); }
-#paneslot { position: absolute; inset: 0; }
+/* The page sits as a card inside its pane, so its corners never poke past
+   the sheet's rounded corner. main rounds the native view by the same radius. */
+#paneslot { position: absolute; inset: 0 6px 6px; border-radius: 10px; overflow: hidden; }
 
 /* A menu opening over the pane would open behind it, so the page is
    photographed and the picture hung here until the menu closes. */
-.pane-still { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pane-still { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px; }
 
 /* ----------------------------------------------------------- files pane */
 
