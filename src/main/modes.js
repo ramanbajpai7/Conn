@@ -6,6 +6,7 @@ const { computerTool, LOOKS: COMPUTER_LOOKS } = require('../shared/computer-tool
 const { teamTool } = require('../shared/team-message');
 const { routineTool, LIST: LIST_ROUTINES } = require('../shared/routine-tool');
 const { memoryTool, SAVE_SKILL } = require('../shared/memory-tool');
+const { recallTool } = require('../shared/recall-tool');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -167,6 +168,10 @@ function decide(mode, tool, input) {
   const memory = memoryTool(tool);
   if (memory === SAVE_SKILL) return mode === 'plan' ? deny('plan mode only reads') : ALLOW;
   if (memory) return ALLOW;
+  // Recall (phase 5b): search_history and read_history read the teammate's
+  // own history and work writes Conn's own list, never the project, so all
+  // three go in every mode, Plan included.
+  if (recallTool(tool)) return ALLOW;
 
   if (mode === 'bypass') return ALLOW;
 
@@ -206,5 +211,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool, teamTool, routineTool, memoryTool,
+  browserTool, computerTool, teamTool, routineTool, memoryTool, recallTool,
 };

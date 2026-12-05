@@ -16,6 +16,7 @@ const { computerTools, COMPUTER_INSTRUCTIONS } = require('../src/shared/computer
 const teamMessage = require('../src/shared/team-message');
 const routineTool = require('../src/shared/routine-tool');
 const memoryTool = require('../src/shared/memory-tool');
+const recallTool = require('../src/shared/recall-tool');
 
 // The app starts this server for a teammate's chat with CONN_COMPUTER set when
 // that teammate has a computer Docker can run. Only then are its tools listed.
@@ -36,6 +37,10 @@ const routinesNote = routines ? String(process.env.CONN_ROUTINES_NOTE || '').tri
 // themselves never ride in an environment variable.
 const memory = process.env.CONN_MEMORY === '1' && !!process.env.CONN_CHAT;
 const memoryNote = memory ? String(process.env.CONN_MEMORY_NOTE || '').trim() : '';
+// The history tools (phase 5b): a teammate's chat whose history Conn keeps
+// (CONN_RECALL). CONN_RECALL_NOTE is the paragraph it is told about them.
+const recall = process.env.CONN_RECALL === '1' && !!process.env.CONN_CHAT;
+const recallNote = recall ? String(process.env.CONN_RECALL_NOTE || '').trim() : '';
 
 /* The flags that hand the claude CLI permission rules, hooks, or the skills
    and agents that declare hooks, none of which is in a settings file the
@@ -116,6 +121,7 @@ const server = new McpServer(
     ...(team && teamNote ? [teamNote] : []),
     ...(routinesNote ? [routinesNote] : []),
     ...(memoryNote ? [memoryNote] : []),
+    ...(recallNote ? [recallNote] : []),
   ].join(' ') },
 );
 
@@ -206,6 +212,21 @@ if (memory) {
       } catch (e) {
         const said = String(e?.message || e);
         return { content: [{ type: 'text', text: memoryTool.isRefusal(said) ? said : memoryTool.notSaved(said) }], isError: true };
+      }
+    });
+  }
+}
+
+// The history tools, as the calling chat's teammate. A refusal says why.
+if (recall) {
+  for (const name of recallTool.NAMES) {
+    server.registerTool(name, { description: recallTool.DESCRIPTIONS[name], inputSchema: recallTool.schema(name, z) }, async (a, extra) => {
+      try {
+        const id = extra?._meta?.['claudecode/toolUseId'];
+        const { result } = await call(name, { ...(a || {}), ...(typeof id === 'string' && { __toolUseId: id }) }, extra?.signal);
+        return { content: [{ type: 'text', text: String(result ?? '') }] };
+      } catch (e) {
+        return { content: [{ type: 'text', text: String(e?.message || e) }], isError: true };
       }
     });
   }

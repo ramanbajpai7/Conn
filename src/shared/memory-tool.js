@@ -29,20 +29,31 @@ const READS = new Set([LIST, READ_SKILL]);
 
 const DESCRIPTIONS = {
   [REMEMBER]: 'Save one short note for your future chats with the person: a preference, a decision, a name, where something lives. '
-    + 'One sentence, in your own words. Never a password, key or token.',
-  [UPDATE]: 'Change one of your saved notes by id, or forget it with delete: true. Use it when a note is wrong or out of date, rather than saving a second one.',
-  [LIST]: 'List your saved notes with their ids, newest first. Pass query to search them.',
+    + 'One sentence, in your own words. Never a password, key or token. '
+    + 'Set essential only for the few facts you need in every chat (how the person likes work, standing decisions); everything else is found by search. '
+    + 'Set until for something true only for a while.',
+  [UPDATE]: 'Change one of your saved notes by id, or forget it with delete: true. Use it when a note is wrong or out of date, rather than saving a second one. '
+    + 'essential moves it in or out of the notes you see in every chat; until sets the last day it holds.',
+  [LIST]: 'List your saved notes with their ids: essential first, then the newest searchable. Pass query to search them.',
   [SAVE_SKILL]: 'Save a procedure you worked out as a skill of your own, so you can follow it again next time: a name, one line on when to use it, and the steps. Offer it to the person first.',
   [READ_SKILL]: 'Read one of your saved skills by name, to follow its steps.',
 };
 
 function schema(name, z) {
-  if (name === REMEMBER) return { text: z.string().describe('The note: one sentence under 300 characters.') };
+  if (name === REMEMBER) {
+    return {
+      text: z.string().describe('The note: one sentence under 300 characters.'),
+      essential: z.boolean().optional().describe('true to see it in every chat. Default false: found by search.'),
+      until: z.string().optional().describe('The last day it holds, YYYY-MM-DD.'),
+    };
+  }
   if (name === UPDATE) {
     return {
       id: z.string().describe('The note\'s id, mem_ and 12 characters, as list_memories or your notes give it.'),
       text: z.string().optional().describe('The new text, one sentence.'),
       delete: z.boolean().optional().describe('true forgets the note.'),
+      essential: z.boolean().optional().describe('true makes it essential, false searchable.'),
+      until: z.string().optional().describe('The last day it holds, YYYY-MM-DD, or an empty string to clear it.'),
     };
   }
   if (name === LIST) return { query: z.string().optional().describe('Only notes containing these words.') };
@@ -75,9 +86,13 @@ const isRefusal = (text) => /^(?:error:\s*)?Not saved: /.test(String(text || '')
 
 const quote = (t) => `"${tidy(t)}"`;
 
+const thousands = (n) => Number(n || 0).toLocaleString('en-GB');
 const RESULT = {
-  remembered: (m, count) => `Remembered: ${quote(m.text)} [${m.id}] (${count} of ${MEMORY_LIMITS.count})`,
-  updated: (m) => `Updated ${m.id}: ${quote(m.text)}`,
+  remembered: (m, count, used = 0) => `Remembered (${m.tier || 'searchable'}): ${quote(m.text)} [${m.id}] (${count} ${count === 1 ? 'note' : 'notes'}; essential ${thousands(used)} of ${thousands(MEMORY_LIMITS.block)} characters)`,
+  // An essential note that did not fit, saved where it could go.
+  demoted: (m, used) => `Saved as searchable: your essential notes are full (${thousands(used)} of ${thousands(MEMORY_LIMITS.block)} characters). `
+    + `To make this essential, make another searchable with update_memory first. [${m.id}]`,
+  updated: (m) => `Updated ${m.id}: ${quote(m.text)}${m.tier ? ` (${m.tier}${m.until ? `, until ${m.until}` : ''})` : ''}`,
   forgot: (id) => `Forgot ${id}.`,
 };
 
@@ -98,7 +113,7 @@ function listText(list, { query = '', max = 50 } = {}) {
   const q = tidy(query).toLowerCase();
   const hits = q ? list.filter((m) => m.text.toLowerCase().includes(q)) : list;
   if (!hits.length) return q ? `No memories match "${tidy(query)}".` : 'No memories yet.';
-  const shown = hits.slice(0, max).map((m) => `${m.id} · ${shortDate(m.updatedAt || m.createdAt)}${m.pinned ? ' · pinned' : ''} · ${m.text}`);
+  const shown = hits.slice(0, max).map((m) => `${m.id} · ${shortDate(m.updatedAt || m.createdAt)}${m.tier === 'essential' ? ' · essential' : ''}${m.until ? ` · until ${m.until}` : ''}${m.archived ? ' · archived' : ''}${m.pinned ? ' · pinned' : ''} · ${m.text}`);
   const more = hits.length - max;
   if (more > 0) shown.push(`${more} more not shown; narrow the query to see them.`);
   return shown.join('\n');

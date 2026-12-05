@@ -254,6 +254,7 @@ function usage() {
   lines.push(`  ${'routines'.padEnd(11)} conn routines [Ada]   (every routine, or one teammate's)`);
   lines.push(`  ${'routine'.padEnd(11)} conn routine run "Morning report"   |   conn routine off "Morning report"`);
   lines.push(`  ${'memories'.padEnd(11)} conn memories Ada   (that teammate's notes, with their ids)`);
+  lines.push(`  ${'history'.padEnd(11)} conn history Ada coupon   (search that teammate's past chats; no words lists them)`);
   lines.push(`  ${'quit'.padEnd(11)} conn quit   (quit Conn, also when it runs in the background)`);
   lines.push('', 'Typical loop: conn go 3000 && conn snapshot, then act on the [ref=eN] handles.');
   lines.push('Add --json to any command for raw JSON.');
@@ -300,6 +301,16 @@ function usage() {
   if (cmd === 'memories') {
     if (!rest.length) die('usage: conn memories <teammate>');
     const result = await call('memories', { teammate: rest.join(' ') });
+    process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
+  /* A teammate's history from a terminal, read only: the same search the
+     teammate's search_history runs. The first word is the teammate; the rest
+     is the query. A teammate whose name has spaces is quoted. */
+  if (cmd === 'history') {
+    if (!rest.length) die('usage: conn history <teammate> [query]');
+    const [teammate, ...words] = rest;
+    const result = await call('history', { teammate, query: words.join(' ') });
     process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
     return;
   }

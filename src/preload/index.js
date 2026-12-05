@@ -391,7 +391,20 @@ contextBridge.exposeInMainWorld('conn', {
     undo: (items) => ipcRenderer.invoke('memory:undo', { items }),
     forgetAll: (teammate) => ipcRenderer.invoke('memory:forgetAll', { teammate }),
     note: (teammate, prefix) => ipcRenderer.invoke('memory:note', { teammate, prefix }),
+    // The note and the blocks apart, so the window can put the teammate's
+    // instructions between them (phase 5b, section 6.1).
+    parts: (teammate, prefix) => ipcRenderer.invoke('memory:parts', { teammate, prefix }),
     review: (chat, session) => ipcRenderer.invoke('memory:review', { chat, session }),
+    // Phase 5b: a note's tier (essential | searchable, which locks it there),
+    // its end date (YYYY-MM-DD or '' to clear), restoring an ended note, and
+    // the open-work list. work(teammate) lists; workDo acts.
+    tier: (id, tier) => ipcRenderer.invoke('memory:tier', { id, tier }),
+    until: (id, until) => ipcRenderer.invoke('memory:until', { id, until }),
+    restore: (id) => ipcRenderer.invoke('memory:restore', { id }),
+    work: (teammate) => ipcRenderer.invoke('memory:work', { teammate }),
+    workDo: (teammate, action, { id, text } = {}) => ipcRenderer.invoke('memory:work', { teammate, action, id, text }),
+    // Where the review stands for a teammate: { behind, paused: { why, resetsAt } | null, fellBack }.
+    reviewState: (teammate) => ipcRenderer.invoke('memory:reviewState', { teammate }),
     skills: (teammate) => ipcRenderer.invoke('skills:teammate', { teammate }),
     allSkills: () => ipcRenderer.invoke('skills:all'),
     readSkill: (teammate, name) => ipcRenderer.invoke('skills:read', { teammate, name }),
@@ -401,6 +414,44 @@ contextBridge.exposeInMainWorld('conn', {
     onChanged: on('memory:changed'),
     onSkills: on('memory:skills'),
     onReviewed: on('memory:reviewed'),
+  },
+
+  // Each teammate's history, kept by Conn (main/recall/, phase 5b). status
+  // answers the whole picture (model, download, indexing, per teammate);
+  // search runs what the teammate's search_history runs; chats pages the
+  // kept chats; kept reads one as transcript items. onStatus hears the same
+  // shape as status whenever it changes.
+  recall: {
+    status: () => ipcRenderer.invoke('recall:status'),
+    search: (teammate, query, opts = {}) => ipcRenderer.invoke('recall:search', { teammate, query, ...opts }),
+    chats: (teammate, { offset = 0, limit = 20 } = {}) => ipcRenderer.invoke('recall:chats', { teammate, offset, limit }),
+    kept: (teammate, head) => ipcRenderer.invoke('recall:kept', { teammate, head }),
+    // The rollover packet built from a kept chat, for Continue in a new chat.
+    packet: (teammate, head) => ipcRenderer.invoke('recall:packet', { teammate, head }),
+    wipe: (teammate) => ipcRenderer.invoke('recall:wipe', { teammate }),
+    rebuild: (teammate) => ipcRenderer.invoke('recall:rebuild', { teammate }),
+    // dry: true answers { turns, calls, model } for the confirm without running.
+    reviewAll: (teammate, { dry = false } = {}) => ipcRenderer.invoke('recall:reviewAll', { teammate, dry }),
+    download: () => ipcRenderer.invoke('recall:download'),
+    pause: (paused) => ipcRenderer.invoke('recall:pause', { paused: !!paused }),
+    usage: (days = 30) => ipcRenderer.invoke('recall:usage', { days }),
+    onStatus: on('recall:status'),
+    onProgress: on('recall:progress'),
+  },
+
+  // A chat's session size (main/context-watch.js, main/session-size.js,
+  // phase 5b). state answers what the meter says next and the Session size
+  // block; compact and fresh act now; manage turns Conn's management of this
+  // chat on or off (kept in chat-prefs). onRollover hears { chat, why,
+  // packet, carried, total }; onShrunk { chat, kind, ok, why, before, after }.
+  session: {
+    state: (chat) => ipcRenderer.invoke('session:state', { chat }),
+    compact: (chat) => ipcRenderer.invoke('session:compact', { chat }),
+    fresh: (chat) => ipcRenderer.invoke('session:fresh', { chat }),
+    manage: (chat, on) => ipcRenderer.invoke('session:manage', { chat, on: !!on }),
+    onRollover: on('agent:rollover'),
+    onShrunk: on('session:shrunk'),
+    onState: on('session:state'),
   },
 
   // Each teammate's computer, a desktop in a local container. See
