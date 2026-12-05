@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,13 @@ export function plan(text, project) {
 const textOf = (content) => (typeof content === 'string' ? content
   : (content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n'));
 
+// A `script.txt` beside the project stands in for whatever was typed, so a
+// chat can show a plain prompt while the turn still follows a script. It is
+// read on every request, so it applies until it is deleted.
+function override(project) {
+  try { return fs.readFileSync(path.join(path.dirname(project), 'script.txt'), 'utf8'); } catch { return null; }
+}
+
 export function reply(body, project) {
   const messages = body?.messages || [];
   let done = 0;
@@ -45,7 +53,8 @@ export function reply(body, project) {
     const blocks = typeof m.content === 'string' ? [] : m.content || [];
     if (m.role !== 'user') continue;
     const text = textOf(m.content);
-    const script = body?.tools?.length ? plan(text, project) : null;
+    const prompt = blocks.some((b) => b.type === 'tool_result') ? text : override(project) ?? text;
+    const script = body?.tools?.length ? plan(prompt, project) : null;
     // After Stop the CLI sends the next prompt in the same message as the
     // stopped turn's last tool result, and that prompt's script starts afresh.
     if (blocks.some((b) => b.type === 'tool_result') && !script) { done += 1; continue; }

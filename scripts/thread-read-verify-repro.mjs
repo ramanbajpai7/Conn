@@ -310,7 +310,8 @@ try {
   check('F: and it was really given the conn server for this chat', !!conn && !!connChat, copilotArgs.slice(0, 6));
 
   // ---- L: a long message goes across whole ----------------------------------
-  await click(s, 'New chat');
+  await click(s, 'New');
+  await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
   await sleep(800);
   await pick('claude');
   const long = `LONG-START ${'0123456789'.repeat(1200)} LONG-END`;

@@ -224,7 +224,6 @@ function applyZoom(next) {
 }
 
 export const zoomLevel = () => zoom;
-export const resetZoom = () => applyZoom(1);
 
 export function stepZoom(dir) {
   const at = ZOOM_STEPS.indexOf(zoom);
@@ -233,7 +232,7 @@ export function stepZoom(dir) {
 }
 
 
-// One place the settings page and the toolbar both land, whichever made the
+// One place the settings page and the app menu both land, whichever made the
 // change: main writes the file, then says so, and the shell redraws from that.
 window.conn.settings.onChanged((next) => {
   if (!next) return;

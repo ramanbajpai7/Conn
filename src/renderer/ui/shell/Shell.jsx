@@ -115,11 +115,11 @@ const sheetWidth = () => innerWidth - SHEET_CHROME;
 
 // ----------------------------------------------------------------- the tabs
 
-/* What the column can show, in one place. The tab and the toolbar button that
+/* What the column can show, in one place. The tab and the "+" menu item that
    opens it should be the same picture and the same word, so both read this.
    `command` is app.js's name for the opening, which is unchanged: the commands
    still do the work and this only says which one. `bind` is the shortcut the
-   toolbar names, which is the one the keyboard page can change. */
+   menu names, which is the one the keyboard page can change. */
 export const VIEW_KINDS = {
   // Whose chat this is: the teammate, its computer at a glance, and what it
   // made. Only offered in a teammate's chat; see useKinds.
@@ -159,12 +159,11 @@ const labelOf = (tab, teammate) => {
 
 const MENU_ORDER = ['browser', 'terminal', 'files', 'changes', 'worktrees', 'agents', 'canvas'];
 
-/* The side panel's "+": every view the column can show, which is also where
-   the title bar's row of view buttons went. Files, Changes, Agents and Canvas
-   may already be open in this folder, in which case the store hands back the
-   one that is there, so every kind is offered every time rather than the menu
-   guessing which are spent; a tick says which are open. In a teammate's chat
-   its Profile and Computer follow under its name. */
+/* The side panel's "+": every view the column can show. Files, Changes,
+   Agents and Canvas may already be open in this folder, in which case the
+   store hands back the one that is there, so every kind is offered every time
+   rather than the menu guessing which are spent; a tick says which are open.
+   In a teammate's chat its Profile and Computer follow under its name. */
 function AddTab({ dir, teammate }) {
   const [open, setOpen] = useState(false);
   usePaneCover(open);

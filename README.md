@@ -28,7 +28,7 @@ Conn runs the agent CLI you already have, with its own login. No API key and no 
 - **Pipelines.** Save a workflow you repeat (plan, build, review, fix) as a YAML file, and start it in one go. Each stage runs in its own chat, optionally in a new worktree, and a gate waits for you before the next.
 - **A phone companion.** Pair the Android app with a scan, then read your chats and send messages and photos from your phone.
 
-![Conn with the chat on the left showing the agent's browser steps, and the cart page open on the right](docs/media/conn.png)
+![Conn with teammates and projects in the list on the left, the agent's browser steps in the chat, and the cart page open on the right](docs/media/conn.png)
 
 ## Install
 

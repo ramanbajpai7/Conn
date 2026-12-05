@@ -63,26 +63,12 @@
   --token-conn-fg: 170 80% 26%;
 
   /* Older aliases, full colours rather than triples. */
-  --bg: hsl(var(--background));
-  --bg-2: hsl(var(--card));
   --bg-3: hsl(var(--accent-bg));
-  --bg-4: hsl(var(--secondary));
-  --rail: hsl(var(--list));
-  --line-soft: hsl(var(--line) / .6);
   --fg-dim: hsl(var(--fg-2));
   --fg-faint: hsl(var(--fg-3));
   --accent: hsl(var(--brand));
-  --accent-soft: hsl(var(--brand) / .12);
-  --accent-2: hsl(var(--fg-2));
-  --accent-2-soft: hsl(var(--raised) / .8);
-  --on-accent: hsl(var(--on-brand));
-  --ok: hsl(var(--working));
-  --warn: hsl(var(--needs));
-  --err: hsl(var(--failed));
-  --err-soft: hsl(var(--failed) / .12);
   --code: hsl(var(--fg) / .9);
   --scroll: hsl(var(--line-2));
-  --r: var(--radius);
 
   /* Only for what floats: menus, dialogs, popovers, toasts. */
   --shadow: 0 12px 32px rgb(20 20 20 / .12), 0 0 0 1px rgb(0 0 0 / .05);
@@ -93,8 +79,6 @@
      reads the same values. */
   --term-bg: #141415;
   --term-fg: #d7dce6;
-  --term-dim: #79839a;
-  --term-line: #1c1c1e;
   --term-cursor: #6ea8fe;
   --term-selection: #2a3550;
   --term-black: #171b26;
@@ -152,8 +136,6 @@
 html[data-theme="light"] {
   --term-bg: hsl(var(--sheet));
   --term-fg: hsl(var(--fg));
-  --term-dim: hsl(var(--fg-3));
-  --term-line: hsl(var(--line));
   --term-cursor: hsl(var(--fg));
   --term-selection: hsl(var(--info) / .18);
   --term-black: #24292f;
@@ -199,7 +181,6 @@ body { display: flex; flex-direction: column; }
    this rule strips their borders and colours. A shadcn button carries a
    data-slot of its own, which is the same claim as sitting under one. */
 button:not(:is(#agent-root, #composer-float) button):not([data-slot] button):not([data-slot]) { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
-.dim { color: var(--fg-dim); }
 
 kbd {
   font: 10px/1.6 var(--mono);
@@ -254,17 +235,9 @@ kbd {
 #sheet[data-right] section#right [data-head-right],
 #sheet:not([data-right]) section#agent [data-head-right] { padding-right: var(--winctl); }
 
-/* The preview's loading bar. A page load has no percentage worth reporting, so
-   this says "something is happening" and nothing else: a short bar crossing the
-   top of the pane until the load stops. */
-@keyframes pane-load {
-  0%   { transform: translateX(-110%); }
-  100% { transform: translateX(420%); }
-}
-.pane-load { animation: pane-load 1.05s ease-in-out infinite; }
-
-/* Grows toward ~90% while a page loads, then snaps off. Reduced motion holds
-   a still bar so the chrome still says "working" without the sweep. */
+/* The preview's loading bar grows toward ~90% while a page loads, then snaps
+   off. Reduced motion holds a still bar so the chrome still says "working"
+   without the sweep. */
 .preview-loading-progress {
   transform: scaleX(0);
   opacity: 0;
@@ -307,7 +280,6 @@ section:is(#agent, #right) { height: 100%; overflow: hidden; }
   [data-slot="dropdown-menu-sub-content"],
   [data-slot="context-menu-content"],
   [data-slot="context-menu-sub-content"],
-  [data-slot="menubar-content"],
   [data-slot="select-content"],
   [data-slot="hover-card-content"]
 ) {
@@ -361,9 +333,6 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
 
 section#right { display: flex; flex-direction: column; background: hsl(var(--sheet)); }
 
-/* The page is a separate web contents the window paints on top of this
-   document, so this div is the hole it is flown into and stays empty. */
-#stage { position: relative; flex: 1; min-height: 0; background: var(--bg); }
 /* The page sits as a card inside its pane, so its corners never poke past
    the sheet's rounded corner. main rounds the native view by the same radius. */
 #paneslot { position: absolute; inset: 0 6px 6px; border-radius: 10px; overflow: hidden; }

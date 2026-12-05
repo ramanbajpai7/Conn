@@ -310,15 +310,20 @@ try {
   check('the height survives a close and reopen', (await peekRect()).height === kept, `${kept} vs ${(await peekRect()).height}`);
   await snap('c4-reopened-same-height');
 
-  // Zoomed, the edge still keeps to the pointer on screen.
+  // Zoomed, the edge still keeps to the pointer on screen. Zoom is in the app
+  // menu on the Conn mark, which stays open after it.
+  await click(s, 'Conn menu');
   await click(s, 'Zoom in');
+  await key(s, 'Escape');
   await sleep(500);
   const z0 = (await inMain('globalThis.__floatBox()')).height;
   await nativeDrag('[data-slot=agent-peek] [role=separator]', -60);
   const z1 = (await inMain('globalThis.__floatBox()')).height;
   console.log(`  zoomed, up 60 on screen: box ${z0} -> ${z1}`);
   check('zoomed, the edge follows the pointer', Math.abs(z1 - z0 - 60) <= 2, `${z0} -> ${z1}`);
-  await click(s, 'css=[aria-label*="reset to 100%"]');
+  await click(s, 'Conn menu');
+  await click(s, 'Reset zoom');
+  await key(s, 'Escape');
   await sleep(500);
 
   // Escape with focus in the peek's transcript stops the turn.

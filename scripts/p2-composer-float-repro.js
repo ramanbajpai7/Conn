@@ -203,9 +203,13 @@ async function main() {
     check('with the caret after the draft', (await inFloat('getSelection().anchorOffset')) === 'Typed in the box'.length, String(await inFloat('getSelection().anchorOffset')));
 
     // The other theme, the app at 125%, then a small window: the box follows.
-    await click(s, 'pin the other one');
+    // Both are in the app menu on the Conn mark, which stays open after a zoom.
+    await click(s, 'Conn menu');
+    await click(s, 'Light or dark');
+    await click(s, 'Conn menu');
     await click(s, 'Zoom in');
     await click(s, 'Zoom in');
+    await key(s, 'Escape');
     const zoomed = await until(async () => { const b = await floatBox(); return b.zoom > 1.2 && b; });
     check('the box follows the theme', (await inFloat('document.documentElement.dataset.theme')) === (await evaluate(s, 'document.documentElement.dataset.theme')), 'themes differ');
     check('the box follows the app zoom', zoomed && Math.abs(zoomed.width - box.width * 1.25) <= 2 && Math.abs(zoomed.height - box.height * 1.25) <= 2, J({ zoomed, box }));

@@ -77,7 +77,7 @@ const deleteRow = async (title) => {
   await sleep(4000);
   return seen;
 };
-const newChat = async () => { await click(s, 'New chat'); await sleep(800); };
+const newChat = async () => { await click(s, 'New'); await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)'); await sleep(800); };
 const hiddenRows = () => page("JSON.stringify([...document.querySelectorAll('h3')].find((h) => h.innerText === 'Hidden chats')?.parentElement.innerText.split('\\n') || null)").then(JSON.parse);
 
 try {

@@ -3,7 +3,7 @@
 //
 // One look everywhere, the site's: the ink prompt and the orange node on warm
 // paper (site/styles.css --ink, --accent, --paper). The geometry is shared with
-// the title bar and the site through src/shared/conn-mark.js.
+// the spaces rail and the site through src/shared/conn-mark.js.
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');

@@ -1,5 +1,5 @@
 'use strict';
-/* New chat starts in the folder you are in (CUX-19). The rail button, the
+/* New chat starts in the folder you are in (CUX-19). The list's New menu, the
    palette command and the menu command all go straight to an empty composer
    in the folder the chat on screen runs in, not in whichever folder the window
    is focused on. A window with no folder opens the folder picker instead, and
@@ -47,7 +47,8 @@ async function main() {
       AgentSession.prototype.start = function recordStart() { globalThis.__starts.push({ cwd: this.cwd }); return start.call(this); };
     })()`);
 
-    await click(s, 'New chat');
+    await click(s, 'New');
+    await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
     await sleep(500);
     check('new-chat-opens-no-picker-with-a-folder-open', !(await dialog()), 'a dialog is open');
     check('new-chat-leaves-the-composer-focused', !!(await until(boxFocused)), 'focus is elsewhere');
@@ -65,7 +66,8 @@ async function main() {
     const focused = await evaluate(s, `window.conn.project.info().then((i) => i.focused)`, { awaitPromise: true });
     check('window-is-focused-on-shop-while-the-chat-runs-in-the-other-folder', focused === path.resolve(s.project), J(focused));
 
-    await click(s, 'New chat');
+    await click(s, 'New');
+    await click(s, 'css=[data-slot="dropdown-menu-content"] [role="menuitem"]:has(svg.lucide-square-pen)');
     await type(s, 'third prompt', { enter: true });
     const third = await until(async () => (await startedIn()).length === 3 && (await startedIn()));
     check('new-chat-follows-the-chat-on-screen-not-the-focused-folder', !!third && third[2] === path.resolve(other), J(await startedIn()));
