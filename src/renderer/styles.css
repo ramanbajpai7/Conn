@@ -25,6 +25,7 @@
      (--tm) falls back to whichever brand that leaves. */
   --brand: var(--accent-color, var(--brand-default));
   --tm: var(--brand);
+  --on-tm: var(--on-brand);
 
   --background: var(--sheet);
   --foreground: var(--fg);
@@ -328,8 +329,8 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
    inherited prose and Tailwind's own sizes, so a font-size here would grow the
    paragraphs and leave every badge and tool row behind. Zoom takes the padding
    with it and the pane keeps its proportions at any size. The number in
-   settings is what the body text ends up at; --chat-scale is that over the
-   13px this has always been. */
+   settings is what reply text ends up at; --chat-scale is that over the
+   15px replies are drawn at. */
 #agent-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* The composer floating over a full-width page is still the chat's. The float
    sets the box's width, so the scale goes on what is inside it. */

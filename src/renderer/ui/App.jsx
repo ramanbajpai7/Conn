@@ -44,7 +44,8 @@ import { clock, useTick } from '@/lib/clock';
 import { useDictation } from '@/lib/dictation';
 import { editHunks, hunkStats } from '@/lib/diff';
 import { permPreview } from '@/lib/perm-preview';
-import { KeyHint, PermPreview } from '@/components/perm-preview';
+import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/components/perm-preview';
+import { MetaLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
 import { FOLD_AT_CALLS, runs } from '@/lib/runs';
@@ -224,11 +225,11 @@ function ThinkingLine({ since }) {
 // number is the point. This one runs the whole turn, including the stretches
 // where a tool row or a subagent is already saying its own piece, so there is
 // never a moment with nothing on screen moving.
-function TurnClock({ since }) {
+function TurnClock({ since, className }) {
   useTick(true);
 
   return (
-    <span className="conn-in ml-3 flex items-center gap-1.5 text-muted-foreground text-xs">
+    <span className={cn('conn-in ml-3 flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs', className)}>
       <span className="size-1.5 animate-pulse rounded-full bg-working" />
       working
       {since > 0 && <span className="font-mono tabular-nums">{clock(Date.now() - since)}</span>}
@@ -779,7 +780,6 @@ export default function App() {
       onSubmit={submit}
       inputRef={input}
       dictation={dictation}
-      roomy={empty && !float}
       float={!!float}
       peek={peeking}
       peekLive={agent.busy || working.length > 0}
@@ -789,7 +789,7 @@ export default function App() {
   // One transcript either way too, drawn in the chat or in the peek.
   const transcript = (
     <Conversation className={!empty ? 'min-h-0 flex-1' : peeking ? 'my-auto min-h-0 flex-initial' : 'mt-auto flex-none'}>
-      <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-3xl gap-2.5">
+      <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-[792px] gap-3 pt-5 pb-6">
         {empty ? (
           <>
             <h1 className="pt-6 pb-3 text-center font-medium text-2xl tracking-tight">
@@ -890,38 +890,17 @@ export default function App() {
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background text-foreground">
       {dialogs}
-      <div data-drag data-head-right className="relative flex h-[38px] flex-none items-center gap-1 border-b border-line pr-2 pl-2 text-sm text-foreground/90">
-        {/* The list's toggle; resting on it with the list put away peeks it. */}
-        <SidebarButton />
-        {teammate ? (
-          <>
-            {/* Two equal sides with the pill between them: centred while there
-                is room, and in a narrow pane the pill gives way (its name
-                truncates) rather than sliding under the buttons. */}
-            <div className="flex min-w-fit flex-1 basis-0 items-center">
-              <Conversations teammate={teammate} agent={agent} />
-            </div>
-            {/* The pill names who this chat is with, centred over the
-                conversation the way a messenger heads one. It opens the
-                teammate's editor, since that is what the name stands for. */}
-            <button
-              type="button"
-              data-teammate-pill={teammate.id}
-              title={`Edit ${teammate.name}`}
-              onClick={() => openEditor(teammate)}
-              className="mx-2 flex min-w-0 shrink cursor-pointer items-center gap-2 rounded-full border border-border/70 bg-background py-0.5 pr-3 pl-0.5 text-[13px] shadow-xs transition-colors hover:bg-muted">
-              <TeammateAvatar teammate={teammate} size={24} />
-              <span className="truncate font-medium">{teammate.name}</span>
-              {agent.busy && <TurnClock since={agent.startedAt} />}
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="truncate">{agent.title}</span>
-            {agent.busy && <TurnClock since={agent.startedAt} />}
-          </>
-        )}
-        <div className={cn('flex shrink-0 items-center justify-end gap-1', teammate ? 'min-w-fit flex-1 basis-0' : 'ml-auto')}>
+      <div data-drag data-head-right className="relative flex h-[38px] flex-none items-center gap-1 pr-2 pl-2 text-sm text-foreground/90">
+        {/* Two equal sides with the pill between them: centred while there is
+            room, and in a narrow pane the pill gives way (its name truncates)
+            rather than sliding under the buttons. */}
+        <div className="flex min-w-fit flex-1 basis-0 items-center gap-1">
+          {/* The list's toggle; resting on it with the list put away peeks it. */}
+          <SidebarButton />
+          {teammate && <Conversations teammate={teammate} agent={agent} />}
+        </div>
+        <ChatPill teammate={teammate} agent={agent} where={agent.folderless ? null : folderName(project, agent.project)} />
+        <div className="flex min-w-fit flex-1 basis-0 shrink-0 items-center justify-end gap-1">
           <Activity />
           {!empty && (
             <Button
@@ -1057,6 +1036,8 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
   const footers = new Map(turns.flatMap((t, i) => (t.files.length && finished(i) ? [[t.end, t]] : [])));
   const plan = useMemo(() => (fold ? turnFolds(rest, { busy: agent.busy }) : null), [fold, rest, agent.busy]);
   const days = useMemo(() => (fold ? daySeparators(rest) : null), [fold, rest]);
+  // When each turn was asked, for the time beside the agent's name.
+  const sentAt = useMemo(() => new Map(rest.filter((it) => it.kind === 'user' && it.sentAt).map((it) => [it.id, it.sentAt])), [rest]);
   // Which turns the reader has opened. Shut is the default, and the set lives
   // as long as the transcript does, which is keyed on the chat.
   const [opened, setOpened] = useState(() => new Set());
@@ -1082,7 +1063,7 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
     return out;
   }, [groups, from, plan, opened]);
   const row = (it) => (
-    <Row data-turn={it.kind === 'user' ? it.id : undefined}><Item item={it} agent={agent} mark={marks.get(it.id)} calls={calls} /></Row>
+    <Row data-turn={it.kind === 'user' ? it.id : undefined}><Item item={it} agent={agent} mark={marks.get(it.id)} calls={calls} who={who} /></Row>
   );
 
   return groups.slice(from).flatMap((g) => {
@@ -1106,7 +1087,7 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
       for (const it of members) {
         const day = days.get(it.id);
         if (day) lead.push(<DayLine key={`${it.id}:day`} label={day} />);
-        if (t && it.id === t.head && who) lead.push(<TurnHead key={`${t.id}:head`} who={who} />);
+        if (t && it.id === t.head && who) lead.push(<TurnHead key={`${t.id}:head`} who={who} at={it.at || sentAt.get(t.id)} />);
         if (t && it.id === t.first) {
           lead.push(<FoldLine key={`${t.id}:fold`} turn={t} open={opened.has(t.id)} onToggle={() => toggle(t.id)} />);
         }
@@ -1142,13 +1123,13 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
       <Fragment key={g.id}>
         <div className="flex flex-col gap-px">
           <ToolStrip items={done.filter((it) => it.kind === 'tool')}>
-            {done.map((it) => <Item key={it.id} item={it} agent={agent} mark={marks.get(it.id)} calls={calls} />)}
+            {done.map((it) => <Item key={it.id} item={it} agent={agent} mark={marks.get(it.id)} calls={calls} who={who} />)}
           </ToolStrip>
           {/* Keyed, so the row the run is currently on is a new element each
               time the run moves on. Without the key React reconciles the next
               tool call into the last one's markup and the reader inherits
               whatever they had opened on the call before. */}
-          <Row key={current.id}><Item item={current} agent={agent} mark={marks.get(current.id)} calls={calls} /></Row>
+          <Row key={current.id}><Item item={current} agent={agent} mark={marks.get(current.id)} calls={calls} who={who} /></Row>
         </div>
         {footer}
       </Fragment>
@@ -1158,23 +1139,22 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
 
 // Between two turns more than an hour apart: when the next one was said.
 function DayLine({ label }) {
+  return <MetaLine data-day-line role="separator" aria-label={label} rules className="pt-3 tabular-nums">{label}</MetaLine>;
+}
+
+// Who is speaking and when, once at the top of each turn, as a messenger
+// heads a run of messages from one person.
+function TurnHead({ who, at }) {
   return (
-    <div data-day-line role="separator" aria-label={label} className="flex justify-center pt-3 pb-1">
-      <span className="text-[11px] text-muted-foreground/80 tabular-nums">{label}</span>
+    <div data-turn-head className="mt-3 -mb-0.5 flex items-center gap-2 text-[13px]">
+      {who.avatar}
+      <span className="font-medium text-fg">{who.name}</span>
+      {at > 0 && <span className="text-[12px] text-fg-3 tabular-nums">{clockTime(at)}</span>}
     </div>
   );
 }
 
-// Who is speaking, once at the top of each turn, as a messenger heads a run
-// of bubbles from one person.
-function TurnHead({ who }) {
-  return (
-    <div data-turn-head className="mt-2 -mb-1 flex items-center gap-2 text-[12px] text-muted-foreground">
-      {who.avatar}
-      <span className="font-medium text-foreground/80">{who.name}</span>
-    </div>
-  );
-}
+const clockTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 /* A turn's working, as one quiet line. Shut, it says how much of what; open,
    the rows it stands for are drawn under it as they always were, and the line
@@ -1193,14 +1173,60 @@ function FoldLine({ turn, open, onToggle }) {
       aria-expanded={open}
       title={open ? 'Fold the working back into one line' : 'Show each step'}
       onClick={onToggle}
-      className="flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+      className="-ml-1.5 flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2 text-[13px] text-fg-2 transition-colors hover:bg-hover hover:text-fg">
       {live
         ? <Spinner className="size-3 shrink-0 motion-reduce:animate-none" />
-        : <ChevronRightIcon className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />}
+        : <ChevronRightIcon className={cn('size-3.5 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />}
       <span className="truncate">{doing || summary}</span>
-      {doing && summary && <span className="shrink-0 truncate text-muted-foreground/60">{summary}</span>}
+      {doing && summary && <span className="shrink-0 truncate text-fg-3">{summary}</span>}
       {failed > 0 && <span className="shrink-0 text-destructive">{failed} failed</span>}
     </button>
+  );
+}
+
+// The folder a chat runs in, by the name the window gives it.
+function folderName(project, dir) {
+  if (!dir) return null;
+  return project.projects?.find((p) => p.dir === dir)?.name || dir.split(/[\\/]/).filter(Boolean).pop() || null;
+}
+
+/* Who this chat is with and where, centred over the conversation the way a
+   messenger heads one. A teammate's pill opens its editor, since that is what
+   the name stands for; a project chat's names the chat and the agent it runs
+   on. The turn's clock rides inside it while a turn runs. */
+function ChatPill({ teammate, agent, where }) {
+  const body = (
+    <>
+      {teammate
+        ? <TeammateAvatar teammate={teammate} size={20} />
+        : <ProviderTile provider={agent.provider} />}
+      <span className="truncate font-medium">{teammate ? teammate.name : agent.title}</span>
+      {where && <span className="shrink-0 text-fg-3">· {where}</span>}
+      {agent.busy && <TurnClock since={agent.startedAt} className="ml-1" />}
+    </>
+  );
+  const pill = 'mx-2 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-full border border-line py-0.5 pr-3 pl-1 text-[13px]';
+  if (!teammate) return <div data-chat-pill className={pill}>{body}</div>;
+  return (
+    <button
+      type="button"
+      data-chat-pill
+      data-teammate-pill={teammate.id}
+      title={`Edit ${teammate.name}`}
+      onClick={() => openEditor(teammate)}
+      className={cn(pill, 'cursor-pointer transition-colors hover:bg-hover')}>
+      {body}
+    </button>
+  );
+}
+
+// A project chat's face: the agent's mark on a neutral tile, the size of a
+// teammate's at 20px.
+function ProviderTile({ provider }) {
+  return (
+    <span className="flex size-5 shrink-0 items-center justify-center rounded-[30%] border border-line bg-raised">
+      <ProviderLogo id={provider} className="size-3" />
+    </span>
   );
 }
 
@@ -1208,14 +1234,7 @@ function FoldLine({ turn, open, onToggle }) {
    a plain chat the agent it runs on, by its mark. */
 function speaker(teammate, provider) {
   if (teammate) return { name: teammate.name, avatar: <TeammateAvatar teammate={teammate} size={20} /> };
-  return {
-    name: providerLabel(provider),
-    avatar: (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full border bg-background">
-        <ProviderLogo id={provider} className="size-3" />
-      </span>
-    ),
-  };
+  return { name: providerLabel(provider), avatar: <ProviderTile provider={provider} /> };
 }
 
 /* A teammate's instructions as they went ahead of a first message, for an
@@ -1330,7 +1349,7 @@ function UserRow({ item, agent }) {
   return (
     <>
       {split.instructions && <InstructionsFold text={split.instructions} />}
-      <Message from="user" className="mt-1.5 flex-row items-end" {...bind}>
+      <Message from="user" className="mt-2 max-w-full flex-row items-end" {...bind}>
         {!editing && (
           <MessageActions className="relative ml-auto shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             {offer && (
@@ -1352,9 +1371,15 @@ function UserRow({ item, agent }) {
             {hot && said && <CopyButton text={plainText(said)} label="Copy" className="absolute top-1/2 right-full -translate-y-1/2" />}
           </MessageActions>
         )}
-        {/* A messenger's bubble: rounder than a card, its tail corner tucked
-            in toward the side it came from. */}
-        <MessageContent className={cn('group-[.is-user]:rounded-[18px] group-[.is-user]:rounded-br-md group-[.is-user]:px-3.5 group-[.is-user]:py-2', editing ? 'w-full' : 'whitespace-pre-wrap group-[.is-user]:ml-0')}>
+        {/* A messenger's bubble, in the teammate's colour in a teammate's chat
+            and a raised neutral in a project's. Editing drops the colour, so
+            the box being typed into reads as a box. */}
+        <MessageContent
+          className={cn(
+            'group-[.is-user]:rounded-[18px] group-[.is-user]:px-4 group-[.is-user]:py-2.5 text-[15px] leading-[1.6]',
+            agent.teammate && !editing ? 'group-[.is-user]:bg-tm group-[.is-user]:text-on-tm' : 'group-[.is-user]:bg-raised',
+            editing ? 'w-full' : 'whitespace-pre-wrap group-[.is-user]:ml-0 group-[.is-user]:max-w-[75%]',
+          )}>
           {images.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
               {images.map((img, i) => (
@@ -1362,7 +1387,7 @@ function UserRow({ item, agent }) {
                   key={i}
                   alt={img.name || 'attachment'}
                   title={img.name}
-                  className="max-h-40 rounded-lg border"
+                  className="max-h-40 rounded-[10px] border border-black/10"
                   src={`data:${img.media};base64,${img.data}`} />
               ))}
             </div>
@@ -1385,8 +1410,8 @@ function UserRow({ item, agent }) {
               </div>
             </>
           ) : <TokenText text={said} />}
-          {item.resent && <span className="text-muted-foreground text-xs">{RESENT[item.resent]}</span>}
-          {item.undone && <span className="text-muted-foreground text-xs">{undoneCaption(item.undone)}</span>}
+          {item.resent && <span className="text-xs opacity-70">{RESENT[item.resent]}</span>}
+          {item.undone && <span className="text-xs opacity-70">{undoneCaption(item.undone)}</span>}
         </MessageContent>
       </Message>
       {shownOffer && <UndoEditsDialog offer={shownOffer} undo={() => agent.undoEdits(item.id)} onClose={() => setShownOffer(null)} />}
@@ -1421,10 +1446,10 @@ function AssistantRow({ item }) {
   const [hot, bind] = useMountOnHover();
   if (isInternalAnswerArtifact(item.text)) return null;
   return (
-    <Message from="assistant" aria-busy={item.streaming || undefined} className="relative mt-2 w-fit" {...bind}>
-      {/* A soft surface, so a reply reads as said by someone and the working
-          folded around it reads as the working. */}
-      <MessageContent className="rounded-[18px] rounded-tl-md bg-muted/55 px-4 py-2.5 dark:bg-muted/40">
+    <Message from="assistant" aria-busy={item.streaming || undefined} className="relative w-full max-w-full" {...bind}>
+      {/* No bubble: a long answer with code in it reads better at the full
+          measure, and the name above the turn already says who said it. */}
+      <MessageContent className="w-full text-[15px] leading-[1.6]">
         {/* The caret rides the last paragraph while text is still coming.
             Prose that pauses for a second between chunks looks finished
             without it, and the reader reaches for the composer mid-answer. */}
@@ -1435,7 +1460,7 @@ function AssistantRow({ item }) {
         </MessageResponse>
       </MessageContent>
       {hot && !item.streaming && item.text && (
-        <span className="absolute top-0 left-full pl-1 animate-in fade-in-0">
+        <span className="absolute -top-1 right-0 rounded-md bg-sheet animate-in fade-in-0">
           <CopyButton text={item.text} label="Copy" />
         </span>
       )}
@@ -1462,16 +1487,14 @@ function HandoffRow({ item }) {
   const method = item.pending ? null : HANDOFF_METHOD[item.method] || null;
   const label = [what, item.model, carried, method].filter(Boolean).join(' · ');
   return (
-    <div data-handoff={item.id} role="separator" aria-label={label} className="flex items-center gap-3 py-1 text-[11px] text-muted-foreground">
-      <span className="h-px flex-1 bg-border" />
-      <span className="truncate">{label}</span>
-      <span className="h-px flex-1 bg-border" />
-    </div>
+    <MetaLine data-handoff={item.id} role="separator" aria-label={label}>{label}</MetaLine>
   );
 }
 
-function Item({ item, agent, mark, calls }) {
+function Item({ item, agent, mark, calls, who }) {
   const onDecide = agent.decide;
+  // Who the card says is waiting. A subagent's sheet passes no speaker.
+  const asker = who?.name || providerLabel(agent.provider);
 
   // An agent owns whatever it did, and that opens in a sheet over the chat. Here
   // it is one row, so three at once cost three lines of the chat and not three logs.
@@ -1626,27 +1649,24 @@ function Item({ item, agent, mark, calls }) {
       // useful in telling someone they allowed their own reply.
       if (item.answers) {
         return (
-          <div className="flex flex-col gap-1.5 px-2 text-xs">
+          <div className="flex flex-col gap-1.5 rounded-[10px] border border-line px-3 py-2 text-[13px]">
             {Object.entries(item.answers).map(([q, a]) => (
               <div key={q}>
-                <div className="text-muted-foreground">{q}</div>
+                <div className="text-fg-3 text-xs">{q}</div>
                 {/* The picker's advice to the asker, not part of the answer. */}
-                <div className="text-foreground">{String(a).replace(/\s*\(Recommended\)/g, '')}</div>
+                <div className="text-fg">{String(a).replace(/\s*\(Recommended\)/g, '')}</div>
               </div>
             ))}
           </div>
         );
       }
-      const verb = item.decided === 'deny' ? 'Denied' : item.decided === 'always' ? 'Always allow' : 'Allowed';
+      const verb = item.decided === 'deny' ? 'Denied' : item.decided === 'always' ? 'Always allowed' : 'Allowed';
+      const what = toolSummary(label, item.input);
       return (
-        <div className="flex h-7 items-center gap-1.5 px-1.5 text-[13px] text-muted-foreground">
-          <span className="w-3 shrink-0" />
-          <span className="w-3.5 shrink-0" />
-          <span>
-            {verb}{' '}
-            <span className="font-mono text-xs text-foreground/75">{toolName(label)}</span>
-          </span>
-        </div>
+        <MetaLine data-perm-decided={item.decided} className={item.decided === 'deny' ? 'text-failed/80' : undefined}>
+          {verb}{' '}<span className="font-mono text-fg-2">{toolName(label)}</span>
+          {what && <>{' '}<span className="truncate font-mono">{what}</span></>}
+        </MetaLine>
       );
     }
 
@@ -1656,6 +1676,7 @@ function Item({ item, agent, mark, calls }) {
         <div data-perm-card={item.id} role="group" aria-labelledby={permTitleId(item.id)}>
           <QuestionCard
             titleId={permTitleId(item.id)}
+            name={asker}
             input={item.input}
             onAnswer={(reply) => onDecide(item.id, 'allow', withAnswers(item.input, reply))}
             onSkip={() => onDecide(item.id, 'deny')} />
@@ -1674,8 +1695,9 @@ function Item({ item, agent, mark, calls }) {
           e.preventDefault();
           onDecide(item.id, verdict);
         }}
-        className="rounded-xl border border-needs/30 bg-needs/[0.07] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        className={DECISION_CARD}>
+        <NeedsYou name={asker} />
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* Which agent is stuck on this. Without it a subagent's request
               reads as though the main thread asked. */}
           {item.agent && (
@@ -1689,28 +1711,26 @@ function Item({ item, agent, mark, calls }) {
               {item.agent.label}
             </Button>
           )}
-          <span id={permTitleId(item.id)} className="text-[13px]">
+          <span id={permTitleId(item.id)} className="text-[14px] text-fg">
             {item.title || <>Allow <span className="font-mono font-medium">{label}</span>?</>}
           </span>
           {preview?.kind !== 'command' && (
-            <span className="truncate font-mono text-muted-foreground text-xs">
+            <span className="truncate font-mono text-fg-2 text-xs">
               {toolSummary(label, item.input)}
             </span>
           )}
-          {/* Why this one stopped when the mode lets other calls through. */}
-          {item.reason && (
-            <span className="text-needs text-xs">{item.reason}</span>
-          )}
-          <div className="ml-auto flex gap-1.5">
-            {/* Focus lands here from a script, which Chromium leaves without a
-                focus-visible ring after a mouse click, and a click on it
-                answers the card anyway. */}
-            <Button size="sm" className="h-7 focus:border-ring focus:ring-[3px] focus:ring-ring/50" data-perm-allow={item.id} aria-label="Allow" aria-keyshortcuts="y" onClick={() => onDecide(item.id, 'allow')}>Allow<KeyHint>y</KeyHint></Button>
-            <Button size="sm" variant="outline" className="h-7" aria-label="Always" aria-keyshortcuts="a" onClick={() => onDecide(item.id, 'always')}>Always<KeyHint>a</KeyHint></Button>
-            <Button size="sm" variant="ghost" className="h-7" aria-label="Deny" aria-keyshortcuts="n" onClick={() => onDecide(item.id, 'deny')}>Deny<KeyHint>n</KeyHint></Button>
-          </div>
         </div>
+        {/* Why this one stopped when the mode lets other calls through. */}
+        {item.reason && <div className="mt-1 text-needs text-xs">{item.reason}</div>}
         {preview && <PermPreview preview={preview} />}
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {/* Focus lands here from a script, which Chromium leaves without a
+              focus-visible ring after a mouse click, and a click on it
+              answers the card anyway. */}
+          <Button size="sm" className={cn(chipClass(true), 'focus:ring-2 focus:ring-ring/35')} data-perm-allow={item.id} aria-label="Allow" aria-keyshortcuts="y" onClick={() => onDecide(item.id, 'allow')}>Allow<KeyHint>y</KeyHint></Button>
+          <Button size="sm" variant="outline" className={chipClass(false)} aria-label="Always" aria-keyshortcuts="a" onClick={() => onDecide(item.id, 'always')}>Always<KeyHint>a</KeyHint></Button>
+          <Button size="sm" variant="outline" className={chipClass(false)} aria-label="Deny" aria-keyshortcuts="n" onClick={() => onDecide(item.id, 'deny')}>Deny<KeyHint>n</KeyHint></Button>
+        </div>
       </div>
     );
   }
@@ -1718,7 +1738,7 @@ function Item({ item, agent, mark, calls }) {
   if (item.turnError) return <TurnErrorRow item={item} agent={agent} />;
 
   return (
-    <div className={`font-mono text-xs ${item.error ? 'text-destructive' : 'text-muted-foreground'}`}>
+    <div className={cn('font-mono text-[11px]', item.error ? 'text-destructive' : 'text-fg-3')}>
       {item.text}
     </div>
   );

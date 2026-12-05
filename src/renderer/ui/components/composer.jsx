@@ -37,6 +37,7 @@ import { useProject, shortPath } from '../useProject';
 import { fromBlob, fromPaths, sizeLabel, toAttachments } from '@/lib/attachments';
 import { runCommand } from '../../app.js';
 import { teammateById } from '../shell/teammates-store.js';
+import { tintStyle } from '@/components/teammate-avatar';
 
 // How freely the agent may act. Shift+Tab walks this list. The same four apply
 // to every agent; main/modes.js is what enforces them.
@@ -316,7 +317,7 @@ function ModelPicker({ agent, settings }) {
         <Pill
           title={label}
           aria-label={label}
-          className="ml-auto shrink rounded-md px-2 font-medium text-foreground/80 text-xs hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground">
+          className="ml-auto shrink rounded-full px-2.5 text-fg-2 text-xs hover:bg-hover hover:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg">
           <ProviderLogo id={row?.provider || agent.provider} />
           <span data-fold="3" className="min-w-0 truncate">{label}</span>
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" />
@@ -434,10 +435,10 @@ function ModelPicker({ agent, settings }) {
 // Colour says how much the agent may do unasked, so Plan and Full bypass no
 // longer look alike, and neither borrows the send button's solid black.
 const MODE_TONE = {
-  plan: 'border-info/30 bg-info/10 text-info hover:bg-info/15',
-  ask: 'text-foreground/80',
-  auto: 'border-needs/35 bg-needs/10 text-needs hover:bg-needs/15',
-  bypass: 'border-failed/40 bg-failed/10 text-failed hover:bg-failed/15',
+  plan: 'text-info hover:bg-info/10 hover:text-info',
+  ask: 'text-fg-2',
+  auto: 'text-needs hover:bg-needs/10 hover:text-needs',
+  bypass: 'bg-failed/10 text-failed hover:bg-failed/15 hover:text-failed',
 };
 const MODE_ICON = { plan: EyeIcon, ask: HandIcon, auto: ZapIcon, bypass: ShieldOffIcon };
 
@@ -456,9 +457,9 @@ function ModeMenu({ agent }) {
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="xs"
-          className={cn('h-7 min-w-0 shrink gap-1.5 rounded-full px-2.5 font-normal shadow-none', MODE_TONE[agent.mode])}
+          className={cn('h-7 min-w-0 shrink gap-1.5 rounded-full px-2.5 font-normal shadow-none hover:bg-hover', MODE_TONE[agent.mode])}
           aria-label={name}
           title={note ? `${name}. ${note}` : name}>
           <ModeIcon mode={agent.mode} className="size-3.5 shrink-0" />
@@ -1073,7 +1074,7 @@ const FLOAT_CARD = 'rounded-xl border bg-background p-2 shadow-sm';
 
 export function Composer({
   agent, settings, catalog, text, setText, attachments, setAttachments, onNote, onMarks, onSubmit, inputRef: input, dictation,
-  roomy = false, onSuggest, float = false, peek = false, peekLive = false, onPeek,
+  onSuggest, float = false, peek = false, peekLive = false, onPeek,
 }) {
   const window_ = useProject();
   // The folder this chat runs in, which is the one the message about to be typed
@@ -1278,10 +1279,10 @@ export function Composer({
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
           title="Attach a file, or add something from the preview"
-          className="rounded-full text-muted-foreground">
+          className="rounded-full text-fg-2 hover:bg-hover">
           <PlusIcon className="size-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -1311,7 +1312,12 @@ export function Composer({
   );
 
   return (
-    <div id="composer" className={float ? 'w-full' : 'conn-seat mx-auto w-full max-w-3xl flex-none px-4 pb-4'}>
+    // The teammate's colour is set again here because floating over a page the
+    // box is in another document, out from under #agent-root.
+    <div
+      id="composer"
+      style={tintStyle(teammateById(agent.teammate))}
+      className={float ? 'w-full' : 'conn-seat mx-auto w-full max-w-[792px] flex-none px-4 pb-4'}>
       {/* Finding it by id rather than holding the object means removing an
           attachment while its dialog is up closes the dialog, instead of
           leaving a frozen copy of something that is gone. */}
@@ -1372,15 +1378,17 @@ export function Composer({
           // The box has focus nearly all the time, so its focus state is a
           // firmer border and a lift, not the 3px ring a form field gets.
           className={cn(
-            // Rounded as far as two rows allow, so it reads as the pill a
-            // messenger types into rather than a form field.
-            '[&_[data-slot=input-group]]:rounded-[26px] [&_[data-slot=input-group]]:shadow-sm',
-            '[&_[data-slot=input-group]]:transition-[border-color,box-shadow]',
+            // A floating pill, in the chat and over a page alike: one row,
+            // opaque, lifted off whatever is under it. Attachments wrap onto a
+            // line of their own above the row.
+            '[&_[data-slot=input-group]]:flex-row! [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end',
+            '[&_[data-slot=input-group]]:rounded-[24px] [&_[data-slot=input-group]]:border-line [&_[data-slot=input-group]]:bg-raised!',
+            '[&_[data-slot=input-group]]:transition-[border-color]',
+            // Floating, the view around the box leaves a few pixels for its
+            // shadow, and a wider one would be cut off square.
+            float ? '[&_[data-slot=input-group]]:shadow-md' : '[&_[data-slot=input-group]]:shadow-[var(--shadow)]',
+            '[&_[data-slot=input-group]:has(.conn-input:focus)]:outline-0 [&_[data-slot=input-group]:has(.conn-input:focus)]:border-line-2',
             '[&_[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible)]:ring-0!',
-            '[&_[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible)]:border-foreground/25!',
-            '[&_[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible)]:shadow-md',
-            // Over a page: one row, opaque, and lifted off whatever is under it.
-            float && '[&_[data-slot=input-group]]:flex-row! [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:rounded-3xl [&_[data-slot=input-group]]:bg-background! [&_[data-slot=input-group]]:shadow-md',
           )}>
           <PromptInputBody>
             {/* Inside the box, above what you are typing: an attachment belongs
@@ -1388,11 +1396,11 @@ export function Composer({
             {!float && attachments.length > 0 && (
               <PromptInputHeader className="gap-1.5 px-4 pt-3 pb-0">{chips}</PromptInputHeader>
             )}
-            {/* Floating, the attach menu leads the one row, after the way to
-                peek at the chat the page has covered. The dot says the agent
-                or a subagent is at work there. */}
-            {float && (
-              <div className="flex h-[42px] flex-none items-center self-end pl-1.5">
+            {/* The attach menu leads the one row. Floating, the way to peek at
+                the chat the page has covered comes first; its dot says the
+                agent or a subagent is at work there. */}
+            <div className={cn('flex flex-none items-center self-end pl-1.5', float ? 'h-[42px]' : 'h-[48px] pl-2')}>
+              {float && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -1407,9 +1415,9 @@ export function Composer({
                     <span className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-working motion-reduce:animate-none" />
                   )}
                 </Button>
-                {attachMenu}
-              </div>
-            )}
+              )}
+              {attachMenu}
+            </div>
             <TokenInput
               ref={input}
               value={text}
@@ -1422,23 +1430,19 @@ export function Composer({
               aria-controls={menu ? 'composer-mentions' : undefined}
               aria-activedescendant={menu ? `mention-${cursor}` : undefined}
               placeholder={float && !agent.busy && !agent.teammate ? 'Message' : placeholderFor(agent, queueState)}
-              // Mid-chat most replies are a line, so the empty box stays short.
-              // A new chat leads with it and keeps the room.
-              // Floating, it is one line until the draft is longer, and stops
-              // growing at about six.
+              // One line until the draft is longer, then it grows up to a
+              // limit and scrolls.
               className={cn(
-                'text-[13.5px]',
-                float ? 'min-h-0 min-w-40 flex-1 basis-0 max-h-44 px-1.5 py-[11px] leading-[20px]'
-                  : cn('px-4 pb-2', roomy ? 'min-h-[76px]' : 'min-h-[52px]', attachments.length > 0 ? 'pt-2' : 'pt-3.5'),
+                'min-w-40 flex-1 basis-0 px-1.5 text-[14px] leading-[20px]',
+                float ? 'min-h-0 max-h-44 py-[11px]' : 'min-h-0 max-h-60 py-[14px]',
               )} />
           </PromptInputBody>
 
           {/* One line of the floating box's input is 42px, and so are the
               ends, so a short draft sits centred and a long one keeps the
               buttons down by the last line. */}
-          <PromptInputFooter className={float ? 'h-[42px] w-auto min-w-0 shrink py-0 pr-1.5 pl-0' : 'px-3 pb-3'}>
-            <PromptInputTools ref={toolbar} className="min-w-0 flex-1 gap-1.5">
-              {!float && attachMenu}
+          <PromptInputFooter className={cn('w-auto min-w-0 shrink py-0 pl-0', float ? 'h-[42px] pr-1.5' : 'h-[48px] pr-2')}>
+            <PromptInputTools ref={toolbar} className="min-w-0 flex-1 gap-1">
 
               <ModeMenu agent={agent} />
 
@@ -1466,7 +1470,7 @@ export function Composer({
             <MicButton dictation={dictation} />
 
             <PromptInputSubmit
-              className={cn(float ? 'size-8' : 'size-9', 'shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-30')}
+              className={cn(float ? 'size-8' : 'size-9', 'shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40')}
               disabled={!agent.busy && !text.trim() && !attachments.length}
               status={agent.busy ? 'streaming' : undefined}
               title={agent.busy ? (stopChord ? `Stop (${stopChord})` : 'Stop') : undefined}

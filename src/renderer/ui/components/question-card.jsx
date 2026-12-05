@@ -6,12 +6,13 @@
 // which is the shape the tool itself returns: see AskUserQuestionInput in the
 // SDK's sdk-tools.d.ts.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeftIcon, MessageCircleQuestionIcon } from 'lucide-react';
+import { ArrowLeftIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { DECISION_CARD, NeedsYou, chipClass } from '@/components/perm-preview';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import { OTHER, questionsOf, replyOf } from '../../../shared/ask-answers.js';
@@ -22,8 +23,8 @@ function Option({ multi, option, checked, onPick, id }) {
     <label
       htmlFor={id}
       className={cn(
-        'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 transition-colors',
-        checked ? 'border-primary/50 bg-accent/40' : 'border-transparent hover:bg-accent/40',
+        'flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-2.5 py-2 transition-colors',
+        checked ? 'border-primary/50 bg-raised' : 'border-line hover:bg-hover',
       )}>
       <Control
         id={id}
@@ -42,7 +43,7 @@ function Option({ multi, option, checked, onPick, id }) {
   );
 }
 
-export function QuestionCard({ input, titleId, onAnswer, onSkip }) {
+export function QuestionCard({ input, titleId, name, onAnswer, onSkip }) {
   const uid = useId();
   const questions = useMemo(() => questionsOf(input), [input]);
   const [step, setStep] = useState(0);
@@ -99,12 +100,9 @@ export function QuestionCard({ input, titleId, onAnswer, onSkip }) {
   ));
 
   return (
-    <div className="rounded-xl border bg-card px-4 py-3">
-      <div className="flex items-center gap-2 text-muted-foreground text-xs">
-        <MessageCircleQuestionIcon className="size-3.5" />
-        <span id={titleId}>The agent is asking</span>
-        {questions.length > 1 && <span className="ml-auto">{at + 1} of {questions.length}</span>}
-      </div>
+    <div className={DECISION_CARD}>
+      <span id={titleId} className="sr-only">{name ? `${name} is asking` : 'The agent is asking'}</span>
+      <NeedsYou name={name}>{questions.length > 1 && `${at + 1} of ${questions.length}`}</NeedsYou>
 
       {/* Every question already answered, one click away. Nothing is sent until
           the last one is done, so changing an earlier answer costs nothing. */}
@@ -137,7 +135,7 @@ export function QuestionCard({ input, titleId, onAnswer, onSkip }) {
         {q.header && questions.length === 1 && (
           <Badge variant="outline" className="mb-1.5">{q.header}</Badge>
         )}
-        <p className="pb-2 text-[13px] leading-snug">{q.question}</p>
+        <p className="pb-2.5 text-[14px] leading-snug">{q.question}</p>
 
         {multi ? (
           <div className="grid gap-1">{rows}</div>
@@ -167,23 +165,23 @@ export function QuestionCard({ input, titleId, onAnswer, onSkip }) {
 
       <div className="flex items-center gap-1.5 pt-3">
         {at > 0 && (
-          <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => goTo(at - 1)}>
+          <Button size="sm" variant="ghost" className="h-7 rounded-full px-2.5" onClick={() => goTo(at - 1)}>
             <ArrowLeftIcon className="size-3.5" />
             Back
           </Button>
         )}
 
         {last ? (
-          <Button size="sm" className="h-7" disabled={!reply.complete} onClick={() => onAnswer(reply)}>
+          <Button size="sm" className={chipClass(true)} disabled={!reply.complete} onClick={() => onAnswer(reply)}>
             {questions.length > 1 ? 'Send answers' : 'Send answer'}
           </Button>
         ) : (
-          <Button size="sm" className="h-7" disabled={!answered} onClick={() => goTo(at + 1)}>
+          <Button size="sm" className={chipClass(true)} disabled={!answered} onClick={() => goTo(at + 1)}>
             Next
           </Button>
         )}
 
-        <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={onSkip}>
+        <Button size="sm" variant="outline" className={chipClass(false)} onClick={onSkip}>
           Skip
         </Button>
       </div>

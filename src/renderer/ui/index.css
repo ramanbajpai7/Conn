@@ -62,6 +62,7 @@
   --color-brand: hsl(var(--brand));
   --color-on-brand: hsl(var(--on-brand));
   --color-tm: hsl(var(--tm));
+  --color-on-tm: hsl(var(--on-tm));
   --color-working: hsl(var(--working));
   --color-needs: hsl(var(--needs));
   --color-failed: hsl(var(--failed));

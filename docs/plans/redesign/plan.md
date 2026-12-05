@@ -200,4 +200,5 @@ Each step is one PR to main, and Conn works after each. Phases build on the prev
 | R1 | In review: palette, Inter, radii, accent setting, schemes retired, overlay themed | branch `feat/redesign-r1-foundations` |
 | R2 | In review: spaces rail with the app menu in the Conn mark, ground and sheet, window buttons on the sheet; menu bar, toolbar and status bar removed | branch `feat/redesign-r2-shell` |
 | R3 | In review: avatars (12 colours × 12 marks or initials, state rings), avatar builder in the teammate editor, list with search and "+", pinned strip, filter tabs, teammate and project rows with one status mark, teammate colour on its chat | branch `feat/redesign-r3-list` |
-| R4–R7 | Not started | |
+| R4 | In review: header pill, user bubbles in the teammate colour (dark text on amber and lime), unboxed agent replies under a name-and-time head, quiet tool rows with raised bodies, centred meta lines (dates, handoffs, answered permissions, a `MessagedLine` ready for phase 3), one decision-card style for permissions and questions, the composer as a one-row floating pill, a 760px column | branch `feat/redesign-r4-chat` |
+| R5–R7 | Not started | |

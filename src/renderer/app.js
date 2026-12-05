@@ -70,7 +70,7 @@ function syncGuestVisibility() {
 let prefs = {
   appearance: { theme: 'dark', accent: DEFAULT_ACCENT, zoom: 1 },
   terminal: { fontSize: 13, fontFamily: '"JetBrainsMono Nerd Font Mono", ui-monospace, monospace' },
-  chat: { fontSize: 13, fontFamily: '' },
+  chat: { fontSize: 15, fontFamily: '' },
 };
 try { prefs = window.conn.settings.snapshot() || prefs; } catch {}
 setOverrides(prefs.keybindings);
@@ -171,9 +171,9 @@ function termTheme() {
 }
 
 // The chat pane's own type. The size is a scale rather than a font-size: see
-// the #agent-root rule in styles.css for why. 13 is what the transcript has
-// always been drawn at, so it is the size everything else is measured from.
-const CHAT_BASE = 13;
+// the #agent-root rule in styles.css for why. Replies are drawn at 15px, so the
+// number in settings is measured from that.
+const CHAT_BASE = 15;
 export const CHAT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
 
 function applyChat() {
