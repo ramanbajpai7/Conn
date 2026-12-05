@@ -29,7 +29,8 @@ done
 
 xrdb -merge /etc/conn/Xresources || true
 conn-wallpaper || true
-mkdir -p "$HOME/.fluxbox" "$HOME/Desktop" "$HOME/.config/gtk-3.0"
+# Downloads too: the Library lists it, and a teammate can save there first.
+mkdir -p "$HOME/.fluxbox" "$HOME/Desktop" "$HOME/Downloads" "$HOME/.config/gtk-3.0"
 # The one default that has to live in the home (etc/conn/gtk/gtk.css says
 # why). Only when there is none, so a person's own is never overwritten.
 [ -e "$HOME/.config/gtk-3.0/gtk.css" ] || cp /etc/conn/gtk/gtk.css "$HOME/.config/gtk-3.0/gtk.css" || true

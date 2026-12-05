@@ -675,7 +675,7 @@ await check('control-refuses-input-and-commands', async () => {
   for (const [name, args] of [['computer_click', { x: 1, y: 1 }], ['computer_type', { text: 'x' }], ['computer_key', { keys: 'Return' }],
     ['computer_exec', { command: 'ls' }], ['computer_scroll', { x: 1, y: 1 }], ['computer_drag', { fromX: 1, fromY: 1, toX: 2, toY: 2 }],
     ['computer_move', { x: 1, y: 1 }], ['computer_open', { url: 'a.b' }]]) {
-    assert.equal(await c.tool(ID, name, args), CONTROL_REFUSAL, name);
+    await assert.rejects(c.tool(ID, name, args), { message: CONTROL_REFUSAL }, name);
   }
   assert.deepEqual(argvs(), [], 'nothing reached the computer');
   assert.equal(CONTROL_REFUSAL, 'The person has control of the computer right now. Wait, or ask them to hand it back.');
@@ -702,7 +702,7 @@ await check('finding-7-take-control-stops-input-under-way', async () => {
     const going = c.tool(ID, name, args);
     await sleep(150);
     await c.setControl(ID, true);
-    const out = await going;
+    const out = await going.then(() => 'not refused', (e) => e.message);
     assert.ok(Date.now() - t0 < 3000, `${name} stopped at once (${Date.now() - t0} ms)`);
     assert.ok(String(out).startsWith(CONTROL_STOPPED), `${name}: ${out}`);
     assert.ok(argvs().some((a) => a.includes('conn-stop-jobs')), 'the jobs in the computer were ended');
@@ -721,8 +721,7 @@ await check('input-is-checked-and-clamped', async () => {
   const exec = argvs().find((a) => a[0] === 'exec' && a.includes('-lc'));
   assert.equal(exec[exec.indexOf('timeout') + 2], '300', 'at most 300 s');
   patch({ execCode: 3 });
-  const out = await c.tool(ID, 'computer_exec', { command: 'false' });
-  assert.match(out, /^exit 3/);
+  await assert.rejects(c.tool(ID, 'computer_exec', { command: 'false' }), /^Error: exit 3/, 'a failed command fails the call');
   await c.tool(ID, 'computer_key', { keys: 'ctrl+l  Return' });
   const key = argvs().find((a) => a.includes('key'));
   assert.deepEqual(key.slice(key.indexOf('xdotool')), ['xdotool', 'key', '--clearmodifiers', '--', 'ctrl+l', 'Return']);
@@ -852,7 +851,7 @@ await check('shared-mode-input-lock-and-busy-message', async () => {
   await sleep(100);
   assert.equal(c.status(ID2).busy, ID, 'status names who has the screen');
   const t0 = Date.now();
-  const other = await c.tool(ID2, 'computer_click', { x: 1, y: 1 });
+  const other = await c.tool(ID2, 'computer_click', { x: 1, y: 1 }).catch((e) => e.message);
   assert.equal(other, 'The computer is busy with Ada. Try again shortly.');
   assert.ok(Date.now() - t0 >= 250, 'it waited first');
   const shot = await c.tool(ID2, 'computer_screenshot', {});
@@ -866,7 +865,7 @@ await check('shared-mode-input-lock-and-busy-message', async () => {
   assert.match(await c.tool(ID2, 'computer_click', { x: 1, y: 1 }), /clicked/, 'Bob gets it once Ada is done');
   // The person's Take control beats everyone.
   await c.setControl(ID, true);
-  assert.equal(await c.tool(ID2, 'computer_click', { x: 1, y: 1 }), CONTROL_REFUSAL);
+  await assert.rejects(c.tool(ID2, 'computer_click', { x: 1, y: 1 }), { message: CONTROL_REFUSAL });
 });
 
 await check('shared-mode-leaving-stops-only-when-nobody-is-left', async () => {

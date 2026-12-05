@@ -1044,12 +1044,12 @@ class Computers extends EventEmitter {
     if (!run) throw new Error(`no computer tool ${name}`);
     const key = this.keyOf(id);
     const input = name !== 'computer_screenshot';
-    if (input && this.control.has(key)) return CONTROL_REFUSAL;
+    if (input && this.control.has(key)) throw new Error(CONTROL_REFUSAL);
     let s = this.#statusOf(key);
     if (s.state === 'running' && key === SHARED && !this.#mountedRight(key, t)) {
       // A teammate whose folder the shared computer does not have yet (new,
       // or its folder changed) gets it on a restart, once nobody is mid-input.
-      if (await this.#lock(key, id)) return `The computer is busy with ${this.#nameOf(this.locks.get(key)?.holder)}. Try again shortly.`;
+      if (await this.#lock(key, id)) throw new Error(`The computer is busy with ${this.#nameOf(this.locks.get(key)?.holder)}. Try again shortly.`);
       await this.stopKey(key);
       this.locks.delete(key);
     }
@@ -1060,12 +1060,12 @@ class Computers extends EventEmitter {
     }
     if (key === SHARED && !this.mounted.get(key)?.has(id)) throw new Error(mountProblem(t.dir, { home: this.home }).problem || 'This teammate\'s folder is not on the computer.');
     // A start can take long enough for the person to have taken over.
-    if (input && this.control.has(key)) return CONTROL_REFUSAL;
+    if (input && this.control.has(key)) throw new Error(CONTROL_REFUSAL);
     const takes = INPUT.has(name);
     if (takes) {
       const other = await this.#lock(key, id);
-      if (other) return `The computer is busy with ${this.#nameOf(other)}. Try again shortly.`;
-      if (this.control.has(key)) { this.#unlock(key, id); return CONTROL_REFUSAL; }
+      if (other) throw new Error(`The computer is busy with ${this.#nameOf(other)}. Try again shortly.`);
+      if (this.control.has(key)) { this.#unlock(key, id); throw new Error(CONTROL_REFUSAL); }
     }
     this.lastUse.set(key, this.now());
     this.#announce(key);
@@ -1073,7 +1073,8 @@ class Computers extends EventEmitter {
     try {
       out = await run.call(this, { key, id, workdir: this.workdir(id) }, args || {});
     } catch (e) {
-      if (input && this.control.has(key)) return CONTROL_STOPPED;
+      if (input && this.control.has(key)) throw new Error(CONTROL_STOPPED);
+      if (e?.failedRun) throw e;
       if (daemonGone(e)) throw new Error(this.#lost(e));
       if (CONTAINER_GONE.test(e?.stderr || '')) {
         await this.refresh(id).catch(() => {});
@@ -1084,7 +1085,7 @@ class Computers extends EventEmitter {
       if (takes) { this.#unlock(key, id); this.#announce(key); }
     }
     this.lastUse.set(key, this.now());
-    if (input && this.control.has(key)) return typeof out === 'string' ? `${CONTROL_STOPPED}\n${out}` : CONTROL_STOPPED;
+    if (input && this.control.has(key)) throw new Error(typeof out === 'string' ? `${CONTROL_STOPPED}\n${out}` : CONTROL_STOPPED);
     return out;
   }
 
@@ -1207,6 +1208,8 @@ class Computers extends EventEmitter {
     const key = this.keyOf(id);
     if (this.states.get(key)?.state !== 'running') throw new Error('Wake the computer to delete its downloads.');
     await this.inside(key, ['rm', '-f', '--', `/home/conn/Downloads/${item.name}`]);
+    // The copy Open made on this machine goes with it.
+    fs.rmSync(path.join(dir, 'downloads', item.name), { force: true });
     this.downloads?.set(key, (this.downloads.get(key) || []).filter((d) => d.name !== item.name));
     return true;
   }
@@ -1346,7 +1349,11 @@ const TOOLS = {
     const timedOut = code === 124 || code === 137;
     const body = [stdout.replace(/\n$/, ''), stderr.trim() && `[stderr]\n${stderr.trim()}`].filter(Boolean).join('\n');
     const head = timedOut ? `timed out after ${secs} s (exit ${code})` : `exit ${code}`;
-    return capped(body ? `${head}\n${body}` : head);
+    const text = capped(body ? `${head}\n${body}` : head);
+    if (code === 0) return text;
+    // A command that failed is the call failing, so the agent and the step row
+    // both see it as one; its output still goes back with it.
+    throw Object.assign(new Error(text), { failedRun: true });
   },
   // A new tab in the browser that is already open, or the browser itself.
   async computer_open(c, a) {
