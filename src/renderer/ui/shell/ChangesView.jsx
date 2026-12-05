@@ -85,10 +85,10 @@ const onTop = () => activeKind(project.focused) === 'changes';
 // The letter in the margin says what happened to the file. Green for a file
 // that arrived, red for one that left, amber for one git cannot merge.
 const MARK_TONE = {
-  new: 'text-[hsl(var(--success))]',
-  added: 'text-[hsl(var(--success))]',
+  new: 'text-working',
+  added: 'text-working',
   deleted: 'text-destructive',
-  conflict: 'text-[hsl(var(--warning))]',
+  conflict: 'text-needs',
 };
 
 function FileRow({ file, on, within = '' }) {
@@ -119,7 +119,7 @@ function FileRow({ file, on, within = '' }) {
         : (
           <>
             {file.added > 0 && (
-              <Badge variant="ghost" className="px-0 font-mono text-[10.5px] text-[hsl(var(--success))]">
+              <Badge variant="ghost" className="px-0 font-mono text-[10.5px] text-working">
                 {`+${file.added}`}
               </Badge>
             )}
@@ -188,7 +188,7 @@ function FileList() {
    shape first, and a red block is a deletion before anyone has read a word of
    it. */
 const LINE_TONE = {
-  '+': 'bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]',
+  '+': 'bg-working/10 text-working',
   '-': 'bg-destructive/10 text-destructive',
 };
 

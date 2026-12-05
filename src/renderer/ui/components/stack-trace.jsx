@@ -21,7 +21,7 @@ function AppFrame({ frame, project }) {
           data-slot="stack-frame"
           title={`Open ${rel} at line ${frame.line}`}
           onClick={() => window.connOpenFile?.(rel, frame.line)}
-          className="cursor-pointer text-left text-sky-600 underline-offset-2 hover:underline dark:text-sky-400">
+          className="cursor-pointer text-left text-info underline-offset-2 hover:underline">
           {where}
         </button>
       ) : (

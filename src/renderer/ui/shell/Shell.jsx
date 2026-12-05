@@ -209,7 +209,7 @@ function TabStrip() {
     <Tabs
       value={active?.id || ''}
       onValueChange={(id) => activateTab(dir, id)}
-      className="shrink-0 gap-0 border-b border-[var(--line)]">
+      className="shrink-0 gap-0 border-b border-line">
       <TabsList
         variant="card"
         className="h-auto w-full justify-start! gap-1 overflow-x-auto rounded-none p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -242,7 +242,7 @@ function TabStrip() {
               )}
               <span className="max-w-[22ch] truncate">{label}</span>
               {recording && (
-                <span role="img" aria-label="Recording" title="Recording this tab" className="size-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+                <span role="img" aria-label="Recording" title="Recording this tab" className="size-2 shrink-0 animate-pulse rounded-full bg-failed" />
               )}
               {/* The same aim as the terminal strip: the cross is only on the
                   tab under the pointer or the one you are in, so a page you have

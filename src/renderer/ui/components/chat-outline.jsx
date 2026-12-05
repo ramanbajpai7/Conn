@@ -20,9 +20,9 @@ const READ_LINE = 0.3;
 const UNSCALED = { zoom: 'calc(1 / var(--chat-scale, 1))' };
 
 const TICK = {
-  waiting: 'bg-amber-500',
-  error: 'bg-rose-500',
-  edit: 'bg-emerald-500/80',
+  waiting: 'bg-needs',
+  error: 'bg-failed',
+  edit: 'bg-working/80',
 };
 
 // Asks the transcript to draw back to `id` if it is above the rows on screen
@@ -124,9 +124,9 @@ function useJump() {
 // Each turn is a bar. The bar is coloured by what the turn did, and the one
 // you are reading is longer and solid.
 const BAR = {
-  waiting: 'bg-amber-500',
-  error: 'bg-rose-500',
-  edit: 'bg-emerald-500',
+  waiting: 'bg-needs',
+  error: 'bg-failed',
+  edit: 'bg-working',
   pr: 'bg-violet-500',
 };
 const toneBar = (turn) => (turn.waiting ? 'waiting' : turn.errors > 0 ? 'error' : turn.prs > 0 ? 'pr' : turn.files > 0 ? 'edit' : null);

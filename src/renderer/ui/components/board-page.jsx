@@ -111,7 +111,7 @@ function hideOutside(card) {
   toast(`Hid ${card.title}`, 'It comes back if its state changes.', [{ label: 'Undo', run: res.undo }]);
 }
 const DOT = {
-  needs: 'bg-amber-500',
+  needs: 'bg-needs',
   working: null,
   done: 'bg-[hsl(var(--token-conn))]',
   recent: 'bg-foreground/25',
@@ -167,14 +167,14 @@ function Card({ card, lane, selected }) {
         title={card.where === 'peer' ? `Open ${card.title} in its window` : outside ? 'Show what Claude Code says about it' : `Open ${card.title} beside the board`}
         onClick={open}
         className={cn(
-          'flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg border bg-card px-3 py-2 text-left shadow-xs transition-colors',
+          'flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg border bg-card px-3 py-2 text-left transition-colors',
           'hover:border-foreground/20 hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           selected && 'border-foreground/40 bg-secondary/60 ring-1 ring-foreground/20',
         )}>
         <span className="flex w-full min-w-0 items-center gap-2">
           <span className="flex size-3.5 shrink-0 items-center justify-center">
             {lane === 'working' ? (
-              <LoaderCircleIcon className="size-3.5 animate-spin text-[hsl(var(--success))]" />
+              <LoaderCircleIcon className="size-3.5 animate-spin text-working" />
             ) : (
               <span aria-hidden className={cn('size-2 rounded-full', DOT[lane], card.failed && 'bg-destructive')} />
             )}

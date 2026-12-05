@@ -13,7 +13,11 @@ const give = document.getElementById('give');
 take.addEventListener('click', () => window.connOverlay.take());
 give.addEventListener('click', () => window.connOverlay.handBack());
 
-window.connOverlay.onState(({ caption, mode }) => {
+window.connOverlay.onState(({ caption, mode, theme, brand }) => {
+  const root = document.documentElement;
+  root.dataset.theme = theme === 'light' ? 'light' : 'dark';
+  if (brand) root.style.setProperty('--brand', brand);
+  else root.style.removeProperty('--brand');
   const human = mode === 'human';
   document.body.dataset.mode = human ? 'human' : 'agent';
   who.textContent = human ? 'You have control' : caption;

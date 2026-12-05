@@ -55,7 +55,7 @@ export function AgentMeta({ item }) {
   const running = isLive(item);
   return (
     <>
-      {item.waiting && <span className="text-amber-600 dark:text-amber-500">needs you</span>}
+      {item.waiting && <span className="text-needs">needs you</span>}
       {item.background && running && !item.waiting && <span>background</span>}
       {statusOf(item) === 'stopped' && <span>stopped</span>}
       {!!item.tools && <span>{plural(item.tools, 'tool', 'tools')}</span>}
@@ -84,7 +84,7 @@ export function AgentRow({ item, onStop, onBackground, onShow }) {
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn(
             'truncate text-[13px] underline-offset-2 group-hover/agent:underline',
-            statusOf(item) === 'error' ? 'text-destructive' : 'text-primary',
+            statusOf(item) === 'error' ? 'text-destructive' : 'text-foreground',
           )}>
             {nameOf(item)}
           </span>

@@ -26,9 +26,9 @@ const STATUS = {
 };
 
 function StageMark({ status }) {
-  if (status === 'done') return <CheckIcon className="size-3 text-[hsl(var(--success))]" />;
-  if (status === 'running') return <LoaderCircleIcon className="size-3 animate-spin text-[hsl(var(--success))]" />;
-  if (status === 'gated') return <PauseIcon className="size-3 text-amber-500" />;
+  if (status === 'done') return <CheckIcon className="size-3 text-working" />;
+  if (status === 'running') return <LoaderCircleIcon className="size-3 animate-spin text-working" />;
+  if (status === 'gated') return <PauseIcon className="size-3 text-needs" />;
   if (status === 'failed') return <XIcon className="size-3 text-destructive" />;
   return <CircleIcon className="size-2.5 text-muted-foreground/50" />;
 }
@@ -40,7 +40,7 @@ function RunCard({ run }) {
       data-slot="pipeline-run"
       data-status={run.status}
       aria-label={`${nameOf(run)} run`}
-      className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2 shadow-xs', run.status === 'waiting' && 'border-amber-500/60')}>
+      className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2', run.status === 'waiting' && 'border-needs/60')}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{nameOf(run)}</span>
         {Number.isFinite(run.at || run.startedAt) && (

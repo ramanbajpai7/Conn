@@ -43,14 +43,14 @@ function Counts({ w, base }) {
     return (
       <span className="flex items-center gap-2 text-muted-foreground text-xs">
         main checkout
-        {w.unpushed > 0 && <span className="font-mono text-[11px] text-sky-500" title={`${w.unpushed} commit${w.unpushed === 1 ? '' : 's'} origin does not have`}>{w.unpushed} unpushed</span>}
+        {w.unpushed > 0 && <span className="font-mono text-[11px] text-info" title={`${w.unpushed} commit${w.unpushed === 1 ? '' : 's'} origin does not have`}>{w.unpushed} unpushed</span>}
       </span>
     );
   }
   const parts = [];
   if (w.ahead != null) parts.push(<span key="a" title={`${w.ahead} commit${w.ahead === 1 ? '' : 's'} not on ${base}`}>↑{w.ahead}</span>);
   if (w.behind != null) parts.push(<span key="b" title={`${w.behind} commit${w.behind === 1 ? '' : 's'} on ${base} not here`}>↓{w.behind}</span>);
-  if (w.dirty) parts.push(<span key="d" className="text-amber-500">{w.dirty} uncommitted</span>);
+  if (w.dirty) parts.push(<span key="d" className="text-needs">{w.dirty} uncommitted</span>);
   if (!parts.length) return null;
   return <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">{parts}</span>;
 }
@@ -205,7 +205,7 @@ function Row({ dir, w, base, here, onRemove }) {
       )}
       {note && (
         <div className="flex items-center gap-2 pl-5.5 text-xs">
-          <span className="min-w-0 flex-1 text-emerald-600 dark:text-emerald-400">{note}</span>
+          <span className="min-w-0 flex-1 text-working">{note}</span>
           {/* Merged is the usual moment to be done with the folder. */}
           {note.startsWith('Merged') && !confirm && (
             <Button variant="ghost" size="xs" onClick={() => { setNote(''); setConfirm(true); }}>Remove worktree</Button>

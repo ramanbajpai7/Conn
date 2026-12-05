@@ -2,5 +2,6 @@
 // because the modules below still find their nodes with querySelector and those
 // nodes do not exist until the shell has committed.
 import '@xterm/xterm/css/xterm.css';
+import '@fontsource-variable/inter';
 import './styles.css';
 import './ui/main.jsx';

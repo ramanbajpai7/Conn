@@ -434,10 +434,10 @@ function ModelPicker({ agent, settings }) {
 // Colour says how much the agent may do unasked, so Plan and Full bypass no
 // longer look alike, and neither borrows the send button's solid black.
 const MODE_TONE = {
-  plan: 'border-sky-500/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300',
+  plan: 'border-info/30 bg-info/10 text-info hover:bg-info/15',
   ask: 'text-foreground/80',
-  auto: 'border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15 dark:text-amber-300',
-  bypass: 'border-red-500/40 bg-red-500/10 text-red-700 hover:bg-red-500/15 dark:text-red-300',
+  auto: 'border-needs/35 bg-needs/10 text-needs hover:bg-needs/15',
+  bypass: 'border-failed/40 bg-failed/10 text-failed hover:bg-failed/15',
 };
 const MODE_ICON = { plan: EyeIcon, ask: HandIcon, auto: ZapIcon, bypass: ShieldOffIcon };
 
@@ -575,7 +575,7 @@ function MicButton({ dictation }) {
           onClick={toggle}
           onMouseDown={(e) => e.preventDefault()}
           title={`Stop and write it into the box${hint}. Escape throws it away.`}
-          className="h-9 shrink-0 gap-1.5 rounded-full bg-red-600 px-3 font-mono text-white text-xs tabular-nums hover:bg-red-600/90">
+          className="h-9 shrink-0 gap-1.5 rounded-full bg-failed px-3 font-mono text-white text-xs tabular-nums hover:bg-failed/90">
           <span ref={ring} className="size-2 rounded-full bg-white" />
           {clock(Date.now() - view.startedAt)}
         </Button>
@@ -1404,7 +1404,7 @@ export function Composer({
                   className="relative rounded-full text-muted-foreground">
                   {peek ? <PanelTopCloseIcon /> : <PanelTopOpenIcon />}
                   {peekLive && (
-                    <span className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+                    <span className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-working motion-reduce:animate-none" />
                   )}
                 </Button>
                 {attachMenu}

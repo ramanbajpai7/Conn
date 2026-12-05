@@ -8,7 +8,7 @@ import { compact, money, resetsIn, shortModel } from '@/lib/usage';
 // The window fills up long before anything is wrong, so the meter stays grey
 // through the range where the number is only interesting, and changes colour
 // only where it starts to mean something.
-const toneOf = (pct) => (pct >= 90 ? 'text-destructive' : pct >= 70 ? 'text-[hsl(var(--warning))]' : 'text-muted-foreground');
+const toneOf = (pct) => (pct >= 90 ? 'text-destructive' : pct >= 70 ? 'text-needs' : 'text-muted-foreground');
 
 // One shade per category, darkest first, so the bar reads as a single object
 // rather than a pie chart. Anything past the last step shares the faintest one.
@@ -82,7 +82,7 @@ export function PlanRow({ label, limit }) {
         <span className="ml-auto font-mono tabular-nums">{pct}%</span>
         {left && <span className="min-w-14 shrink-0 whitespace-nowrap text-right text-muted-foreground">{left} left</span>}
       </div>
-      <Meter pct={pct} className={pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-[hsl(var(--warning))]' : 'bg-foreground/70'} />
+      <Meter pct={pct} className={pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-needs' : 'bg-foreground/70'} />
     </div>
   );
 }

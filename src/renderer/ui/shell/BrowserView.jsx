@@ -991,7 +991,7 @@ function LogRow({ row }) {
     <div className="flex gap-2 border-b px-3 py-1 font-mono text-[11px] last:border-b-0">
       <span
         data-level={level}
-        className="w-14 shrink-0 text-muted-foreground data-[level=error]:text-destructive data-[level=warning]:text-[hsl(var(--warning))]">
+        className="w-14 shrink-0 text-muted-foreground data-[level=error]:text-destructive data-[level=warning]:text-needs">
         {level}
       </span>
       <span className="min-w-0 break-all">{message}</span>

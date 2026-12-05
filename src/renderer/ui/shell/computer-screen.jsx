@@ -20,9 +20,9 @@ export const STATUS = {
 };
 
 export const DOT = {
-  running: 'bg-[hsl(var(--success))]',
-  starting: 'bg-amber-500 animate-pulse motion-reduce:animate-none',
-  building: 'bg-amber-500 animate-pulse motion-reduce:animate-none',
+  running: 'bg-working',
+  starting: 'bg-working animate-pulse motion-reduce:animate-none',
+  building: 'bg-working animate-pulse motion-reduce:animate-none',
   error: 'bg-destructive',
 };
 

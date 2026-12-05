@@ -14,10 +14,10 @@ export function SubagentGlyph({ item, className }) {
   const icon = cn('size-3.5 shrink-0', className);
   switch (status) {
     case 'running':
-      return <Spinner className={cn(item.waiting ? 'text-amber-500' : 'text-primary', className)} />;
+      return <Spinner className={cn(item.waiting ? 'text-needs' : 'text-working', className)} />;
     case 'done':
       return isExplore(item)
-        ? <FunnelIcon className={cn(icon, 'text-primary')} />
+        ? <FunnelIcon className={cn(icon, 'text-foreground')} />
         : <CheckIcon className={cn(icon, 'text-muted-foreground')} />;
     case 'error':
       return <TriangleAlertIcon className={cn(icon, 'text-destructive')} />;

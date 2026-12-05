@@ -71,7 +71,7 @@ export function ChatFloor({ agents, streaming, onOpen, onStopAll }) {
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
             className="conn-rise pointer-events-auto h-9 gap-2 rounded-full bg-background px-3 font-normal dark:bg-background">
-            <Spinner className="text-primary" />
+            <Spinner className="text-working" />
             Working
             <span className="tabular-nums text-muted-foreground">{agents.length}</span>
           </Button>

@@ -11,7 +11,7 @@ import {
   openTab, projectDirs, revealTab, setTabTitle, showPanel, subscribeTabs, tabsOf,
 } from './ui/shell/tabs-store.js';
 import { activeKey, activeProject, liveKeys, subscribeRail } from './ui/shell/rail-store.js';
-import { DEFAULT_SCHEME, isScheme } from './ui/lib/themes.js';
+import { DEFAULT_ACCENT, accentOf, hslTriple } from '../shared/accents.js';
 import { chordSteals, findBinding, inTerminal, setOverrides } from './ui/lib/keys.js';
 import { openLink, wantsExternal } from './ui/lib/links.js';
 
@@ -68,7 +68,7 @@ function syncGuestVisibility() {
 // is a copy that is replaced whenever it changes, from here or from the
 // settings page.
 let prefs = {
-  appearance: { theme: 'system', scheme: DEFAULT_SCHEME, zoom: 1 },
+  appearance: { theme: 'dark', accent: DEFAULT_ACCENT, zoom: 1 },
   terminal: { fontSize: 13, fontFamily: '"JetBrainsMono Nerd Font Mono", ui-monospace, monospace' },
   chat: { fontSize: 13, fontFamily: '' },
 };
@@ -113,19 +113,21 @@ const resolvedTheme = () => {
   return pref === 'system' ? (systemDark() ? 'dark' : 'light') : pref;
 };
 
-// Two attributes, one paint. data-theme is light or dark; data-scheme is which
-// palette that light or dark is made of. Everything else in the app reads the
-// custom properties those two select, so this function is the whole of theming.
+// data-theme picks light or dark; the accent, unless it is the default
+// orange, replaces the brand in both. Everything else in the app reads the
+// custom properties these select, so this function is the whole of theming.
 function applyTheme() {
   const root = document.documentElement;
   root.dataset.theme = resolvedTheme();
-  root.dataset.scheme = isScheme(prefs.appearance.scheme) ? prefs.appearance.scheme : DEFAULT_SCHEME;
+  const accent = accentOf(prefs.appearance.accent);
+  if (accent.id === DEFAULT_ACCENT) root.style.removeProperty('--accent-color');
+  else root.style.setProperty('--accent-color', hslTriple(accent.hex));
   // xterm paints on a canvas and reads no stylesheet, so it has to be told.
   for (const t of shells.values()) t.term.options.theme = termTheme();
 }
 
 // The terminal's colours come from the same stylesheet as everything else, off
-// the --term-* properties the scheme sets. Reading them back rather than
+// the --term-* properties the theme sets. Reading them back rather than
 // keeping a copy here is what stops the panel's own chrome, which is styled
 // from those properties, from drifting away from the canvas underneath it.
 //
@@ -198,11 +200,6 @@ export const toggleTheme = () => save({ appearance: { theme: resolvedTheme() ===
 // 'system' is a preference; `resolved` is the colour it currently means.
 export const themeState = () => ({ pref: prefs.appearance.theme, resolved: resolvedTheme() });
 
-// Which palette is up. Guarded the same way applyTheme guards it: a
-// settings.json naming a theme this build has never heard of reads as zinc
-// rather than as nothing at all.
-export const schemeState = () => (isScheme(prefs.appearance.scheme) ? prefs.appearance.scheme : DEFAULT_SCHEME);
-
 // ------------------------------------------------------------------- zoom
 
 // One zoom for the whole app shell. The preview pane is its own web contents
@@ -244,7 +241,7 @@ window.conn.settings.onChanged((next) => {
   prefs = next;
   setOverrides(next.keybindings);
   if (next.appearance.theme !== before.appearance.theme
-    || next.appearance.scheme !== before.appearance.scheme) applyTheme();
+    || next.appearance.accent !== before.appearance.accent) applyTheme();
   if (next.appearance.zoom !== zoom) drawZoom(next.appearance.zoom || 1);
   if (next.terminal.fontSize !== before.terminal.fontSize
     || next.terminal.fontFamily !== before.terminal.fontFamily) applyTerminalFont();

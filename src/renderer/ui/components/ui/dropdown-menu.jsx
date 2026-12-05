@@ -194,9 +194,8 @@ function DropdownMenuSubContent({
   className,
   ...props
 }) {
-  // Portaled because the glass scheme puts a backdrop-filter on the parent
-  // menu, which makes it the containing block for this fixed-position popper:
-  // left inside, the submenu is clipped by the parent and scrolls it.
+  // Portaled so a parent menu that becomes a containing block (a transform or
+  // backdrop-filter on it) cannot clip this fixed-position popper.
   return (
     <DropdownMenuPrimitive.Portal container={React.useContext(PortalHost)}>
       <DropdownMenuPrimitive.SubContent
