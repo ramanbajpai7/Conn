@@ -33,7 +33,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | --- | --- | --- | --- |
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
 | 2 | Each teammate's computer, with the hosted feel | Merged (PR #105, 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
-| 3 | Teammates message each other | In progress: spec written, decisions settled | `specs/03-messaging.md` |
+| 3 | Teammates message each other | In progress: built on `feat/teammates-p3-messaging`, to be tested by driving the app | `specs/03-messaging.md` |
 | 4 | Routines and the schedule | Not started | |
 | 5 | Memory and skills | Not started | |
 | 6 | Apps, vault and approval rules | Not started | |
@@ -123,6 +123,23 @@ Hand check after merge (2026-12-05, real Docker, driven in the app on a throwawa
   pinging each other), and approvals stay with the person: a teammate never approves another's
   permission card. Approval cards carry a "yes" that only acts in the chat it belongs to.
 - Optional later: group channels (several teammates in one thread).
+
+Notes from the implementer (2026-12-06, branch `feat/teammates-p3-messaging`):
+- One definition, `src/shared/team-message.js` (name, schema, limits, the `<conn-message>` block,
+  result and refusal texts, `teamInstructions`). Main's `src/main/team-messages.js` holds `judge()`
+  (pure), the ledger (`team-messages.json`), turn origins, held replies and pauses; the window owns
+  delivery (`onDeliver` in `useAgent.js`) and reports turn ends (`team.turnEnded`).
+- Paths: Claude in process (`agent.js`, `team: true` from `ensureAgent`), the bridge route
+  `message_teammate` for codex, the ACP agents and a terminal (`mcp/server.js`, `conn message`).
+  `decide()` refuses it in Plan and allows it elsewhere; ACP counts it as Conn's only by its
+  server-qualified name.
+- Approvals: `settleBridge` checks the card's chat; `deliverDecision` resolves a phone's `h:` name
+  first, then answers only that chat's cards.
+- Fast check: `scripts/team-messages-check.mjs` (27). `browser-cost-check` now measures the MCP
+  list without `message_teammate`, which a shell-started server also lists.
+- Not done: the phone shows a teammate's message as its raw `<conn-message>` block (Export to
+  Markdown heads it "Message from Milo"); a reply whose sender chat is gone goes to the sender's
+  newest chat, not the old session.
 
 ## Phase 4: routines and the schedule
 

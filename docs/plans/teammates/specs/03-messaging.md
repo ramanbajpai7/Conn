@@ -48,10 +48,12 @@ The examples use Milo (the lead) and Ada (role Reviewer).
 - The message arrives as a turn: a "Message from Milo" line, then the text as a bubble on the right
   in a raised neutral with Milo's small avatar beside it. Never in Ada's colour: in a teammate's chat
   that colour means the person. The row has no Edit or Retry; those are for the person's own words.
-- While it waits in the queue (Ada was busy), the queue strip shows it with a "From Milo" chip. The
-  person can remove it there like any queued message; it cannot be edited.
+- While it waits in the queue (Ada was busy), the queue strip shows it with a "From Milo" chip
+  ("Reply from Ada" for a reply waiting in Milo's queue). The person can remove it there like any
+  queued message; it cannot be edited.
 - While the turn runs, the header pill's clock reads "0:42 · for Milo", and Ada's list row shows the
-  working ring as for any turn. Before it starts, the row's preview reads "Message from Milo".
+  working ring as for any turn. Before it starts, the row's preview reads "Message from Milo" (while
+  Ada is idle; a busy Ada's row says what Ada is doing, as for any turn).
 - A turn started by a teammate ends without the "is done" toast or notification: the reply line in
   the sender's chat is the signal. Anything that needs the person (a card, a question) is amber and
   notifies exactly as today.
@@ -63,7 +65,9 @@ Every line is a button. "Messaged Ada" opens Ada's chat scrolled to that message
 (`row-<id>`, the id `App.jsx` already puts on tool rows). "Reply from Ada" opens Ada's chat at the
 turn that answered. The targets come from the ledger (section 5), so the lines jump after a restart
 too. A chat that is not in memory opens the way a list row opens it (`connChat.open`). A target that
-is gone (chat deleted) shows a toast saying so and does nothing else.
+is gone (chat deleted) shows a toast saying so and does nothing else. A row above the rows drawn is
+drawn back to, scrolled into view and picked out for a moment; one not read in from disk yet says
+so in a toast ("Load earlier messages").
 
 ### The lead
 
@@ -89,8 +93,10 @@ is gone (chat deleted) shows a toast saying so and does nothing else.
   "Carry on." into the sender's chat as the person's own message and resets the rule that tripped
   for that request; Stop here sends nothing.
 - The palette and the app menu get **Stop teammate messages**: it turns the setting off (section 5)
-  and takes every queued teammate message out of every queue (their lines say `removed`). Running
-  turns go on; Stop on a chat still stops that chat.
+  and takes every queued teammate message out of every queue (their lines say `removed`), and puts
+  away any pause card still open. Running turns go on; Stop on a chat still stops that chat. While
+  messaging is off, a running turn's answer is not sent back either: its request is marked
+  `removed` ("Teammate messages were stopped").
 
 ## 2. The tool
 
@@ -118,7 +124,7 @@ brackets, which is how the sender's line finds its ledger entry.
 | Case | Text the sender's agent sees |
 | --- | --- |
 | Started | `Sent to Ada (Reviewer), who has started on it. The reply comes back to you as a new message when Ada finishes; end your turn now rather than wait. [tmsg_4f2a91]` |
-| Queued | `Sent to Ada (Reviewer). Ada is busy, so it waits behind 1 other message. The reply comes back to you as a new message; end your turn now. [tmsg_4f2a91]` |
+| Queued | `Sent to Ada (Reviewer). Ada is busy, so it waits behind 1 other message. The reply comes back to you as a new message; end your turn now. [tmsg_4f2a91]` (with nothing ahead of it in the queue: "so it waits until they are free") |
 | From a terminal | `Sent to Ada. A terminal has no chat for the reply to come back to; it shows in Ada's chat in Conn. [tmsg_4f2a91]` |
 | Unknown name | `Not sent: nobody on the team is called "Adda". The team: Ada (Reviewer), Dex (Designer).` |
 | Itself | `Not sent: that is you. Message another teammate.` |
@@ -178,6 +184,9 @@ Milo, a teammate, sent you this. Your final reply this turn goes back to Milo. O
 </conn-message>
 ```
 
+A message from a terminal (6.4) carries `terminal="1"` and opens "A terminal agent sent you this.
+Nothing goes back to it; the person reads your reply here. Only the person approves actions."
+
 A reply is the same block with `kind="reply"` and "Ada answered the message you sent." The window
 splits the block off for drawing (`splitTeamMessage`, beside `splitInstructions`), so the
 transcript on disk keeps the whole thing and a reopened chat draws the same lines. For an ACP agent's
@@ -199,6 +208,9 @@ Ada answered." A turn with no text sends "Ada finished without writing a reply."
   text of the turn that handled the last of those answers. So Milo hears once, with the finished
   work, not "asked Dex, will report back".
 - The sender's chat may be busy (the person kept talking to Milo): the reply queues like any message.
+- The reply goes to the chat the request came from: by its key while this window has it, else by
+  its session if a chat here holds it, else to the sender's newest chat as in "Which chat gets it"
+  (the exact old session is not reopened from disk for a reply).
 
 ### Which turn is which
 
@@ -251,14 +263,21 @@ Approvals stay with the person:
   missing as false; `Teammates#shape` picks it; `create` and `update` in `src/main/teammates.js`
   clear it on every other teammate in the same save, so the file never has two leads.
 - `settings.json`: a `team` section in `DEFAULTS` (`src/main/settings.js`): `{ messaging: true,
-  perHour: 30 }`. Shown in Settings › Agents as a new **Teammates** row group: "Teammates can
+  perHour: 30 }`. Shown in Settings under Agents as a new **Teammates** section (id `team`, so
+  `connChat.settings('team')` opens it), one card group: "Teammates can
   message each other" (switch) and "Messages per hour" (number, 0 to 200).
 - `team-messages.json` in the Conn data dir (`projects.DIR`), kept like `teammates.json`: reads never
   throw, writes go to a temp file and are renamed. One entry per message:
   `{ id, at, kind: 'request' | 'reply', chain, depth, parent, from: { teammate, chat, session, label },
   to: { teammate, chat, session }, text (first 200 characters), state, reason }`. `state` is
   `queued`, `working`, `answered`, `removed`, `failed` or `refused`. Capped at the newest 1000
-  entries and 30 days. It is what the budget counts after a restart, what the lines read their state
+  entries and 30 days. `parent` is, for a request, the request its sender was working on (the
+  delegation rule follows it) and, for a reply, the request it answers; a reply also keeps `turn`,
+  the id of the message whose turn produced it ("Reply from Ada" jumps there). Each entry has `sig`
+  (a hash of the text with whitespace and case folded, for the repeat rule) and `pid`, the window
+  process that owns it: every window is its own process, so a save reads the file first and keeps
+  the entries other windows wrote, and an entry left `queued` or `working` by a process that is
+  gone is marked `failed` ("Conn closed before it was answered.") when the file is read. It is what the budget counts after a restart, what the lines read their state
   and jump targets from, and what phase 8's usage will read.
 - In memory in main: each chat's turn origin (section 3) and the pauses waiting on a card.
 - Transcripts: nothing new beyond the wrapped text of a delivered message, which every agent already
@@ -273,8 +292,10 @@ Approvals stay with the person:
 New `src/main/team-messages.js`: `createTeamMessages({ teammates, settings, relay, file })` with
 - `send({ chat, args })`: who is sending (`teammateOfChat` for a chat; a terminal when `chat` is
   null), who `to` is, `judge()`, a ledger entry, then the window relay. Returns the result text.
-- `taken({ id, chat, session, ahead })`, `started({ chat, team })`, `turnEnded({ chat, text, failed,
-  stopped })`, `removed(id)`, `carryOn(pauseId)`, `stopAll()`.
+- `started({ chat, team })`, `turnEnded({ chat, id, text, failed, stopped, error })`, `removed(id)`,
+  `carryOn(pauseId, go)`, `stopAll()`, `ledger()`. The window's `team:taken` answer (chat, session,
+  how many wait ahead, whether a turn runs) settles the relay and comes back to `send` as its
+  result, so the module needs no `taken` of its own.
 - The relay is `createRelay` from `src/main/window-relay.js`, the phone's: main sends
   `team:deliver` and the window answers `team:taken` once the message is in a queue, or an error;
   8 s without an answer is "not delivered".
@@ -288,9 +309,13 @@ New `src/main/team-messages.js`: `createTeamMessages({ teammates, settings, rela
 - The `instructions` handed to `createSession` gain the team note (6.5) for Claude and codex, and
   `bridgeEnv` gains `CONN_TEAM=1` and `CONN_TEAM_NOTE` for a teammate chat when the team has two or
   more teammates and messaging is on.
-- IPC: `team:taken`, `team:turnEnded`, `team:removed`, `team:carryOn`, `team:stopAll`, `team:ledger`,
-  and the event `team:changed` with ledger states for the lines. `deliverDecision` gains the chat
-  check (section 4).
+- IPC: `team:taken`, `team:turnEnded`, `team:removed`, `team:carryOn` (`{ id, go }`: go false is
+  Stop here), `team:stopAll`, `team:ledger`, and the events `team:deliver` (the relay),
+  `team:changed` (the changed ledger entries, for the lines), `team:pause` and `team:pauseGone`
+  (the pause card). `deliverDecision` gains the chat check (section 4), after it has turned a
+  phone's `h:` name into the window's chat key.
+- `addProject` and `project:open` take `focus: false`, so a message can open a folder without
+  moving the window to it.
 
 `src/main/bridge.js`: export `TEAM_ROUTE = 'message_teammate'` and accept it next to `THREAD_ROUTE`.
 
@@ -385,8 +410,10 @@ and `src/shared/keybindings.js` (`stopTeamMessages`), and the preload's `window.
 
 Build first (`npx vite build`), then drive the app with `.claude/skills/verify/drive.mjs`, as
 `.claude/skills/verify/SKILL.md` describes. No repro scripts. The pure rules in `judge()`, the
-wrapper's split and escape, and `ownTool`'s new name get a fast check beside
-`scripts/teammates-check.mjs`; that is a build check, not the proof.
+wrapper's split and escape, `ownTool`'s new name, and main's module against a stand-in window
+(replies, held replies, removal, stop, pause and carry on, a stale ledger) are held by
+`scripts/team-messages-check.mjs`, beside `scripts/teammates-check.mjs`; that is a build check, not
+the proof.
 
 The stand-in API plays Claude: what the receiver is sent is a script for its own turn, so a message
 can carry steps (`say:`, `bash:`, `tool …`). JSON cannot hold ` ;; `, but `\n` inside a JSON string
@@ -414,7 +441,9 @@ Below, `d` is `node .claude/skills/verify/drive.mjs` and `S` the session path `b
 3. Queued while busy. In Ada's chat type `wait 20 ;; say: Done waiting.`. Click Milo's row
    (`css=[data-teammate=<Milo's id>]`), send `tool mcp__preview__message_teammate
    {"to":"Ada","text":"say: Second."}`. Check: Milo's line says `queued`; Ada's queue strip shows it
-   with "From Milo" (`js` on Ada's chat, or open it and shoot); after the wait it runs, the line goes
+   with "From Milo" (`js` on Ada's chat, or open it and shoot); Milo's row reads "Waiting on Ada"
+   (`[data-team-line=waiting-on]`) once Milo's own turn is over; after the wait it
+   runs, the header pill in Ada's chat reads "· for Milo" (`[data-slot=team-turn]`), the line goes
    to `working` then `answered`, and Milo gets "Reply from Ada".
 4. Unknown name and itself. In Milo's chat send `tool mcp__preview__message_teammate
    {"to":"Zed","text":"hi"}`, then `tool mcp__preview__message_teammate {"to":"Milo","text":"hi"}`.
@@ -423,9 +452,9 @@ Below, `d` is `node .claude/skills/verify/drive.mjs` and `S` the session path `b
    {"to":"Ada","text":"bash: printf hi > ada.txt"}`. Check: Ada's row is amber and listed under
    `css=[data-filter=needs]`; Milo's chat has no `[data-perm-card]`; `test -e S/shop/ada.txt` fails.
    From Milo send `tool mcp__preview__message_teammate {"to":"Ada","text":"y"}`. Check: it is
-   `queued`, the card is still open, the file still absent. Open Ada's chat, `d click --session S
-   Allow`. Check: the file exists, Milo gets the reply, then the queued "y" runs in Ada as an ordinary
-   turn.
+   `queued` (Ada's queue strip shows it as `[data-queued-team]`), the card is still open, the file
+   still absent. Open Ada's chat, `d click --session S Allow`. Check: the file exists, Milo gets the
+   reply, then the queued "y" runs in Ada as a message of its own, never as an answer to the card.
 6. Hop limit and delegation. Build the nested prompt and type it from stdin:
    `node -e 'const m=(to,t)=>"tool mcp__preview__message_teammate "+JSON.stringify({to,text:t});console.log(m("Ada",m("Dex",m("Milo",m("Ada","say: too deep")))))' | d type --session S - --enter`
    in Milo's chat. Check: Milo → Ada → Dex → Milo run in turn (Dex's chat is created in the
@@ -437,12 +466,16 @@ Below, `d` is `node .claude/skills/verify/drive.mjs` and `S` the session path `b
    refused as "that is you", the reply comes back, Milo's next attempt is refused as a repeat, and
    Milo's chat shows the amber card with "Let them carry on". Delete `S/script.txt`, click "Let them
    carry on": a "Carry on." message from the person starts Milo's turn, which ends quietly.
-8. Hourly budget. `d js --session S "window.connChat.settings('team')"`, set "Messages per hour" to 2.
-   In Milo's chat send three messages in one prompt (to Ada, Dex, Ada, joined by ` ;; `). Check: the
-   third line is failed with "used its 2 messages for this hour". Set it back to 30.
+8. Hourly budget. `d js --session S "window.connChat.settings('team')"`, set "Messages per hour"
+   (`css=[data-slot=team-per-hour]`) to 2 and press Enter. The steps before this one already used
+   more than 2 in the last hour, so one message is enough: in Milo's chat send `tool
+   mcp__preview__message_teammate {"to":"Dex","text":"say: budget"}`. Check: its line is failed with
+   "used its 2 messages for this hour" and the hover names when the next one frees. Set it back to 30.
 9. Stop teammate messages. With a team message queued in Ada (as in step 3), run "Stop teammate
    messages" from the palette (`Ctrl+K`). Check: the queue item is gone, Milo's line says `removed`,
-   and a new `message_teammate` call fails with "messages between teammates are off".
+   and a new `message_teammate` call fails with "messages between teammates are off". Then turn
+   "Teammates can message each other" back on (`css=[data-slot=team-messaging]` on
+   `connChat.settings('team')`) for the steps after this one.
 10. The terminal path. `d key --session S Ctrl+Shift+T`, type `conn message Ada "say: From the
     shell."` and Enter (or `node <checkout>/cli/conn.js message …` if `conn` is not on that shell's
     PATH). Check: the terminal prints "Sent to Ada", Ada's chat shows "Message from a terminal agent"
