@@ -1,0 +1,144 @@
+# Teammates: Conn as a local, self-hosted team of AI agents
+
+This is the long-run plan. Read it first in any new chat about teammates, then the spec for the
+phase in progress (`specs/`). Update the **Status** table and the phase notes at the end of every PR,
+so the next chat starts from the truth.
+
+## Where we are going
+
+Conn should feel like a hosted "AI team" product: agents you keep as contacts, each with a computer
+it works on, that talk to each other, run on a schedule and remember things. Unlike hosted products,
+it runs on your own machine or your own server, and works with the agent CLIs you already have
+(Claude, Codex, Copilot, Cursor, Grok, OpenCode).
+
+What the reference products taught us (studied 2026-12; never copy their code, assets or copy):
+
+| Idea | Seen in | Conn's take |
+| --- | --- | --- |
+| Agents as messenger contacts | Grok Bot, OpenBot, Rakazo | Teammates in the rail (phase 1) |
+| A bot computer you watch and take over | Grok Bot (shared cloud VM, noVNC, "Watching / Take control"), Rakazo (Docker) | Local Docker desktop (phase 2), your own server later (phase 7) |
+| Bots message each other, a chief of staff hands out work | Grok Bot | Phase 3 |
+| Routines on a schedule with a calendar and upcoming runs | Grok Bot, OpenBot | Phase 4 |
+| Memories saved after turns, skills learned | OpenBot | Phase 5 |
+| Connected apps, vault, approval rules | Grok Bot, OpenBot | Phase 6 |
+| Voice, phone, inbound triggers, usage by source | Grok Bot | Phase 8 |
+| Run trace with replay, backup models | OpenBot | Phase 9 |
+
+Licences: Rakazo is Apache-2.0 (borrowing with attribution is fine). OpenBot is PolyForm
+Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: ideas only.
+
+## Status
+
+| Phase | What | State | Where |
+| --- | --- | --- | --- |
+| 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
+| 2 | Each teammate's computer, with the hosted feel | In progress on `feat/teammate-computer` | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
+| 3 | Teammates message each other | Not started | |
+| 4 | Routines and the schedule | Not started | |
+| 5 | Memory and skills | Not started | |
+| 6 | Apps, vault and approval rules | Not started | |
+| 7 | Self-hosted: computers and routines on your own server | Not started | |
+| 8 | Reach: voice, phone companion, inbound triggers, usage | Not started | |
+| 9 | Polish: run trace, backup models | Not started | |
+
+Phase order is a recommendation. 3 and 4 can swap; 7 needs 2 and 4.
+
+## Phase 1: messenger UI and teammates (done)
+
+Teammates are saved (`src/main/teammates.js`, `teammates.json` in the Conn data dir) with name,
+colour, provider, model, mode, effort, folder and instructions. The rail lists them first, chats
+render as messenger bubbles with each turn's tool rows folded into one line, and instructions reach
+each agent through its native channel (Claude system-prompt append, Codex developer instructions,
+an escaped first-message preamble for ACP agents).
+
+## Phase 2: the teammate's computer (in progress)
+
+A Linux desktop in Docker (`computer/`), shown with noVNC, driven by `computer_*` tools, behind
+Conn's permission modes. Round 2 makes it feel finished: a real desktop with a dock, one shared
+computer for the team by default (with an input lock), a teammate side panel with a Computer card,
+a large viewer with "Watching | Take control", a Library of what the teammate made, and instructions
+that make the computer the teammate's workplace.
+
+Done when: every review finding is fixed, the checks and real-Docker repros pass, a separate
+verifier signs off, and the PR shows screenshots of the desktop, side panel, viewer and Library.
+
+## Phase 3: teammates message each other
+
+- A `message_teammate {to, text}` tool on every path (in-process, MCP, ACP), so one teammate can ask
+  another for work. The receiver's chat gets the message as a turn, labelled with the sender.
+- In both chats, a quiet centred line: "Messaged Dex", "Message from Sana". Click jumps to the other
+  chat.
+- A teammate can be marked **lead** (chief of staff). Its instructions say to plan and hand out work;
+  others report back to it.
+- Guard rails: a hop limit and a per-hour budget for bot-to-bot turns, loop detection (A and B
+  pinging each other), and approvals stay with the person: a teammate never approves another's
+  permission card. Approval cards carry a "yes" that only acts in the chat it belongs to.
+- Optional later: group channels (several teammates in one thread).
+
+## Phase 4: routines and the schedule
+
+- A routine: teammate, prompt, schedule (cron-like: daily, weekdays, weekly, at times), on/off.
+  Created from the teammate panel ("Create a routine") or by asking the teammate.
+- A Schedule page: week calendar and "Upcoming runs", plus run history with results.
+- Runs start a new chat (or continue a set one) and land in the Board's "Needs you" lane when they
+  need the person.
+- Runs need Conn alive: a background mode (tray or a user service) that keeps the scheduler and
+  computers running after the window closes, with a setting and a clear indicator. Missed runs while
+  the machine was off are reported, not silently replayed.
+
+## Phase 5: memory and skills
+
+- Per-teammate memories: short facts saved after turns (by a cheap review pass every N turns or on
+  request), shown as a "Memory: N saved" chip under the turn, listed and editable in the teammate
+  editor, with a cap per teammate.
+- Memories are injected through the same instruction channels as phase 1.
+- Skills: a teammate can save a repeatable procedure as a skill file in its folder and reuse it;
+  the editor lists them.
+
+## Phase 6: apps, vault and approval rules
+
+- Connect apps per teammate: a catalogue of MCP servers (GitHub, Google, Slack, Notion and so on),
+  with sign-in flows where possible, and which teammate may use which.
+- Vault: logins and secrets in the OS keychain (`safeStorage`), handed to the computer's browser or
+  tools only when used, never put in prompts or logs.
+- Approval rules: "Always ask" and "Allow without asking" lists on top of the permission modes, per
+  app tool.
+
+## Phase 7: self-hosted
+
+- Computers on a Docker host you own: `DOCKER_HOST=ssh://user@host` or a docker context, websockify
+  reached through an SSH tunnel, never a public port. Folders can't be bind-mounted remotely, so
+  `/workspace` becomes a volume kept in sync (git or rsync), with a clear indicator.
+- A headless Conn server mode on that host so routines and teammates keep working when your laptop
+  is closed; the desktop app and the phone companion connect to it.
+
+## Phase 8: reach
+
+- Voice chat with a teammate (speech in and out), building on dictation.
+- The phone companion lists teammates, shows their computers and approves cards.
+- Inbound triggers: email, webhooks, mentions on social accounts, each mapped to a teammate.
+- Usage page: by you, routines and teammate-to-teammate, per teammate.
+
+## Phase 9: polish
+
+- A run trace per turn (duration, tokens, tool calls, errors, step timeline with replay).
+- Backup models per teammate when one is unavailable.
+
+## How we work (every phase)
+
+- One spec per PR in `specs/`, written before code. Features go through a PR; release chores and
+  site updates go straight to main.
+- One subagent implements, a different one verifies; the lead routes findings and opens the PR.
+- App runs only through the harness: throwaway HOME and CONN_CWD under /tmp, Xvfb, stub ACP agents.
+  Never the real `~/.conn` or real accounts.
+- Docker: only objects labelled `app=conn` that the run made, removed by exact name; never prune.
+- House style: prose comments that explain why, sentence-case copy without "please",
+  "successfully" or "!", existing shadcn components and tokens, light and dark themes.
+- At the end of each PR: update the Status table and the phase notes here.
+
+## Starting a new chat
+
+1. Read this file, then the spec for the phase in progress.
+2. Check the branch: `git log --oneline origin/main..<branch>` and the open PRs.
+3. Subagent ids do not carry over between chats; start a fresh implementer with the spec and the
+   branch, and tell it what the last report said (keep that in the phase notes above).
