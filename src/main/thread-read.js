@@ -25,17 +25,27 @@ function createThreadReader({ sessionsOf, readSession, stampOf }) {
     stampOf,
   });
 
-  return async function threadRead(chat, args = {}) {
+  async function entries(chat) {
     if (typeof chat !== 'string' || !chat) {
       throw new Error('conn_thread_read reads the chat it was started for, and this server was not started for a chat.');
     }
     const { dir, segments } = await sessionsOf(chat);
     if (!segments?.length) throw new Error('This chat has nothing on disk to read yet.');
     const thread = await threads(dir, segments);
-    const all = entriesOf(thread.items, segments.length > 1 ? { providerAt: (i) => providerAt(thread.segments, i) } : {});
+    const carried = new Set(thread.items.filter((it) => it.carried).map((it) => it.id));
+    return entriesOf(thread.items, segments.length > 1 ? { providerAt: (i) => providerAt(thread.segments, i) } : {})
+      .map((e) => (carried.has(e.id) ? { ...e, carried: true } : e));
+  }
+
+  async function threadRead(chat, args = {}) {
+    const all = await entries(chat);
     const res = pick(all, args);
     return answer({ ...res, total: all.length });
-  };
+  }
+  // The same entries unformatted, for the memory review (memory-review.js),
+  // which reads only the person's messages and the teammate's replies.
+  threadRead.entries = entries;
+  return threadRead;
 }
 
 module.exports = { createThreadReader };

@@ -378,6 +378,31 @@ contextBridge.exposeInMainWorld('conn', {
     onOpen: on('routines:open'),
   },
 
+  // Each teammate's memory and its own skills (main/memory.js,
+  // main/teammate-skills.js). onChanged hears { teammate, ids, chat?,
+  // review? } whenever notes change; onSkills { teammate, name }.
+  memory: {
+    entries: (teammate) => ipcRenderer.invoke('memory:entries', { teammate }),
+    counts: () => ipcRenderer.invoke('memory:counts'),
+    add: (teammate, text) => ipcRenderer.invoke('memory:add', { teammate, text }),
+    update: (id, text) => ipcRenderer.invoke('memory:update', { id, text }),
+    remove: (id) => ipcRenderer.invoke('memory:remove', { id }),
+    pin: (id, on) => ipcRenderer.invoke('memory:pin', { id, on }),
+    undo: (items) => ipcRenderer.invoke('memory:undo', { items }),
+    forgetAll: (teammate) => ipcRenderer.invoke('memory:forgetAll', { teammate }),
+    note: (teammate, prefix) => ipcRenderer.invoke('memory:note', { teammate, prefix }),
+    review: (chat, session) => ipcRenderer.invoke('memory:review', { chat, session }),
+    skills: (teammate) => ipcRenderer.invoke('skills:teammate', { teammate }),
+    allSkills: () => ipcRenderer.invoke('skills:all'),
+    readSkill: (teammate, name) => ipcRenderer.invoke('skills:read', { teammate, name }),
+    saveSkill: (teammate, skill) => ipcRenderer.invoke('skills:save', { teammate, skill }),
+    removeSkill: (teammate, name) => ipcRenderer.invoke('skills:remove', { teammate, name }),
+    openSkill: (teammate, name, reveal = false) => ipcRenderer.invoke('skills:open', { teammate, name, reveal }),
+    onChanged: on('memory:changed'),
+    onSkills: on('memory:skills'),
+    onReviewed: on('memory:reviewed'),
+  },
+
   // Each teammate's computer, a desktop in a local container. See
   // main/computers.js. connectInfo answers { url, password } for a running one
   // and null otherwise; the password is new on every start.

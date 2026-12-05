@@ -5,6 +5,7 @@ const { BRIDGE_TOOL } = require('../shared/browser-tools');
 const { computerTool, LOOKS: COMPUTER_LOOKS } = require('../shared/computer-tools');
 const { teamTool } = require('../shared/team-message');
 const { routineTool, LIST: LIST_ROUTINES } = require('../shared/routine-tool');
+const { memoryTool, SAVE_SKILL } = require('../shared/memory-tool');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -157,6 +158,16 @@ function decide(mode, tool, input) {
     return mode === 'ask' ? ask() : ALLOW;
   }
 
+  // Memory (teammates phase 5). The notes are Conn's own, not the project's,
+  // and every save is shown with Undo, so they go in every mode, Plan
+  // included: asking would only teach people to click Allow unread. A skill
+  // is kept in the teammate's own folder in Conn's data dir, never the
+  // project, so it needs no card either; Plan still refuses it, being a
+  // write.
+  const memory = memoryTool(tool);
+  if (memory === SAVE_SKILL) return mode === 'plan' ? deny('plan mode only reads') : ALLOW;
+  if (memory) return ALLOW;
+
   if (mode === 'bypass') return ALLOW;
 
   if (mode === 'plan') {
@@ -195,5 +206,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool, teamTool, routineTool,
+  browserTool, computerTool, teamTool, routineTool, memoryTool,
 };

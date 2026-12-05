@@ -35,6 +35,13 @@ const SUMMARY = {
   create_routine: (i) => i.name,
   update_routine: (i) => i.name || i.id,
   list_routines: nothing,
+  // Never the note's words: a Memory line under the turn says what was
+  // saved, and an export or a tool summary should not repeat the text.
+  remember: nothing,
+  update_memory: (i) => (i.delete ? 'forget' : i.id),
+  list_memories: (i) => i.query,
+  save_skill: (i) => i.name,
+  read_skill: (i) => i.name,
   ExitPlanMode: nothing,
   browser_navigate: (i) => bareUrl(i.url),
   browser_snapshot: nothing,
@@ -105,7 +112,7 @@ function toolLabel(name) {
   return BROWSER_BY_ROUTE.get(bare.slice('browser_'.length)) ?? bare;
 }
 
-const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine']]);
+const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine'], ['remember', 'Remember'], ['update_memory', 'Change memory'], ['list_memories', 'List memories'], ['save_skill', 'Save skill'], ['read_skill', 'Read skill']]);
 
 // What a person calls it: "Screenshot", not browser_screenshot.
 const toolName = (label) =>

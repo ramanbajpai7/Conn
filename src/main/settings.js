@@ -100,6 +100,13 @@ const DEFAULTS = {
     notifyDone: false,
     toldHidden: false,
   },
+  // Teammates' memory (memory.js, memory-review.js). On for everyone; a
+  // teammate's own switch can turn it off for that one. `every` is how many
+  // finished turns in a chat make a review due, 3 to 20.
+  memory: {
+    on: true,
+    every: 6,
+  },
   // Which editor the toolbar button opens. Empty until someone picks one, and
   // ignored if that editor is no longer installed.
   editor: {
@@ -206,6 +213,8 @@ function normalize(raw) {
   // The budget is a count, 0 to PER_HOUR_MAX, whatever a hand edit wrote.
   const perHour = Math.round(Number(out.team.perHour));
   out.team.perHour = Number.isFinite(perHour) ? Math.min(PER_HOUR_MAX, Math.max(0, perHour)) : DEFAULTS.team.perHour;
+  const every = Math.round(Number(out.memory.every));
+  out.memory.every = Number.isFinite(every) ? Math.min(20, Math.max(3, every)) : DEFAULTS.memory.every;
   // Starting at login only means something while background mode is on.
   if (!out.routines.background) out.routines.openAtLogin = false;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;

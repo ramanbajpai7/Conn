@@ -35,6 +35,8 @@ import {
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
 import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../shell/computers-store.js';
+import { getMemoryVersion, loadCounts, memoryCount, skillCount, startMemory, subscribeMemory } from '../shell/memory-store.js';
+import { providerLabel } from '../shell/teammates-store.js';
 import { FixText } from '../shell/computer-screen.jsx';
 
 // Radix will not take an empty string as an item's value, and empty is what
@@ -59,6 +61,9 @@ function blank() {
     // Settled once Docker has answered: on where it can run, off where not.
     computer: null,
     lead: false,
+    // Memory and Learn from chats (phase 5), both on by default on every agent.
+    memory: true,
+    review: true,
   };
 }
 
@@ -150,6 +155,7 @@ function EditorDialog({ editing }) {
     const body = {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead,
+      memory: form.memory !== false, review: form.review !== false,
       // Docker being away today does not take the computer off a teammate
       // that had one; only the switch does.
       computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
@@ -366,6 +372,8 @@ function EditorDialog({ editing }) {
               onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
           </Field>
 
+          <MemoryRow form={form} set={set} editing={editing} />
+
           <Field orientation="horizontal" data-disabled={docker?.ok === false || undefined} className="items-start gap-3">
             <Switch
               id="teammate-computer"
@@ -418,5 +426,66 @@ function EditorDialog({ editing }) {
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* What Learn from chats does on this agent: which model reads the chat, and
+   whether the agent keeps that short session anywhere. */
+function reviewWords(provider) {
+  const name = providerLabel(provider);
+  if (provider === 'claude') return 'Every few turns, Conn asks Claude\'s smallest model (Haiku) what is worth remembering from the chat. Nothing is added to Claude\'s history.';
+  if (provider === 'codex') return 'Every few turns, Conn asks Codex\'s smallest model what is worth remembering from the chat, on a thread Codex does not keep.';
+  return `Every few turns, Conn asks ${name}, on the same model as the chat, what is worth remembering. ${name} may keep that short session in its own history; Conn's lists leave it out.`;
+}
+
+/* The Memory row: notes on or off for this teammate, Learn from chats (the
+   review pass), and the counts, a link to the list in the Profile. The list
+   itself lives there, beside the chat, not in this form. */
+function MemoryRow({ form, set, editing }) {
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  useEffect(() => { startMemory(); loadCounts(); }, []);
+  const on = form.memory !== false;
+  const memories = editing ? memoryCount(editing.id) : 0;
+  const skills = editing ? skillCount(editing.id) : 0;
+  const counts = `${memories} ${memories === 1 ? 'memory' : 'memories'} · ${skills} ${skills === 1 ? 'skill' : 'skills'}`;
+  return (
+    <div data-slot="teammate-memory-row" className="flex flex-col gap-3">
+      <Field orientation="horizontal" className="items-start gap-3">
+        <Switch
+          id="teammate-memory"
+          checked={on}
+          onCheckedChange={(v) => set('memory')(v === true)}
+          className="mt-0.5" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel htmlFor="teammate-memory">Memory</FieldLabel>
+            {editing ? (
+              <button
+                type="button"
+                data-slot="teammate-memory-counts"
+                className="cursor-pointer text-[12px] text-fg-3 underline-offset-2 hover:text-fg-2 hover:underline"
+                onClick={() => { closeEditor(); window.connChat?.profile?.(editing.id, 'memory'); }}>
+                {counts}
+              </button>
+            ) : (
+              <span data-slot="teammate-memory-counts" className="text-[12px] text-fg-3">{counts}</span>
+            )}
+          </div>
+          <p className="text-muted-foreground text-[12px]">Keeps short notes across chats: your preferences, decisions, where things live. Kept on this computer.</p>
+        </div>
+      </Field>
+      <Field orientation="horizontal" data-disabled={!on || undefined} className="items-start gap-3">
+        <Switch
+          id="teammate-review"
+          checked={on && form.review !== false}
+          disabled={!on}
+          onCheckedChange={(v) => set('review')(v === true)}
+          className="mt-0.5" />
+        <div className="flex flex-col gap-0.5">
+          <FieldLabel htmlFor="teammate-review">Learn from chats</FieldLabel>
+          <p className="text-muted-foreground text-[12px]">{reviewWords(form.provider)}</p>
+        </div>
+      </Field>
+    </div>
   );
 }

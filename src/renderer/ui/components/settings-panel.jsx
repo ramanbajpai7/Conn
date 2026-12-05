@@ -668,6 +668,41 @@ function TeamPrefs({ settings, set }) {
   );
 }
 
+/* Teammates' memory (phase 5). Off for everyone: no memory tools, no notes
+   sent, no reviews; the lists stay in each Profile. The review cadence is
+   counted in finished turns per chat. */
+const EVERY = [['3', '3 turns'], ['6', '6 turns'], ['10', '10 turns'], ['20', '20 turns']];
+function MemoryPrefs({ settings, set }) {
+  const memory = settings.memory || { on: true, every: 6 };
+  const every = String(memory.every ?? 6);
+  return (
+    <Section title="Memory" note="Each teammate keeps short notes across chats, in its own words, and is told them at the start of each new chat. They stay on this computer; the Profile lists them.">
+      <Row
+        label="Teammates keep notes across chats"
+        hint="Off, no teammate saves or is told its notes, and no chat is reviewed. The notes already saved stay in each Profile.">
+        <Switch
+          data-slot="memory-on"
+          checked={memory.on !== false}
+          onCheckedChange={(on) => set({ memory: { on } })} />
+      </Row>
+      <Row
+        label="Review chats every"
+        hint="After this many finished turns in a chat, the teammate's own agent reads them on its smallest model and saves what is worth keeping. A teammate's Learn from chats switch turns this off for it.">
+        <Select value={EVERY.some(([v]) => v === every) ? every : '6'} onValueChange={(v) => set({ memory: { every: Number(v) } })} disabled={memory.on === false}>
+          <SelectTrigger data-slot="memory-every" aria-label="Review chats every" className="w-[120px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {EVERY.map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Row>
+    </Section>
+  );
+}
+
 function Notifications({ settings, set }) {
   return (
     <Section title="While Conn is in the background">
@@ -1451,6 +1486,7 @@ export function SettingsPanel({ section, ...props }) {
       )}
       {section === 'permissions' && <PermissionRules />}
       {section === 'team' && <TeamPrefs {...props} />}
+      {section === 'team' && <MemoryPrefs {...props} />}
       {section === 'chat' && <ChatPrefs {...props} />}
       {section === 'chat' && <DictationPrefs {...props} />}
       {section === 'chat' && <HiddenChats />}

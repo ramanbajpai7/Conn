@@ -442,6 +442,9 @@ function createTeamMessages({
 
     // What the turn running in a chat is for. The routine tools read it.
     originOf: (chat) => origins.get(chat) || null,
+    // One ledger entry, copied: the memory tools name the sender of the
+    // message a note was saved in answer to.
+    entry: (id) => (byId(id) ? { ...byId(id) } : null),
     pauses: () => [...pauses.values()],
   };
 }

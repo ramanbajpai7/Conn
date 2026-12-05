@@ -7,6 +7,7 @@ const { typedText } = require('../shared/handoff');
 const { splitInstructions } = require('../shared/teammate');
 const { splitTeamMessage } = require('../shared/team-message');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
+const { memoryTool, LINE_TOOLS: MEMORY_LINE_TOOLS } = require('../shared/memory-tool');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const squash = (t) => String(t).replace(/\s+/g, ' ').trim();
@@ -44,7 +45,16 @@ function nestMessage(text) {
 const TICK = { completed: 'x', in_progress: ' ', pending: ' ' };
 const todoLine = (t) => `- [${TICK[t.status] || ' '}] ${t.content}${t.status === 'in_progress' ? ' (in progress)' : ''}`;
 
+/* A note saved, changed or forgotten exports as its Memory line, never its
+   words: an export leaves the machine, and the notes are kept on it. */
+const memoryLine = (b, failed) => {
+  if (failed) return '- Memory: not saved';
+  if (memoryTool(b.name) === 'update_memory') return b.input?.delete ? '- Memory: 1 forgotten' : '- Memory: 1 updated';
+  return '- Memory: 1 saved';
+};
+
 const toolLine = (b, failed) => {
+  if (MEMORY_LINE_TOOLS.has(memoryTool(b.name))) return memoryLine(b, failed);
   const summary = toolSummary(toolLabel(b.name), b.input).replace(/`/g, "'");
   return `- ${toolName(toolLabel(b.name))}${summary ? ` \`${summary}\`` : ''}${failed ? ' (failed)' : ''}`;
 };

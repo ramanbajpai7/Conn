@@ -14,6 +14,7 @@ import { idOf, splitTeamMessage, teamTool } from '../../../shared/team-message.j
 import { splitRoutine } from '../../../shared/routine.js';
 import { splitInstructions } from '../../../shared/teammate.js';
 import { toolText } from '@/lib/tools';
+import { idsOf as memoryIdsOf } from '../../../shared/memory-tool.js';
 
 // Heard by the transcript: draw back to `id` if it is above the rows on
 // screen, scroll `selector` into view, and say through `done` whether it was
@@ -104,4 +105,26 @@ export function openRun(run) {
   const side = { chat: run.chat, session: run.session, teammate: run.teammate, dir: teammateById(run.teammate)?.dir, label: run.name };
   return jump(side, (items) => items.find((it) => it.kind === 'user' && runIdOf(it) === run.id)?.id || null,
     () => `[data-routine-run="${CSS.escape(run.id)}"]`);
+}
+
+/* A note's chat, at the Memory line that stands for it, from the Profile's
+   "From this chat" link. The line carries the ids of the notes it counts,
+   which is how it is found whichever agent saved the note. */
+export function openMemory(m) {
+  const src = m?.deleted ? m.was?.source : m?.source;
+  if (!src || (!src.chat && !src.session)) {
+    toast('That chat is gone', 'It was deleted, or its folder is no longer there.');
+    return undefined;
+  }
+  const mate = teammateById(m.teammate);
+  const side = { chat: src.chat, session: src.session, teammate: m.teammate, dir: mate?.dir, label: mate?.name };
+  const selector = () => `[data-memory-ids~="${CSS.escape(m.id)}"]`;
+  return jump(side, (items) => {
+    if (src.kind === 'review' && src.item && items.some((it) => it.id === src.item)) return src.item;
+    // The call itself draws no row, so the message that opened its turn is
+    // what the transcript draws back to; the selector finds the line.
+    const at = items.findIndex((it) => it.kind === 'tool' && memoryIdsOf(toolText(it.output)).includes(m.id));
+    if (at >= 0) return items.slice(0, at).findLast((it) => it.kind === 'user' && !it.parent)?.id || items[at].id;
+    return src.item && items.some((it) => it.id === src.item) ? src.item : null;
+  }, selector);
 }

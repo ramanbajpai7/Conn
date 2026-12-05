@@ -45,7 +45,31 @@ function override(project) {
   try { return fs.readFileSync(path.join(path.dirname(project), 'script.txt'), 'utf8'); } catch { return null; }
 }
 
+// The system text of a request, whichever shape the CLI sent it in.
+const systemOf = (body) => (typeof body?.system === 'string' ? body.system
+  : (body?.system || []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n'));
+
+// Conn's memory review starts its system text with this line
+// (src/shared/memory.js). The CLI may put its own lines ahead of it.
+const REVIEW_MARKER = 'Conn memory review';
+const isReview = (system) => system.split('\n').some((l) => l.trim() === REVIEW_MARKER);
+
+/* A memory review is answered with `<session>/review.txt` when it exists, so
+   a test can say what the review proposes, else with nothing to save. */
+function review(project) {
+  try { return fs.readFileSync(path.join(path.dirname(project), 'review.txt'), 'utf8').trim(); } catch { return '{"add":[],"replace":[]}'; }
+}
+
+function note(project, name, line) {
+  try { fs.appendFileSync(path.join(path.dirname(project), name), line); } catch {}
+}
+
 export function reply(body, project) {
+  const system = systemOf(body);
+  if (isReview(system)) {
+    note(project, 'api.log', `review model=${body?.model || ''}\n`);
+    return { text: review(project), delay: 0 };
+  }
   const messages = body?.messages || [];
   let done = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -92,6 +116,8 @@ export function serve({ project, port = 0 } = {}) {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(/count_tokens/.test(req.url) ? J({ input_tokens: 10 }) : '{}');
       }
+      // What every session was told, so a test can read it back.
+      if (body) note(project, 'system.log', `---\n${systemOf(body)}\n`);
       const step = reply(body, project);
       n += 1;
       const send = () => {

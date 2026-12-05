@@ -49,6 +49,7 @@ const BINDINGS = [
   { id: 'schedule', command: 'schedule', label: 'Open schedule', category: 'View', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'newRoutine', command: 'newRoutine', label: 'New routine', category: 'Chat', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'pauseRoutines', command: 'pauseRoutines', label: 'Pause routines', category: 'Chat', keys: '', owner: 'renderer', scope: 'app', steal: true },
+  { id: 'reviewMemory', command: 'reviewMemory', label: 'Review this chat for memories', category: 'Chat', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'theme', command: 'theme', label: 'Light or dark', category: 'View', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'appearance', command: 'appearance', label: 'Theme and appearance', category: 'View', keys: '', owner: 'renderer', scope: 'app', steal: true },
 
