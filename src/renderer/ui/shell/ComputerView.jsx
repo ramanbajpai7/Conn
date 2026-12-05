@@ -1,4 +1,4 @@
-/* The Screen tab: the desktop of the teammate whose chat is on screen, live,
+/* The Computer tab: the desktop of the teammate whose chat is on screen, live,
    through noVNC.
 
    It is HTML, a canvas noVNC draws into, so unlike the preview there is no
@@ -13,7 +13,7 @@
    put to sleep under someone watching it. */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  EllipsisIcon, HandIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PowerIcon, RotateCcwIcon, SquareTerminalIcon, TriangleAlertIcon,
+  EllipsisIcon, Maximize2Icon, MonitorIcon, MousePointer2Icon, MonitorOffIcon, MoonIcon, PowerIcon, RotateCcwIcon, SquareTerminalIcon, TriangleAlertIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ import {
   getTeammatesVersion, openEditor, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
 import {
-  checkDocker, computerOf, getComputersVersion, loadComputer, restart, setControl, sleep, subscribeComputers, wake,
+  checkDocker, computerOf, getComputersVersion, loadComputer, openViewer, restart, setControl, sleep, subscribeComputers, wake,
 } from './computers-store.js';
 
 const subscribeTop = (fn) => {
@@ -50,7 +50,7 @@ function Bar({ mate, st }) {
   return (
     <div
       data-slot="computer-bar"
-      className={cn('flex h-9 shrink-0 items-center gap-1.5 border-b px-2.5', control && 'bg-primary/5')}>
+      className={cn('flex h-9 shrink-0 items-center gap-1.5 border-b border-line px-2.5', control && 'bg-primary/5')}>
       <span className={cn('size-2 shrink-0 rounded-full bg-muted-foreground/40', DOT[st.state])} />
       <span data-slot="computer-status" className={cn('min-w-0 flex-1 truncate text-xs', control ? 'font-medium text-foreground' : 'text-muted-foreground')}>
         {label}
@@ -60,10 +60,16 @@ function Bar({ mate, st }) {
         <Button size="xs" onClick={() => setControl(mate.id, false)}>Hand back</Button>
       ) : (
         <Button size="xs" variant="outline" onClick={() => setControl(mate.id, true)} title={`Use ${mate.name}'s computer yourself`}>
-          <HandIcon />
+          <MousePointer2Icon />
           Take control
         </Button>
       ))}
+      {['running', 'sleeping', 'absent', 'starting'].includes(st.state) && (
+        <Button size="xs" variant="ghost" className="text-muted-foreground" title="Open it large, over the window" onClick={() => openViewer(mate.id)}>
+          <Maximize2Icon />
+          Open viewer
+        </Button>
+      )}
       {running && (
         <Button size="xs" variant="ghost" className="text-muted-foreground" title="Put the computer to sleep. Its files are kept." onClick={() => sleep(mate.id)}>
           <MoonIcon />

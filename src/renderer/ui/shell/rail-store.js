@@ -16,7 +16,7 @@
    of their folder, whole and one click away. */
 'use strict';
 
-import { keepRailOpen } from './chat-attention.js';
+import { keepRailOpen, railBadge } from './chat-attention.js';
 import { teammateById, teammatesState } from './teammates-store.js';
 
 const state = {
@@ -317,6 +317,21 @@ export function teammateChats(id) {
     for (const row of rows(folder.dir, folder.sessions)) if (row.teammate === id) out.push(row);
   }
   return out.sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+/* What a teammate is doing, from its chats: waiting on you beats working,
+   which beats a failed run, which beats finished while you were away. The
+   same states a chat row shows. */
+export function teammateState(chats) {
+  const waiting = chats.find((c) => c.activity?.state === 'waiting' || c.waiting);
+  if (waiting) return { state: 'waiting', chat: waiting };
+  const busy = chats.find((c) => railBadge(c)?.tone === 'busy');
+  if (busy) return { state: 'working', chat: busy };
+  const failed = chats.find((c) => c.failed);
+  if (failed) return { state: 'failed', chat: failed };
+  const finished = chats.find((c) => c.activity?.state === 'finished');
+  if (finished) return { state: 'finished', chat: finished };
+  return { state: 'idle', chat: null };
 }
 
 // Whether a row is one the person has put away. Keyed on the session id, which

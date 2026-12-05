@@ -150,8 +150,8 @@ try {
   check('the fix shows no raw backticks', !/`/.test(await inPage(`document.querySelector('[data-slot=computer-card]')?.innerText || ''`)));
   await snap('panel-unavailable');
   await command('screen', true);
-  const opened = await until(async () => (await tabs()).some((t) => /Screen/.test(t)), 8000);
-  check('the Screen tab opens beside it', !!opened && (await titles())[1] === 'Screen', await titles());
+  const opened = await until(async () => (await tabs()).some((t) => /Computer/.test(t)), 8000);
+  check('the Computer tab opens beside it', !!opened && (await titles())[1] === 'Computer', await titles());
 
   // (b) Docker away: the reason and the fix, and a way to look again.
   const away = await until(async () => /Docker is not running/.test(await view()), 10000);
@@ -333,8 +333,8 @@ try {
   await click(s, 'css=[data-slot=computer-thumb]');
   const viewing = await until(() => inPage(`document.querySelector('[data-slot=computer-viewer-screen]')?.dataset.link === 'live'`), 15000);
   check('the thumbnail opens the large viewer, live', !!viewing);
-  const cover = await inPage(`(() => { const v = document.querySelector('[data-slot=computer-viewer]').getBoundingClientRect(); const a = document.querySelector('section#agent').getBoundingClientRect(); const r = document.querySelector('section#right').getBoundingClientRect(); return { v: [v.left, v.top, v.right, v.bottom].map(Math.round), want: [Math.min(a.left, r.left), Math.min(a.top, r.top), Math.max(a.right, r.right), Math.max(a.bottom, r.bottom)].map(Math.round) }; })()`);
-  check('it covers the chat and the column', J(cover.v) === J(cover.want), cover);
+  const cover = await inPage(`(() => { const v = document.querySelector('[data-slot=computer-viewer]').getBoundingClientRect(); return { v: [v.left, v.top, v.right, v.bottom].map(Math.round), want: [0, 0, innerWidth, innerHeight] }; })()`);
+  check('it covers the whole window', J(cover.v) === J(cover.want), cover);
   check('its pill says Watching, with Take control', /Watching/.test(await inPage(`document.querySelector('[data-slot=viewer-pill]')?.innerText || ''`)) && /Take control/.test(await inPage(`document.querySelector('[data-slot=viewer-pill]')?.innerText || ''`)));
   await snap('viewer');
   await click(s, 'css=[data-slot=viewer-close]');
@@ -354,9 +354,9 @@ try {
   const width = await inPage('innerWidth');
   check('the preview is parked while the viewer is up', parked && parked.x >= width, { parked, width });
   // Take control from the pill: a click lands where it was aimed.
-  await click(s, 'css=[data-slot=viewer-pill] button');
+  await click(s, 'css=[data-slot=viewer-pill] button:last-child');
   const pillControl = await until(() => inPage(`!!document.querySelector('[data-slot=viewer-pill]')?.dataset.control`), 5000);
-  check('Take control in the pill gives you control', !!pillControl && /You have control/.test(await inPage(`document.querySelector('[data-slot=viewer-pill]').innerText`)));
+  check('Take control in the pill gives you control', !!pillControl && /You have control/.test(await inPage(`document.querySelector('[data-slot=viewer-banner]')?.innerText || ''`)));
   check('main agrees', (await inPage(`window.conn.computers.status(${J(ada.id)})`))?.control === true);
   const vaim = await inPage(`(() => {
     const c = document.querySelector('[data-slot=computer-viewer-screen] canvas').getBoundingClientRect();

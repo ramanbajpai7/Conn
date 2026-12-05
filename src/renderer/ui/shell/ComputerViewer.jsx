@@ -1,28 +1,31 @@
-/* The large viewer: a teammate's computer over the chat and the right column,
-   opened from the teammate panel's picture. The rail and the title bar stay
-   where they are, so the window still says where you are and the rail still
-   switches chats (which closes this).
+/* The large viewer: a teammate's computer over the whole window, opened from
+   the Profile's Computer card or the Computer tab. A dark frame in either
+   theme (it carries the dark tokens itself), the screen inset in it, and the
+   window's own buttons in its header, since it covers the ones on the sheet.
 
-   The preview is a native view painted above this document, and this sits
-   where it would be, so it is parked while the viewer is open and comes back
-   in its box when it shuts (app.js parkPreview, under its own name so a dialog
-   opening and closing meanwhile does not bring it back early).
+   The preview is a native view painted above this document, so it is parked
+   while the viewer is open and comes back in its box when it shuts (app.js
+   parkPreview, under its own name so a dialog opening and closing meanwhile
+   does not bring it back early).
 
    Opening it is asking to see the computer, so one that is asleep wakes, and
    while it is open it counts as watching, so main never puts it to sleep
    under you. Along the bottom, a pill says whether you are watching or have
    control, with the other one a click away. Esc or the collapse button shuts
-   it. */
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { HandIcon, Minimize2Icon, MonitorOffIcon, MoonIcon, PowerIcon, RotateCcwIcon, TriangleAlertIcon } from 'lucide-react';
+   it; control is main's and stays with you after it shuts, until you hand
+   it back. */
+import { useEffect, useSyncExternalStore } from 'react';
+import {
+  EyeIcon, Minimize2Icon, MinusIcon, MonitorOffIcon, MoonIcon, MousePointer2Icon, PowerIcon, RotateCcwIcon, SquareIcon, TriangleAlertIcon, XIcon,
+} from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
-import { TeammateAvatar } from '@/components/teammate-avatar';
+import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { parkPreview } from '../../app.js';
-import { DOT, FixText, Screen, buildLine } from './computer-screen.jsx';
+import { DOT, FixText, SCREEN_SIZE, Screen, buildLine } from './computer-screen.jsx';
 import {
   getTeammatesVersion, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
@@ -34,57 +37,47 @@ const WORD = {
   running: 'Awake',
   sleeping: 'Asleep',
   starting: 'Starting',
-  building: 'Building',
+  building: 'Starting',
   unavailable: 'Unavailable',
   error: 'Stopped',
-  absent: 'Off',
+  absent: 'Asleep',
 };
 
-/* Where the chat and the column are, as one box. Read off the DOM rather than
-   fixed to the window so the rail and the title bar stay in view, and kept up
-   to date while the window or the splitters move. */
-function useContentBox(on) {
-  const [box, setBox] = useState(null);
-  useLayoutEffect(() => {
-    if (!on) return undefined;
-    const parts = () => ['section#agent', 'section#right'].map((s) => document.querySelector(s)).filter(Boolean);
-    const measure = () => {
-      const rects = parts().map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-      if (!rects.length) return setBox(null);
-      const left = Math.min(...rects.map((r) => r.left));
-      const top = Math.min(...rects.map((r) => r.top));
-      const right = Math.max(...rects.map((r) => r.right));
-      const bottom = Math.max(...rects.map((r) => r.bottom));
-      setBox((b) => (b && b.left === left && b.top === top && b.width === right - left && b.height === bottom - top
-        ? b : { left, top, width: right - left, height: bottom - top }));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    for (const el of parts()) ro.observe(el);
-    addEventListener('resize', measure);
-    return () => { ro.disconnect(); removeEventListener('resize', measure); };
-  }, [on]);
-  return box;
-}
+// The window's own buttons, since the viewer covers the ones on the sheet.
+const winAction = (action) => () => window.conn.win.action(action);
+const HEAD_BUTTON = 'size-7 rounded-full text-fg-2 hover:bg-hover hover:text-fg [&_svg]:size-[15px]';
 
+/* Watching | Take control. The side you are on is filled; the other is a
+   click away. Watching, while you have control, is how you hand it back, so
+   it answers to that name too. */
 function Pill({ mate, control, disabled }) {
+  const seg = 'flex h-8 cursor-pointer items-center gap-[7px] rounded-full px-3.5 text-[13px] font-medium text-fg-2 outline-none transition-colors hover:text-fg focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none [&_svg]:size-3.5';
   return (
     <div
       data-slot="viewer-pill"
       data-control={control || undefined}
-      className="pointer-events-auto flex items-center gap-1 rounded-full border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-md">
-      <span className={cn('flex items-center gap-1.5 px-3 text-xs', control ? 'font-medium text-foreground' : 'text-muted-foreground')}>
-        <span className={cn('size-1.5 rounded-full', control ? 'bg-primary' : 'bg-working')} />
-        {control ? 'You have control' : 'Watching'}
-      </span>
-      {control ? (
-        <Button size="sm" className="h-7 rounded-full px-3 text-xs" onClick={() => setControl(mate.id, false)}>Hand back</Button>
-      ) : (
-        <Button size="sm" variant="secondary" className="h-7 rounded-full px-3 text-xs" disabled={disabled} title={`Use ${mate.name}'s computer yourself`} onClick={() => setControl(mate.id, true)}>
-          <HandIcon />
-          Take control
-        </Button>
-      )}
+      className="pointer-events-auto flex gap-0.5 rounded-full border border-line-2 bg-raised p-[3px] shadow-[0_10px_30px_rgb(0_0_0/.5)]">
+      <button
+        type="button"
+        aria-pressed={!control}
+        aria-label={control ? 'Hand back' : 'Watching'}
+        title={control ? `Hand the computer back to ${mate.name}` : 'You are watching'}
+        disabled={disabled}
+        className={cn(seg, !control && 'bg-fg text-sheet hover:text-sheet')}
+        onClick={() => { if (control) setControl(mate.id, false); }}>
+        <EyeIcon />
+        Watching
+      </button>
+      <button
+        type="button"
+        aria-pressed={control}
+        title={control ? 'You have control' : `Use ${mate.name}'s computer yourself`}
+        disabled={disabled}
+        className={cn(seg, control && 'bg-primary text-primary-foreground hover:text-primary-foreground')}
+        onClick={() => { if (!control) setControl(mate.id, true); }}>
+        <MousePointer2Icon />
+        Take control
+      </button>
     </div>
   );
 }
@@ -154,7 +147,6 @@ export default function ComputerViewer() {
   const st = (open && computerOf(id)) || { state: 'absent' };
   const running = st.state === 'running';
   const control = running && !!st.control;
-  const box = useContentBox(open);
 
   // A viewer for a teammate who is gone, or whose chat is no longer the one
   // on screen, has nothing left to sit over.
@@ -196,49 +188,63 @@ export default function ComputerViewer() {
     return () => removeEventListener('keydown', onKey);
   }, [open, control]);
 
-  if (!open || !box) return null;
+  if (!open) return null;
   const busy = running && st.busy && st.busy !== id ? teammateById(st.busy) : null;
 
   return (
     <div
       data-slot="computer-viewer"
       data-state={st.state}
+      data-theme="dark"
       role="region"
       aria-label={`${mate.name}'s computer`}
-      style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
-      className="fixed z-40 flex flex-col bg-background/97 backdrop-blur-sm">
-      <header className="flex h-11 shrink-0 items-center gap-2.5 border-b px-3">
-        <TeammateAvatar teammate={mate} size={22} />
+      style={tintStyle(mate)}
+      className="fixed inset-0 z-40 bg-ground text-fg animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+      <header data-drag className="flex h-[52px] items-center gap-2.5 pr-3 pl-5">
+        <TeammateAvatar teammate={mate} size={24} />
         <span className="truncate font-medium text-[13px]">{mate.name}'s computer</span>
-        <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
-          <span className={cn('size-1.5 rounded-full bg-muted-foreground/40', DOT[st.state])} />
+        <span data-slot="viewer-state" className="flex items-center gap-1.5 text-[12.5px] text-fg-3">
+          <span className={cn('size-[7px] rounded-full bg-fg-3', DOT[st.state])} />
           {WORD[st.state] || st.state}
+          {running && <span> · {SCREEN_SIZE}</span>}
           {busy && <span data-slot="viewer-busy"> · In use by {busy.name}</span>}
         </span>
         <span className="flex-1" />
-        <span className="hidden text-muted-foreground text-xs sm:inline">{control ? '' : 'Esc to close'}</span>
+        <span className="mr-2 hidden text-[12px] text-fg-3 sm:inline">{control ? '' : 'Esc to close'}</span>
         <Button
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
           data-slot="viewer-close"
-          className="text-muted-foreground"
-          title="Back to the chat"
-          aria-label="Back to the chat"
+          className={HEAD_BUTTON}
+          title="Back to the panel"
+          aria-label="Back to the panel"
           onClick={closeViewer}>
           <Minimize2Icon />
         </Button>
+        <span className="w-3" />
+        <Button size="icon-xs" variant="ghost" className={HEAD_BUTTON} title="Minimize" onClick={winAction('minimize')}><MinusIcon /></Button>
+        <Button size="icon-xs" variant="ghost" className={HEAD_BUTTON} title="Maximize" onClick={winAction('maximize')}><SquareIcon /></Button>
+        <Button size="icon-xs" variant="ghost" className={cn(HEAD_BUTTON, 'hover:bg-destructive hover:text-white')} title="Close" onClick={winAction('close')}><XIcon /></Button>
       </header>
-      <div className="relative flex min-h-0 flex-1 flex-col p-4 pb-16">
+      <div
+        className={cn(
+          'absolute inset-x-[48px] top-[52px] bottom-[76px] flex flex-col overflow-hidden rounded-[14px] shadow-[0_0_0_1px_hsl(var(--line))] transition-shadow motion-reduce:transition-none',
+          control && 'shadow-[0_0_0_2px_hsl(var(--primary))]',
+        )}>
         {running ? (
-          <Screen id={id} port={st.port} control={control} slot="computer-viewer-screen" className="rounded-lg border bg-black/80" />
+          <Screen id={id} port={st.port} control={control} slot="computer-viewer-screen" className="bg-black" />
         ) : (
           <Waiting mate={mate} st={st} />
         )}
-        {running && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-            <Pill mate={mate} control={control} />
-          </div>
+        {control && (
+          <span data-slot="viewer-banner" className="pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/80 px-3 py-1.5 text-[12px] text-white backdrop-blur-sm">
+            <MousePointer2Icon className="size-3" />
+            You have control. {mate.name} is paused until you hand back.
+          </span>
         )}
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-[22px] flex justify-center">
+        <Pill mate={mate} control={control} disabled={!running} />
       </div>
     </div>
   );

@@ -4,25 +4,30 @@
 // from under the agent; Take control is how they get the page back on purpose.
 //
 // Once the page is theirs the view shrinks to the pill at the bottom of the
-// page, so the page takes every click again and the pill hands it back.
+// page, so the page takes every click again and Watching hands it back.
 const bar = document.getElementById('bar');
 const who = document.getElementById('who');
 const take = document.getElementById('take');
 const give = document.getElementById('give');
 
-take.addEventListener('click', () => window.connOverlay.take());
-give.addEventListener('click', () => window.connOverlay.handBack());
+const human = () => document.body.dataset.mode === 'human';
+take.addEventListener('click', () => { if (!human()) window.connOverlay.take(); });
+give.addEventListener('click', () => { if (human()) window.connOverlay.handBack(); });
 
 window.connOverlay.onState(({ caption, mode, theme, brand }) => {
   const root = document.documentElement;
   root.dataset.theme = theme === 'light' ? 'light' : 'dark';
   if (brand) root.style.setProperty('--brand', brand);
   else root.style.removeProperty('--brand');
-  const human = mode === 'human';
-  document.body.dataset.mode = human ? 'human' : 'agent';
-  who.textContent = human ? 'You have control' : caption;
-  take.hidden = human;
-  give.hidden = !human;
+  const yours = mode === 'human';
+  document.body.dataset.mode = yours ? 'human' : 'agent';
+  // Yours, the filled Take control says it, and the pill stays narrow.
+  who.textContent = yours ? '' : caption;
+  who.hidden = yours;
+  take.setAttribute('aria-pressed', String(yours));
+  give.setAttribute('aria-pressed', String(!yours));
+  give.title = yours ? 'Hand back to the agent' : 'You are watching';
+  give.setAttribute('aria-label', yours ? 'Hand back to the agent' : 'Watching');
 });
 
 // A scroll or click that went nowhere shows the pill and points at it.

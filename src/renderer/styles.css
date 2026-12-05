@@ -236,6 +236,12 @@ kbd {
 #sheet [data-drag] { -webkit-app-region: drag; }
 #sheet [data-drag] :is(button, input, textarea, select, a, [role="button"], [role="tab"], [role="combobox"], [contenteditable]) { -webkit-app-region: no-drag; }
 
+/* The computer viewer covers the window, ground and all, so it takes the
+   drag back everywhere but its header. */
+[data-slot="computer-viewer"] { -webkit-app-region: no-drag; }
+[data-slot="computer-viewer"] [data-drag] { -webkit-app-region: drag; }
+[data-slot="computer-viewer"] [data-drag] button { -webkit-app-region: no-drag; }
+
 /* The window buttons float over the sheet's top right, so whichever header is
    rightmost there leaves them room: the side panel's strip while it is open,
    the chat's header (or a page's) while it is shut. */

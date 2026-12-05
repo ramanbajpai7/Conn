@@ -57,6 +57,7 @@ import { shortPath, useProject } from '../useProject.js';
 import {
   activeKey, activeProject, canMarkDone, doneOpen, forgetPin, getRailVersion, grouped, isDone, isPinned, isProjectPinned, isSaved, markAllDone, markDone,
   pinChat, pinProject, projectOpen, railFilter, refreshRail, relative, setDoneOpen, setProjectOpen, setRailFilter, subscribeRail, teammateChats, teammateLatest,
+  teammateState,
 } from './rail-store';
 import { toast } from './toast';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
@@ -105,21 +106,6 @@ function useRail() {
 
 // The pinned strip holds this many; a fifth pin waits for a free place.
 const PIN_MAX = 4;
-
-/* What a teammate is doing, from its chats: waiting on you beats working,
-   which beats a failed run, which beats finished while you were away. The
-   same states a chat row shows. */
-function teammateState(chats) {
-  const waiting = chats.find((c) => c.activity?.state === 'waiting' || c.waiting);
-  if (waiting) return { state: 'waiting', chat: waiting };
-  const busy = chats.find((c) => railBadge(c)?.tone === 'busy');
-  if (busy) return { state: 'working', chat: busy };
-  const failed = chats.find((c) => c.failed);
-  if (failed) return { state: 'failed', chat: failed };
-  const finished = chats.find((c) => c.activity?.state === 'finished');
-  if (finished) return { state: 'finished', chat: finished };
-  return { state: 'idle', chat: null };
-}
 
 /* A teammate's newest chat, wherever it ran. One in a folder the window has
    not got is reached by opening that folder first; the rail then lists it,
