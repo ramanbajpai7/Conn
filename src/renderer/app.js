@@ -834,6 +834,11 @@ export function runCommand(name, arg) {
     case 'usage': return window.connChat?.usage?.();
     case 'runPipeline': return window.connPipelines?.open();
     case 'pipelines': return window.connChat?.pipelines?.(arg);
+    // Routines (teammates phase 4): the Schedule page, a new routine, and
+    // Pause routines, which toggles.
+    case 'schedule': return window.connChat?.schedule?.(arg);
+    case 'newRoutine': return window.connChat?.newRoutine?.();
+    case 'pauseRoutines': return window.connChat?.pauseRoutines?.();
     case 'board':
       if (arg === true) return window.connChat?.board?.(true);
       if (arg === false) return window.connChat?.board?.(false);

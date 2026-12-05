@@ -62,6 +62,7 @@ import {
 import { toast } from './toast';
 import { LeadChip, ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
+import { getRoutinesVersion, loadRoutines, runOfChat, subscribeRoutines, teammateRoutines } from './routines-store.js';
 import { andList } from '../../../shared/team-message.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -186,6 +187,7 @@ function TeammateMenu({ teammate, onDelete, pinFull }) {
 function TeammateRow({ teammate, current, onDelete, pinFull }) {
   useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
   useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
+  useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open, so
   // the row still says when it last spoke and what it said.
@@ -201,9 +203,12 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
   const incoming = idle ? waitingFor(teammate.id) : null;
   const teamLine = owed.length ? `Waiting on ${andList(owed)}`
     : incoming ? `${incoming.kind === 'reply' ? 'Reply from' : 'Message from'} ${incoming.from?.label || 'a teammate'}` : '';
+  // A routine run going in one of its chats, said before the first output.
+  const run = chats.map((c) => runOfChat(c.key)).find(Boolean) || null;
+  const runLine = run ? `Routine: ${run.name}` : '';
   const line = (state === 'working' || state === 'waiting') && loud?.activity?.line
     ? loud.activity.line
-    : teamLine || latest?.reply || latest?.title || runsOn(teammate);
+    : runLine || teamLine || latest?.reply || latest?.title || runsOn(teammate);
 
   return (
     <ContextMenu>
@@ -351,7 +356,18 @@ function bytes(n) {
    folders they ran in, as plain chats, so the question says that. A teammate
    with a computer is asked about that too, with what its home holds; the
    default keeps it, because a home is files nobody can get back. */
+/* The routines that go with a teammate, named, so deleting one is not a
+   surprise the next morning. */
+function routinesGone(teammate) {
+  const mine = teammate ? teammateRoutines(teammate.id) : [];
+  if (!mine.length) return null;
+  const names = mine.map((r) => `"${r.name}"`);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return <span data-slot="teammate-routines-gone"> {mine.length === 1 ? 'Its routine' : `Its ${mine.length} routines`} {list} {mine.length === 1 ? 'is' : 'are'} deleted with it.</span>;
+}
+
 function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
+  useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   const [working, setWorking] = useState(false);
   const [home, setHome] = useState(null);
   const [dropHome, setDropHome] = useState(false);
@@ -378,6 +394,7 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
           <DialogTitle>Delete {teammate?.name}?</DialogTitle>
           <DialogDescription>
             Its chats are kept. They move back under the folders they ran in, as plain chats.
+            {routinesGone(teammate)}
           </DialogDescription>
         </DialogHeader>
         {home && (
@@ -1070,6 +1087,7 @@ export default function Rail() {
     setParting(null);
     if (res?.error) toast(`Could not delete ${teammate.name}`, res.error, [{ label: 'OK' }]);
     refreshRail();
+    loadRoutines();
   };
 
   // project.js toasts the reason on its own, the last-folder one included.

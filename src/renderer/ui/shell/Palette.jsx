@@ -17,9 +17,9 @@
    first keystroke. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
+  CalendarClockIcon, ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
   GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
-  MessageSquareOffIcon, PlusIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon,
+  MessageSquareOffIcon, PauseIcon, PlusIcon, RepeatIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon,
 } from 'lucide-react';
 import {
   Command, CommandGroup, CommandInput, CommandItem, CommandList,
@@ -49,6 +49,9 @@ const COMMANDS = [
   { name: 'board', bind: 'board', label: 'Board', icon: LayoutDashboardIcon },
   { name: 'pipelines', label: 'Pipelines', icon: WorkflowIcon },
   { name: 'runPipeline', label: 'Run pipeline', icon: WorkflowIcon },
+  { name: 'schedule', bind: 'schedule', label: 'Open schedule', icon: CalendarClockIcon },
+  { name: 'newRoutine', bind: 'newRoutine', label: 'New routine', icon: RepeatIcon },
+  { name: 'pauseRoutines', bind: 'pauseRoutines', label: 'Pause routines', icon: PauseIcon },
   { name: 'worktrees', label: 'Worktrees', icon: GitForkIcon },
   { name: 'terminal', bind: 'terminal', label: 'Terminal', icon: TerminalIcon },
   { name: 'drawer', bind: 'drawer', label: 'Console and network', icon: SquareTerminalIcon },

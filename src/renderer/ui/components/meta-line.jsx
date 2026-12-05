@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { RepeatIcon } from 'lucide-react';
+
 import { cn } from '@/lib/utils';
 
 /* A system event in the transcript, said quietly and centred: a date, a model
@@ -57,5 +60,34 @@ export function MessagedLine({ name, avatar = null, quote = '', kind = 'sent', s
         )}
       </button>
     </MetaLine>
+  );
+}
+
+/* A routine run's message, said as a line rather than a bubble: the person
+   did not type it. "Routine · Morning report · Mon 9:00", with the prompt
+   folded under it; a click reads it all. */
+export function RoutineLine({ name, when = '', prompt = '', className, ...props }) {
+  const [open, setOpen] = useState(false);
+  const flat = String(prompt || '').replace(/\s+/g, ' ').trim();
+  return (
+    <div className={cn('flex min-w-0 flex-col items-center gap-1', className)} {...props}>
+      <MetaLine data-routine-line={name}>
+        <RepeatIcon className="size-3.5 shrink-0" />
+        <span className="truncate">
+          Routine · <span className="font-medium text-fg-2">{name}</span>
+          {when && <> · {when}</>}
+        </span>
+      </MetaLine>
+      {flat && (
+        <button
+          type="button"
+          aria-expanded={open}
+          title={open ? 'Fold the prompt' : 'Read the whole prompt'}
+          onClick={() => setOpen((v) => !v)}
+          className="max-w-[80%] cursor-pointer rounded-[10px] px-3 py-1 text-center text-[12.5px] text-fg-3 leading-[1.5] transition-colors hover:bg-hover hover:text-fg-2">
+          <span className={cn('block whitespace-pre-wrap', !open && 'line-clamp-1')}>{open ? prompt : flat}</span>
+        </button>
+      )}
+    </div>
   );
 }

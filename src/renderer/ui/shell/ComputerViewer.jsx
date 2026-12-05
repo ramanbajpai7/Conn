@@ -16,7 +16,7 @@
    it back. */
 import { useEffect, useSyncExternalStore } from 'react';
 import {
-  EyeIcon, Minimize2Icon, MinusIcon, MonitorOffIcon, MoonIcon, MousePointer2Icon, PowerIcon, RotateCcwIcon, SquareIcon, TriangleAlertIcon, XIcon,
+  ArrowDownToDotIcon, EyeIcon, Minimize2Icon, MinusIcon, MonitorOffIcon, MoonIcon, MousePointer2Icon, PowerIcon, RotateCcwIcon, SquareIcon, TriangleAlertIcon, XIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
+import { HIDE_TITLE } from '@/lib/hide-to-tray';
 import { parkPreview } from '../../app.js';
 import { DOT, FixText, SCREEN_SIZE, Screen, buildLine } from './computer-screen.jsx';
 import {
@@ -222,6 +223,7 @@ export default function ComputerViewer() {
           <Minimize2Icon />
         </Button>
         <span className="w-3" />
+        <Button size="icon-xs" variant="ghost" className={HEAD_BUTTON} title={HIDE_TITLE} aria-label="Hide to tray" onClick={winAction('hide')}><ArrowDownToDotIcon /></Button>
         <Button size="icon-xs" variant="ghost" className={HEAD_BUTTON} title="Minimize" onClick={winAction('minimize')}><MinusIcon /></Button>
         <Button size="icon-xs" variant="ghost" className={HEAD_BUTTON} title="Maximize" onClick={winAction('maximize')}><SquareIcon /></Button>
         <Button size="icon-xs" variant="ghost" className={cn(HEAD_BUTTON, 'hover:bg-destructive hover:text-white')} title="Close" onClick={winAction('close')}><XIcon /></Button>

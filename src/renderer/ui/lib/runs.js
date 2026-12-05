@@ -8,9 +8,15 @@
 import { editHunks } from './diff.js';
 import { toolLabel } from './tools.js';
 import { teamTool } from '../../../shared/team-message.js';
+import { routineTool } from '../../../shared/routine-tool.js';
 
 // Two calls are not a run worth folding: it would cost a click and save a line.
 export const FOLD_AT_CALLS = 3;
+
+const routineLine = (name) => {
+  const r = routineTool(name);
+  return r === 'create_routine' || r === 'update_routine';
+};
 
 export function runs(items) {
   const out = [];
@@ -27,7 +33,8 @@ export function runs(items) {
     }
     const label = item.kind === 'tool' ? toolLabel(item.name) : '';
     // A message to a teammate is a line of the conversation, not a step.
-    const foldable = item.kind === 'tool' && label !== 'ExitPlanMode' && !teamTool(item.name) && !editHunks(label, item.input || {});
+    // Nor is a routine set up or changed: it draws as a line of its own.
+    const foldable = item.kind === 'tool' && label !== 'ExitPlanMode' && !teamTool(item.name) && !routineLine(item.name) && !editHunks(label, item.input || {});
     if (foldable && last?.run) {
       last.run.push(...thoughts, item);
       last.calls += 1;

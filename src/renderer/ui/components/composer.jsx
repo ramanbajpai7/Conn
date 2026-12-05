@@ -3,7 +3,7 @@ import {
   ArrowUpIcon, CameraIcon, CheckIcon, ChevronDownIcon, CornerDownLeftIcon, CrosshairIcon, EyeIcon, FileIcon,
   FolderIcon, GitBranchIcon, GitForkIcon, HandIcon, LoaderCircleIcon, MessageSquareIcon, MicIcon, MicOffIcon, PaletteIcon, PanelTopCloseIcon,
   PanelTopOpenIcon, PaperclipIcon, PencilIcon,
-  PlugZapIcon, PlusIcon, SearchIcon, ShieldOffIcon, SquareIcon, XIcon, ZapIcon,
+  PlugZapIcon, PlusIcon, RepeatIcon, SearchIcon, ShieldOffIcon, SquareIcon, XIcon, ZapIcon,
 } from 'lucide-react';
 
 import {
@@ -39,6 +39,7 @@ import { runCommand } from '../../app.js';
 import { teammateById } from '../shell/teammates-store.js';
 import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { splitTeamMessage } from '../../../shared/team-message.js';
+import { splitRoutine } from '../../../shared/routine.js';
 
 // How freely the agent may act. Shift+Tab walks this list. The same four apply
 // to every agent; main/modes.js is what enforces them.
@@ -1004,6 +1005,32 @@ function QueuedItem({ item, index, onEdit, onDrop, onSendNow, onSendNext }) {
           size="icon-xs"
           title="Take this message out"
           aria-label="Take this message out"
+          onClick={onDrop}
+          className="size-4 text-muted-foreground">
+          <XIcon className="size-3" />
+        </Button>
+      </div>
+    );
+  }
+
+  /* A routine run waiting for the chat to be free: the routine's name and
+     its prompt. Taken out, the run is stopped; never edited. */
+  if (item.routine) {
+    const said = splitRoutine(item.text).text;
+    return (
+      <div data-queued-routine={item.routine.id} className="flex items-center gap-2 rounded-md border border-border border-dashed px-2.5 py-1.5">
+        <span className="font-mono text-muted-foreground text-[10px]">{index + 1}</span>
+        <span data-slot="queued-routine" className="inline-flex h-[18px] max-w-[40%] shrink-0 items-center gap-1 rounded-full border border-line bg-raised px-1.5 text-[11px] text-fg-2">
+          <RepeatIcon className="size-3" />
+          <span className="truncate">Routine · {item.routine.name}</span>
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs" title={said}>{said}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          title="Take this run out"
+          aria-label="Take this run out"
           onClick={onDrop}
           className="size-4 text-muted-foreground">
           <XIcon className="size-3" />

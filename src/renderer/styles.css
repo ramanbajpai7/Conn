@@ -226,7 +226,7 @@ kbd {
 /* The window buttons float over the sheet's top right, so whichever header is
    rightmost there leaves them room: the side panel's strip while it is open,
    the chat's header (or a page's) while it is shut. */
-#sheet { --winctl: 104px; }
+#sheet { --winctl: 134px; }
 
 /* Menus, dialogs and toasts portal to the end of <body>. A drag region under
    one would still take its clicks, and a region marked no-drag later in the

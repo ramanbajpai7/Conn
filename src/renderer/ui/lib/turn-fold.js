@@ -15,6 +15,7 @@
    scripts/turn-fold-check.mjs. */
 import { bucketOf, toolLabel, toolSummary, toolTitle } from './tools.js';
 import { teamTool } from '../../../shared/team-message.js';
+import { routineTool } from '../../../shared/routine-tool.js';
 
 const RUNNING = new Set(['input-streaming', 'input-available']);
 
@@ -28,6 +29,8 @@ export function foldable(item) {
   if (toolLabel(item.name) === 'ExitPlanMode') return false;
   // "Messaged Ada" is part of what the teammate said, never folded away.
   if (teamTool(item.name)) return false;
+  // "Routine created · Morning report" is said in the conversation too.
+  if (routineTool(item.name) === 'create_routine' || routineTool(item.name) === 'update_routine') return false;
   if (item.waiting) return false;
   // A command left running in the background has a stop button on its row.
   if (item.taskId && (item.status === 'running' || item.status === 'stopping')) return false;

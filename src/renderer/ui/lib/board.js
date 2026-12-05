@@ -58,6 +58,12 @@ export function laneOf(card, now = Date.now()) {
 export function lineOf(card) {
   const a = card.activity;
   if (card.gate && !card.busy && a?.state !== 'waiting') return 'Ready for you: read it, then Continue in Pipelines';
+  // A routine run says which routine and when it started, as a pipeline
+  // stage says its stage.
+  if (card.routine) {
+    const at = Number.isFinite(card.routine.startedAt) ? new Date(card.routine.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+    return `${card.routine.name} · started${at ? ` ${at}` : ''}`;
+  }
   if (a && a.state !== 'idle' && a.line) return a.line;
   if (card.waiting) return 'Waiting for your answer';
   if (card.agents) return `${card.agents} ${card.agents === 1 ? 'agent' : 'agents'} running`;
@@ -104,6 +110,7 @@ export function cardsFromRail(groups, { isDone = () => false } = {}) {
         gate: !!row.gate,
         activity: row.activity || null,
         pipeline: row.pipeline || null,
+        routine: row.routine || null,
         teammate: row.teammate || null,
         // A chat that changed agent: every session it ran on, first one first.
         // Opening the card opens all of it, and none of them is an outside card.

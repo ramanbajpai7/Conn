@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-import { ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, PinIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
+import { ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, PinIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
 
 import { AgentPeek } from '@/components/agent-peek';
 import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-elements/conversation';
@@ -47,7 +47,7 @@ import { useDictation } from '@/lib/dictation';
 import { editHunks, hunkStats } from '@/lib/diff';
 import { permPreview } from '@/lib/perm-preview';
 import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/components/perm-preview';
-import { MessagedLine, MetaLine } from '@/components/meta-line';
+import { MessagedLine, MetaLine, RoutineLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
 import { FOLD_AT_CALLS, runs } from '@/lib/runs';
@@ -65,6 +65,8 @@ import { enterFullPage, leaveFullPage, runCommand, toast } from '../app.js';
 import { BoardPage, ChatSheetHead } from '@/components/board-page';
 import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
+import { SchedulePage } from '@/components/schedule-page';
+import { RoutineDialog } from '@/components/routine-dialog';
 import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
@@ -94,6 +96,11 @@ import { getRailVersion, isDone, isPinned, relative, subscribeRail, teammateChat
 import { getTeamVersion, loadTeam, subscribeTeam, teamEntry } from './shell/team-store.js';
 import { SHOW_ROW, openRow, openSent } from './shell/team-jump.js';
 import { idOf, isRefusal, splitTeamMessage, teamTool } from '../../shared/team-message.js';
+import { splitRoutine, shortTime } from '../../shared/routine.js';
+import { routineTool, idOf as routineIdOf, isRefusal as routineRefused, CREATE as CREATE_ROUTINE, UPDATE as UPDATE_ROUTINE } from '../../shared/routine-tool.js';
+import {
+  getRoutinesVersion, loadHistory, loadRoutines, openRoutineDialog, pauseRoutines, routineById, setRoutineOn, startRoutines, subscribeRoutines,
+} from './shell/routines-store.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -389,6 +396,16 @@ export default function App() {
     setCustomizeAt(null);
     setPage(null);
   }, []);
+  // Routines: the rail's counts, the Profile's section and the chat's lines
+  // read them. Main asks for the Schedule page from the tray or a
+  // notification, on History filtered to what it said.
+  useEffect(() => {
+    startRoutines();
+    return window.conn.routines?.onOpen?.(({ filter } = {}) => {
+      showSpace('schedule', true);
+      loadHistory(filter ? { filter } : {});
+    });
+  }, [showSpace]);
   const agentRef = useRef(agent);
   agentRef.current = agent;
   const exporting = useRef(false);
@@ -539,6 +556,11 @@ export default function App() {
       chatOf: agent.chatOf,
       board: (show) => showSpace('board', show),
       pipelines: (show) => showSpace('pipelines', show),
+      // The Schedule page, a new routine and Pause routines: the rail, the
+      // palette, the tray and a notification all come through here.
+      schedule: (show) => showSpace('schedule', show),
+      newRoutine: (teammate) => openRoutineDialog({ teammate: typeof teammate === 'string' ? teammate : null }),
+      pauseRoutines: () => pauseRoutines(),
       exportChat,
       copyLastReply,
       dictate: dictation.toggle,
@@ -768,6 +790,7 @@ export default function App() {
         <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
         <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
         <PipelineDialog />
+        <RoutineDialog />
         {CATALOG_SECTIONS.includes(customizeAt) ? (
           <CustomizePage
             section={customizeAt}
@@ -862,6 +885,7 @@ export default function App() {
       <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
       <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
       <PipelineDialog />
+      <RoutineDialog />
     </>
   );
 
@@ -899,6 +923,7 @@ export default function App() {
   );
 
   if (page === 'pipelines') return <>{dialogs}<PipelinesPage /></>;
+  if (page === 'schedule') return <>{dialogs}<SchedulePage /></>;
   if (page === 'usage') return <>{dialogs}<UsagePage providers={agent.providers} /></>;
 
   if (page === 'board') {
@@ -1263,6 +1288,8 @@ function ChatPill({ teammate, agent, where }) {
       {agent.busy && agent.teamTurn && agent.teamTurn.kind !== 'reply' && (
         <span data-slot="team-turn" className="shrink-0 text-fg-3">· for {agent.teamTurn.terminal ? 'a terminal agent' : agent.teamTurn.from}</span>
       )}
+      {/* A routine run says so beside its clock. */}
+      {agent.busy && agent.routineRun && !agent.teamTurn && <span data-slot="routine-turn" className="shrink-0 text-fg-3">· routine</span>}
     </>
   );
   const pill = 'mx-2 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-full border border-line py-0.5 pr-3 pl-1 text-[13px]';
@@ -1390,6 +1417,10 @@ function UserRow({ item, agent }) {
   // rather than as something the person typed.
   const message = splitTeamMessage(split.text);
   if (message.team) return <TeamMessageRow item={item} team={item.team || message.team} text={message.text} instructions={split.instructions} />;
+  // A routine run's message: the person did not type it, so no bubble, no
+  // Edit and no Retry; the run's line with the prompt folded under it.
+  const run = splitRoutine(split.text);
+  if (run.routine) return <RoutineRow item={item} run={run.routine} text={run.text} instructions={split.instructions} />;
   return <TypedRow item={item} agent={agent} split={split} />;
 }
 
@@ -1484,6 +1515,72 @@ function TypedRow({ item, agent, split }) {
       </Message>
       {shownOffer && <UndoEditsDialog offer={shownOffer} undo={() => agent.undoEdits(item.id)} onClose={() => setShownOffer(null)} />}
     </>
+  );
+}
+
+// ------------------------------------------------ routines
+
+// "Mon 9:00" off the block's due time as the block wrote it, in the
+// routine's own zone, so a chat reopened anywhere reads the same.
+function blockTime(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(iso || '');
+  if (!m) return '';
+  const wd = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][wd]} ${shortTime(m[4])}`;
+}
+
+function RoutineRow({ item, run, text, instructions }) {
+  const when = run.manual ? `Run now · ${blockTime(run.at)}` : blockTime(run.due);
+  return (
+    <div data-routine-run={run.id} className="mt-2 flex flex-col gap-1.5">
+      {instructions && <InstructionsFold text={instructions} />}
+      <RoutineLine name={run.name} when={when} prompt={text} />
+    </div>
+  );
+}
+
+/* create_routine and update_routine draw as a centred line, not a tool row:
+   "Routine created · Morning report · Weekdays at 9:00", with Edit and Turn
+   off in it. A refusal is the same line in the failed tone. */
+function RoutineToolRow({ item }) {
+  useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
+  const out = toolText(item.output);
+  const which = routineTool(item.name);
+  const id = routineIdOf(out) || (which === UPDATE_ROUTINE ? item.input?.id : null);
+  const r = id ? routineById(id) : null;
+  useEffect(() => { if (id && !r) loadRoutines(); }, [id, r]);
+  const sending = item.state === 'input-streaming' || item.state === 'input-available';
+  const refused = item.state === 'output-error' || routineRefused(out);
+  // A deleted routine is gone from the store; the result still names it.
+  const name = r?.name || item.input?.name || /"([^"]+)"/.exec(out)?.[1] || 'a routine';
+  const lead = which === CREATE_ROUTINE ? 'Routine created' : item.input?.delete ? 'Routine deleted' : 'Routine changed';
+  if (refused) {
+    const why = out.replace(/^error:\s*/, '').replace(/^Not saved:\s*/, '');
+    return (
+      <div id={`row-${item.id}`} data-routine-tool={which} data-state="failed">
+        <MetaLine className="text-failed" title={why}>
+          <span className="truncate">{which === CREATE_ROUTINE ? 'Could not create ' : 'Could not change '}<span className="font-medium">{name}</span>{why && <> · {why}</>}</span>
+        </MetaLine>
+      </div>
+    );
+  }
+  return (
+    <div id={`row-${item.id}`} data-routine-tool={which} data-state={sending ? 'sending' : 'done'}>
+      <MetaLine>
+        <RepeatIcon className="size-3.5 shrink-0" />
+        <span className="truncate">
+          {sending ? (which === CREATE_ROUTINE ? 'Creating a routine' : 'Changing a routine') : lead}
+          {' · '}<span className="font-medium text-fg-2">{name}</span>
+          {r?.sentence && <> · {r.sentence}</>}
+        </span>
+        {r && !sending && (
+          <>
+            <button type="button" className="shrink-0 cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={() => openRoutineDialog({ routine: r })}>Edit</button>
+            <button type="button" className="shrink-0 cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={() => setRoutineOn(r.id, !r.on)}>{r.on ? 'Turn off' : 'Turn on'}</button>
+          </>
+        )}
+      </MetaLine>
+    </div>
   );
 }
 
@@ -1700,6 +1797,8 @@ function Item({ item, agent, mark, calls, who }) {
   if (item.kind === 'assistant') return <AssistantRow item={item} />;
 
   if (item.kind === 'tool' && teamTool(item.name)) return <TeamSentRow item={item} />;
+
+  if (item.kind === 'tool' && (routineTool(item.name) === CREATE_ROUTINE || routineTool(item.name) === UPDATE_ROUTINE)) return <RoutineToolRow item={item} />;
 
   if (item.kind === 'teampause') return <TeamPauseCard item={item} agent={agent} />;
 
