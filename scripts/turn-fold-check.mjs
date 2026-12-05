@@ -72,6 +72,17 @@ check('turns, their fold and who speaks first', () => {
   assert.equal(t1.live, false);
 });
 
+check('a call a card is still asking about is never folded', () => {
+  const input = { file_path: '/src/a.js', old_string: 'a', new_string: 'b' };
+  const items = [
+    user('u1'), tool('t0', 'Read'), tool('t1', 'Edit', { input, state: 'input-available' }),
+    { id: 'p1', kind: 'perm', tool: 'Edit', forId: 't1', input },
+    tool('t2', 'Bash'), { id: 'p2', kind: 'perm', tool: 'Bash', forId: 't2', decided: 'allow' },
+  ];
+  const t = turnFolds(items, { busy: true }).turns.get('u1');
+  assert.deepEqual([...t.ids], ['t0', 't2'], 'the asked-about edit stays a row; an answered one folds');
+});
+
 check('a live turn says what it is doing', () => {
   const items = [tool('a', 'Read'), tool('b', 'Bash', { state: 'input-available', input: { command: 'npm test' } })];
   assert.match(doingNow(items), /npm test/);
@@ -90,7 +101,7 @@ check('day lines go between turns more than an hour apart', () => {
     user('u5', { sentAt: at(11, 31) }),
   ];
   const seps = daySeparators(items, { now });
-  assert.deepEqual([...seps.entries()], [['u1', 'Today 9:40'], ['u3', 'Today 11:30']]);
+  assert.deepEqual([...seps.entries()], [['u3', 'Today 11:30']], 'none over the first message, one where an hour passed');
   assert.equal(dayLabel(at(18, 5) - 86400000, now), 'Yesterday 18:05');
   assert.match(dayLabel(new Date(2026, 2, 3, 11, 20).getTime(), now), /^Tue 3 Mar 11:20$/);
   assert.match(dayLabel(new Date(2025, 2, 3, 11, 20).getTime(), now), /2025 11:20$/);

@@ -26,7 +26,7 @@ import { createSerial, modelEntry } from '../../shared/model-pick';
 import { deleteNote } from '../../shared/delete-note';
 import { takesInstructions, withInstructions } from '../../shared/teammate';
 import { lastReply } from '@/lib/turn-fold';
-import { teammateById } from './shell/teammates-store.js';
+import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 
 const conn = () => window.conn;
 
@@ -343,6 +343,17 @@ export function useAgent() {
   const covered = useSyncExternalStore(subscribeBoard, chatCovered, chatCovered);
   const activeRef = useRef(activeKey);
   useEffect(() => { chatsRef.current = chats; }, [chats]);
+  /* A teammate deleted while its chats are open leaves them as plain chats,
+     here as on disk. Kept, the tag would be written straight back the next
+     time a turn ended, filing the chat under a teammate nobody has. */
+  useEffect(() => subscribeTeammates(() => {
+    if (!teammatesState().loaded) return;
+    const orphans = chatsRef.current.filter((c) => c.teammate && !teammateById(c.teammate));
+    if (!orphans.length) return;
+    const keys = new Set(orphans.map((c) => c.key));
+    for (const key of keys) conn().agent.prefs?.(key, { teammate: null }).catch(() => {});
+    setChats((cur) => cur.map((c) => (keys.has(c.key) ? { ...c, teammate: null } : c)));
+  }), []);
 
   // Chats being moved to another CLI right now, and the CLI each chat's last
   // pick put it on. Both are read before state has caught up, which is the
@@ -421,12 +432,12 @@ export function useAgent() {
       // A teammate's chat is filed under it by its first session, with the
       // latest reply beside it for the rail. Written between turns only: mid
       // turn the reply is still being written.
-      if (c.teammate && !c.busy) {
+      if (c.teammate && !c.busy && teammateById(c.teammate)) {
         const reply = lastReply(c.items);
         const tag = `${head}\0${c.teammate}\0${reply}`;
         if (tags.get(c.key) !== tag) {
           tags.set(c.key, tag);
-          conn().teammates?.tag(head, c.teammate, reply)
+          conn().teammates?.tag(head, c.teammate, reply, c.project)
             .then((res) => { if (res?.error) tags.delete(c.key); })
             .catch(() => tags.delete(c.key));
         }
@@ -469,6 +480,17 @@ export function useAgent() {
 
   const edit = useCallback((key, fn) => {
     setChats((cur) => cur.map((c) => (c.key === key ? fn(c) : c)));
+  }, []);
+
+  /* A new chat joins the list. The ref moves at once, so code right after can
+     find it; the state moves by an updater, so an update already queued for
+     another chat is kept. Setting the state to a copy of the ref instead lost
+     whatever had been queued since the last render: a permission card that
+     had just arrived for the chat being left went with it, and that chat sat
+     on "working" with nothing to answer. */
+  const addChat = useCallback((chat) => {
+    chatsRef.current = [...chatsRef.current, chat];
+    setChats((cur) => (cur.some((c) => c.key === chat.key) ? cur : [...cur, chat]));
   }, []);
 
   const push = useCallback((key, item) => {
@@ -1457,8 +1479,7 @@ export function useAgent() {
       return;
     }
     const next = blankChat(dir, providerRef.current, startMode.current);
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     switchTo(next.key);
   }, [switchTo]);
 
@@ -1486,12 +1507,12 @@ export function useAgent() {
       return unsent.key;
     }
     const next = { ...blankChat(tm.dir, tm.provider || providerRef.current, tm.mode || startMode.current), teammate: tm.id, effort: tm.effort || '' };
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     // Set on the chat alone, before anything is sent, so the first session
     // starts on the teammate's choices and the composer's pickers keep theirs.
     await conn().agent.prefs?.(next.key, {
-      mode: next.mode, model: tm.model || undefined, provider: next.provider, effort: tm.effort || '', teammate: tm.id,
+      // No model is Default: the CLI's own pick, not the composer's last one.
+      mode: next.mode, model: tm.model || undefined, cliDefault: !tm.model, provider: next.provider, effort: tm.effort || '', teammate: tm.id,
     }).catch(() => {});
     switchTo(next.key);
     return next.key;
@@ -1645,8 +1666,7 @@ export function useAgent() {
         Object.assign(next, { items, stored: storedOf(resume, span, items.length), usage: t.usage ? account(next.usage, t.usage) : next.usage });
       }
     }
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     if (whole) await openSegments(next, whole);
     // The stage's model belongs to the CLI it was set up on, which is not the
     // one a chat that changed agent is on now.
@@ -1695,8 +1715,7 @@ export function useAgent() {
       ...(s.teammate && teammateById(s.teammate) && { teammate: s.teammate }),
       title: s.title.slice(0, TITLE_MAX),
     };
-    chatsRef.current = [...chatsRef.current, chat];
-    setChats(chatsRef.current);
+    addChat(chat);
     if (chat.teammate) conn().agent.prefs?.(chat.key, { teammate: chat.teammate }).catch(() => {});
     switchTo(chat.key);
 
@@ -1819,8 +1838,7 @@ export function useAgent() {
       handoff: { since: 0, used: 0, from: chat.provider, marker: marker.id, segments: by },
       usage: { ...blankUsage(), model: value },
     };
-    chatsRef.current = [...chatsRef.current, next];
-    setChats(chatsRef.current);
+    addChat(next);
     switchTo(next.key);
     setModel(value);
     setProvider(want);

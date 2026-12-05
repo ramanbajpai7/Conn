@@ -86,6 +86,10 @@ const SPEAKS = new Set(['assistant', 'tool', 'reasoning', 'agent', 'plan']);
 export function turnFolds(items, { busy = false } = {}) {
   const turns = new Map();
   const byItem = new Map();
+  // A call a card is still asking about stays a row. The card trusts the row
+  // to show what it would do (an edit's diff, say) and draws only the
+  // question; folded, nothing on screen would say what is being approved.
+  const asked = new Set(items.filter((it) => it.kind === 'perm' && !it.decided && it.forId).map((it) => it.forId));
   let cur = { id: 'start', items: [], ids: new Set(), first: null, head: null, live: false };
   turns.set(cur.id, cur);
   for (const it of items) {
@@ -97,7 +101,7 @@ export function turnFolds(items, { busy = false } = {}) {
     }
     byItem.set(it.id, cur.id);
     if (!cur.head && SPEAKS.has(it.kind)) cur.head = it.id;
-    if (foldable(it)) {
+    if (foldable(it) && !asked.has(it.id)) {
       cur.items.push(it);
       cur.ids.add(it.id);
       if (!cur.first) cur.first = it.id;
@@ -123,15 +127,16 @@ export function dayLabel(ms, now = Date.now()) {
 
 export const DAY_GAP_MS = 60 * 60 * 1000;
 
-/* Which messages get a separator above them: the first one with a time, and
-   any that came more than an hour after the one before. A message with no
-   time (an old transcript, a CLI that keeps none) breaks nothing. */
+/* Which messages get a separator above them: any that came more than an hour
+   after the one before. The first message gets none; there is nothing before
+   it to set apart. A message with no time (an old transcript, a CLI that
+   keeps none) breaks nothing. */
 export function daySeparators(items, { gap = DAY_GAP_MS, now = Date.now() } = {}) {
   const out = new Map();
   let last = 0;
   for (const it of items) {
     if (it.kind !== 'user' || it.parent || !it.sentAt) continue;
-    if (!last || it.sentAt - last > gap) out.set(it.id, dayLabel(it.sentAt, now));
+    if (last && it.sentAt - last > gap) out.set(it.id, dayLabel(it.sentAt, now));
     last = it.sentAt;
   }
   return out;

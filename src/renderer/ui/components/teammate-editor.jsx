@@ -31,7 +31,6 @@ import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
-import { toast } from '../shell/toast';
 
 // Radix will not take an empty string as an item's value, and empty is what
 // "whatever the CLI picks" is stored as.
@@ -109,7 +108,9 @@ function EditorDialog({ editing }) {
       : await window.conn.teammates.create(body).catch((err) => ({ error: err.message }));
     setSaving(false);
     if (res?.fields) return setRefused(res.fields);
-    if (res?.error) return toast('Could not save that teammate', res.error, [{ label: 'OK' }]);
+    // A save main could not write (a full disk, a read-only folder) is said
+    // here, over the buttons, so the form and what was typed stay put.
+    if (res?.error) return setRefused({ form: res.error });
     closeEditor();
     // A new teammate is someone to talk to, so the chat with them opens.
     if (!editing && res?.teammate) window.connChat?.startTeammate?.(res.teammate);
@@ -187,6 +188,7 @@ function EditorDialog({ editing }) {
                   </SelectGroup>
                 </SelectContent>
               </Select>
+              {errors.provider && <FieldError className="text-[12px]">{errors.provider}</FieldError>}
             </Field>
 
             <Field className="gap-1.5">
@@ -244,6 +246,8 @@ function EditorDialog({ editing }) {
               className="max-h-60 resize-none text-[13px]"
               onChange={(e) => set('instructions')(e.target.value)} />
           </Field>
+
+          {errors.form && <FieldError data-slot="teammate-save-error" className="text-[12px]">{errors.form}</FieldError>}
 
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>

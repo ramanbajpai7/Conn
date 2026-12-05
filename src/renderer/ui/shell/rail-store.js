@@ -17,7 +17,7 @@
 'use strict';
 
 import { keepRailOpen } from './chat-attention.js';
-import { teammateById } from './teammates-store.js';
+import { teammateById, teammatesState } from './teammates-store.js';
 
 const state = {
   projects: [],
@@ -31,6 +31,9 @@ const state = {
   pinned: {},
   // folder path -> when it was pinned to the top of the rail. Main owns it.
   pinnedProjects: {},
+  // teammate id -> its newest chat as main has it written down, folder open or
+  // not: { id, at, reply, title, dir }.
+  teammateLatest: {},
 };
 
 const listeners = new Set();
@@ -275,7 +278,13 @@ export function grouped(filter = '', { teammates = true } = {}) {
   return out.sort((a, b) => pinAt(b) - pinAt(a));
 }
 
-const withTeammate = (row) => !!row?.teammate && !!teammateById(row.teammate);
+/* Until the team has loaded, any tagged chat is taken to be a teammate's.
+   Otherwise every one of them would flash up under its folder at startup and
+   jump to the teammate a beat later. Once loaded, a tag naming a teammate
+   that has gone is a plain chat again. */
+const withTeammate = (row) => !!row?.teammate && (!teammatesState().loaded || !!teammateById(row.teammate));
+
+export const teammateLatest = (id) => state.teammateLatest[id] || null;
 
 /* Every chat one teammate has had, in whichever open folder it ran, newest
    first. The rail's row for the teammate draws the first; the chat header's
@@ -422,6 +431,7 @@ export async function refreshRail() {
     state.completed = data.completed || {};
     state.pinned = { ...localPins(), ...(data.pinned || {}) };
     state.pinnedProjects = data.pinnedProjects || {};
+    state.teammateLatest = data.teammateLatest || {};
     adoptPins();
   } catch {
     state.projects = [];

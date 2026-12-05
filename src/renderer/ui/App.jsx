@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-import { ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
+import { ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, PinIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
 
 import { AgentPeek } from '@/components/agent-peek';
 import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-elements/conversation';
@@ -74,7 +74,8 @@ import { imageHead, plainText } from '../../shared/attachments.js';
 import { markUp } from '@/lib/attachments';
 import { withAnswers } from '../../shared/ask-answers.js';
 import { isInternalAnswerArtifact } from '../../shared/assistant-output.js';
-import { splitInstructions } from '../../shared/teammate.js';
+import { splitInstructions, takesInstructions } from '../../shared/teammate.js';
+import { providerAt } from '../../shared/chat-segments';
 import { activityLine, daySeparators, doingNow, failedIn, turnFolds } from '@/lib/turn-fold';
 import { cn } from '@/lib/utils';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -85,7 +86,7 @@ import {
 import {
   getTeammatesVersion, openEditor, providerLabel, setActiveTeammate, subscribeTeammates, teammateById,
 } from './shell/teammates-store.js';
-import { getRailVersion, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
+import { getRailVersion, isDone, isPinned, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -888,7 +889,12 @@ export default function App() {
       <div className="relative flex h-[38px] flex-none items-center border-b border-border/60 px-4 text-sm text-foreground/90">
         {teammate ? (
           <>
-            <Conversations teammate={teammate} agent={agent} />
+            {/* Two equal sides with the pill between them: centred while there
+                is room, and in a narrow pane the pill gives way (its name
+                truncates) rather than sliding under the buttons. */}
+            <div className="flex min-w-fit flex-1 basis-0 items-center">
+              <Conversations teammate={teammate} agent={agent} />
+            </div>
             {/* The pill names who this chat is with, centred over the
                 conversation the way a messenger heads one. It opens the
                 teammate's editor, since that is what the name stands for. */}
@@ -897,7 +903,7 @@ export default function App() {
               data-teammate-pill={teammate.id}
               title={`Edit ${teammate.name}`}
               onClick={() => openEditor(teammate)}
-              className="absolute top-1/2 left-1/2 flex max-w-[45%] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center gap-2 rounded-full border border-border/70 bg-background py-0.5 pr-3 pl-0.5 text-[13px] shadow-xs transition-colors hover:bg-muted">
+              className="mx-2 flex min-w-0 shrink cursor-pointer items-center gap-2 rounded-full border border-border/70 bg-background py-0.5 pr-3 pl-0.5 text-[13px] shadow-xs transition-colors hover:bg-muted">
               <TeammateAvatar teammate={teammate} size={24} />
               <span className="truncate font-medium">{teammate.name}</span>
               {agent.busy && <TurnClock since={agent.startedAt} />}
@@ -909,7 +915,7 @@ export default function App() {
             {agent.busy && <TurnClock since={agent.startedAt} />}
           </>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className={cn('flex shrink-0 items-center justify-end gap-2', teammate ? 'min-w-fit flex-1 basis-0' : 'ml-auto')}>
           {!empty && (
             <Button
               variant="ghost"
@@ -1035,7 +1041,7 @@ function Transcript({ items, agent, who }) {
    agent's log, read because you asked to see the working. See lib/turn-fold. */
 export function Items({ items, agent, from = 0, fold = false, who = null }) {
   const { marks, rest } = useMemo(() => attachPerms(items), [items]);
-  const calls = useMemo(() => new Set(rest.filter((it) => it.kind === 'tool').map((it) => it.id)), [rest]);
+  const groups = useMemo(() => runs(rest), [rest]);
   const turns = useMemo(() => turnEdits(rest), [rest]);
   const finished = (i) => i < turns.length - 1 || !agent.busy;
   const sources = useMemo(() => turnSources(rest), [rest]);
@@ -1051,11 +1057,26 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
     else next.add(id);
     return next;
   }), []);
+  /* The calls whose rows are drawn: in a group at or after `from`, and not in
+     a turn that is folded shut. A permission card for one of these leaves the
+     detail to the row; for any other it shows it itself. */
+  const calls = useMemo(() => {
+    const out = new Set();
+    for (const g of groups.slice(from)) {
+      for (const it of g.run || [g.item]) {
+        if (it.kind !== 'tool') continue;
+        const t = plan?.turns.get(plan.byItem.get(it.id));
+        if (t?.ids.has(it.id) && !opened.has(t.id)) continue;
+        out.add(it.id);
+      }
+    }
+    return out;
+  }, [groups, from, plan, opened]);
   const row = (it) => (
     <Row data-turn={it.kind === 'user' ? it.id : undefined}><Item item={it} agent={agent} mark={marks.get(it.id)} calls={calls} /></Row>
   );
 
-  return runs(rest).slice(from).flatMap((g) => {
+  return groups.slice(from).flatMap((g) => {
     const members = g.run || [g.item];
     const last = members[members.length - 1];
     const turn = footers.get(last.id);
@@ -1212,7 +1233,9 @@ function InstructionsFold({ text }) {
    rail's store, which already merges what is on disk with what is open. */
 function Conversations({ teammate, agent }) {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
-  const chats = teammateChats(teammate.id);
+  // Pinned ones first, as in a folder. Completed ones stay listed, marked, so
+  // a chat put away is still one click from the teammate's header.
+  const chats = teammateChats(teammate.id).sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1234,6 +1257,8 @@ function Conversations({ teammate, agent }) {
             <DropdownMenuItem key={c.key || c.id} onSelect={() => window.connChat?.open(c)}>
               {here ? <CheckIcon /> : <span className="size-4" />}
               <span className="min-w-0 flex-1 truncate">{c.title}</span>
+              {isPinned(c) && <PinIcon aria-label="Pinned" className="!size-3 text-muted-foreground" />}
+              {isDone(c) && <CircleCheckIcon aria-label="Completed" className="!size-3 text-muted-foreground" />}
               {c.at > 0 && <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{relative(c.at)}</span>}
             </DropdownMenuItem>
           );
@@ -1258,11 +1283,23 @@ const RESENT = { retry: 'Sent again as a new message', edit: 'Edited and sent ag
 
 // The actions sit beside the bubble rather than under it, so having them makes
 // no row taller.
+// The agent a row of this chat was sent to, for a chat that changed agent.
+function rowProvider(agent, item) {
+  if (!agent.segments?.length) return agent.provider;
+  const at = agent.items.findIndex((it) => it.id === item.id);
+  return providerAt(agent.segments, Math.max(0, at)) || agent.provider;
+}
+
 function UserRow({ item, agent }) {
   // A teammate's instructions that rode ahead of this message, as the window
   // sent it or as the transcript stored it. Drawn folded above the bubble;
   // the bubble, an edit and a retry all work on what was typed.
-  const split = item.instructions ? { instructions: item.instructions, text: item.text } : splitInstructions(item.text);
+  // Only a row an ACP agent was sent can carry the block: Claude and codex
+  // take instructions on the session, so to them a message that looks like
+  // one is just what was typed.
+  const split = item.instructions ? { instructions: item.instructions, text: item.text }
+    : !takesInstructions(rowProvider(agent, item)) ? splitInstructions(item.text)
+      : { instructions: '', text: item.text };
   const said = split.text;
   const [draft, setDraft] = useState(null);
   const input = useRef(null);

@@ -53,7 +53,7 @@ import { closeProject, needsFolder, openFolder, project } from '../../project.js
 import { shortPath, useProject } from '../useProject.js';
 import {
   activeKey, activeProject, canMarkDone, doneOpen, forgetPin, getRailVersion, grouped, isDone, isPinned, isProjectPinned, isSaved, markAllDone, markDone,
-  pinChat, pinProject, projectOpen, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats,
+  pinChat, pinProject, projectOpen, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats, teammateLatest,
 } from './rail-store';
 import { toast } from './toast';
 import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-store';
@@ -139,14 +139,28 @@ function teammateState(chats) {
 
 function TeammateRow({ teammate, current, onDelete }) {
   const chats = teammateChats(teammate.id);
-  const latest = chats[0] || null;
+  // Main's record covers a chat in a folder this window has not got open, so
+  // the row still says when it last spoke and what it said.
+  const stored = teammateLatest(teammate.id);
+  const latest = chats[0] || (stored ? { ...stored, project: stored.dir } : null);
   const { state, chat: loud } = teammateState(chats);
+  const pinned = chats.some(isPinned);
   const line = (state === 'working' || state === 'waiting') && loud?.activity?.line
     ? loud.activity.line
-    : latest?.reply || (latest ? latest.title : runsOn(teammate));
-  const open = () => {
-    if (latest) window.connChat?.open(latest);
-    else window.connChat?.startTeammate(teammate);
+    : latest?.reply || latest?.title || runsOn(teammate);
+  /* The newest chat, wherever it ran. One in a folder the window has not got
+     is reached by opening that folder first; the rail then lists it, with the
+     agent it ran on, and it opens like any other. With none, a new one. */
+  const open = async () => {
+    let chat = chats[0] || null;
+    if (!chat && stored?.dir) {
+      const res = await window.conn.project.open({ dir: stored.dir }).catch((e) => ({ error: e.message }));
+      if (res?.error) toast(`Could not open ${teammate.name}'s folder`, res.error, [{ label: 'OK' }]);
+      await refreshRail();
+      chat = teammateChats(teammate.id)[0] || null;
+    }
+    if (chat) window.connChat?.open(chat);
+    else await window.connChat?.startTeammate(teammate);
     focusComposer();
   };
   const fresh = () => { window.connChat?.startTeammate(teammate); focusComposer(); };
@@ -166,6 +180,7 @@ function TeammateRow({ teammate, current, onDelete }) {
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate font-medium">{teammate.name}</span>
+                {pinned && <PinIcon aria-label="Has a pinned chat" className="!size-3 shrink-0 text-muted-foreground" />}
                 {latest?.at > 0 && (
                   <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{relative(latest.at)}</span>
                 )}
@@ -198,34 +213,49 @@ function TeammateRow({ teammate, current, onDelete }) {
   );
 }
 
+// The fold for the Teammates section, kept with the folders' folds. A team of
+// twenty would otherwise push the projects off the bottom of the rail.
+const TEAM_FOLD = 'conn:teammates';
+
 function Teammates({ onDelete }) {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const { list, active } = teammatesState();
+  const open = projectOpen(TEAM_FOLD);
 
   return (
-    <SidebarGroup className="gap-0.5">
-      <SidebarGroupLabel className={GROUP_LABEL}>Teammates</SidebarGroupLabel>
-      <SidebarGroupAction className={GROUP_ACTION} title="New teammate" onClick={() => openEditor()}>
-        <PlusIcon />
-      </SidebarGroupAction>
-      <SidebarGroupContent>
-        {list.length ? (
-          <SidebarMenu className="gap-px">
-            {list.map((t) => (
-              <TeammateRow key={t.id} teammate={t} current={active === t.id} onDelete={onDelete} />
-            ))}
-          </SidebarMenu>
-        ) : (
-          <div className="flex flex-col items-start gap-1.5 px-2 py-1 text-[12px] text-muted-foreground">
-            <span>Agents you talk to by name.</span>
-            <Button variant="outline" size="xs" onClick={() => openEditor()}>
-              <UserRoundPlusIcon />
-              New teammate
-            </Button>
-          </div>
-        )}
-      </SidebarGroupContent>
-    </SidebarGroup>
+    <Collapsible asChild open={open} onOpenChange={(next) => setProjectOpen(TEAM_FOLD, next)}>
+      <SidebarGroup className="group/team gap-0.5">
+        <SidebarGroupLabel asChild className={cn(GROUP_LABEL, 'cursor-pointer hover:text-sidebar-foreground')}>
+          <CollapsibleTrigger data-slot="teammates-fold">
+            Teammates
+            {!!list.length && <span className="ml-1.5 tabular-nums text-muted-foreground/70">{list.length}</span>}
+            <ChevronRightIcon className="ml-1 !size-3 transition-transform group-data-[state=open]/team:rotate-90" />
+          </CollapsibleTrigger>
+        </SidebarGroupLabel>
+        <SidebarGroupAction className={GROUP_ACTION} title="New teammate" onClick={() => openEditor()}>
+          <PlusIcon />
+        </SidebarGroupAction>
+        <CollapsibleContent asChild>
+          <SidebarGroupContent>
+            {list.length ? (
+              <SidebarMenu className="gap-px">
+                {list.map((t) => (
+                  <TeammateRow key={t.id} teammate={t} current={active === t.id} onDelete={onDelete} />
+                ))}
+              </SidebarMenu>
+            ) : (
+              <div className="flex flex-col items-start gap-1.5 px-2 py-1 text-[12px] text-muted-foreground">
+                <span>Agents you talk to by name.</span>
+                <Button variant="outline" size="xs" onClick={() => openEditor()}>
+                  <UserRoundPlusIcon />
+                  New teammate
+                </Button>
+              </div>
+            )}
+          </SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
   );
 }
 
