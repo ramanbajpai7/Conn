@@ -43,6 +43,9 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 
 Phase order is a recommendation. 3 and 4 can swap; 7 needs 2 and 4.
 
+Paused on 2026-12-05 for the full redesign in `docs/plans/redesign/plan.md`. Phases 3 and on are built
+on the new shell once it has landed.
+
 ## Phase 1: messenger UI and teammates (done)
 
 Teammates are saved (`src/main/teammates.js`, `teammates.json` in the Conn data dir) with name,
