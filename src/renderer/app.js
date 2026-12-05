@@ -782,10 +782,11 @@ export { toast } from './ui/shell/toast.jsx';
    are. The guard is for a tab this window never filed, in a folder that has
    since been closed or a navigate that raced a switch: a column yanked open on
    another folder's tab is the wrong page under the right heading. */
-window.conn.agent.onActivity(({ reveal, project, tab }) => {
+window.conn.agent.onActivity(({ reveal, project, tab, actor }) => {
   if (!reveal) return;
   if (tab && revealTab(tab)) return;
   if (project && project !== state.focused) return;
+  if (actor?.chat && actor.chat !== activeKey()) return;
   openPreview();
 });
 
@@ -888,11 +889,12 @@ export function runCommand(name, arg) {
 // A preview an agent asked for is that agent's chat's, and the activity feed
 // puts it up there. Opening the column here as well would open it on whichever
 // chat happens to be in front.
-window.conn.onCommand(({ name, open, chat, tab }) => {
+window.conn.onCommand(({ name, open, project, chat, tab }) => {
   // browser_show names the tab its caller drives, so the column opens on that
   // one rather than on whichever its strip had in front. That is also how a
   // subagent's quiet tab gets shown on purpose.
   if (tab && open !== false) revealTab(tab);
+  if (project && project !== state.focused) return undefined;
   if (chat && chat !== activeKey()) return undefined;
   return runCommand(name, open);
 });
