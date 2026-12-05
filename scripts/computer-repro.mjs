@@ -260,10 +260,8 @@ try {
     const out = await c.tool(ID, 'computer_exec', { command: 'id -un; pwd; echo "from the computer" > made-by-exec.txt' });
     assert.match(out, /^exit 0\nconn\n\/workspace$/m);
     assert.equal(fs.readFileSync(path.join(DIR, 'made-by-exec.txt'), 'utf8'), 'from the computer\n');
-    const slow = await c.tool(ID, 'computer_exec', { command: 'sleep 5', timeoutSec: 1 });
-    assert.match(slow, /^timed out after 1 s/);
-    const failed = await c.tool(ID, 'computer_exec', { command: 'echo oops >&2; exit 7' });
-    assert.match(failed, /^exit 7\n\[stderr\]\noops/);
+    await assert.rejects(c.tool(ID, 'computer_exec', { command: 'sleep 5', timeoutSec: 1 }), /^Error: timed out after 1 s/);
+    await assert.rejects(c.tool(ID, 'computer_exec', { command: 'echo oops >&2; exit 7' }), /^Error: exit 7\n\[stderr\]\noops/);
   });
 
   await check('vnc-through-websockify-with-the-password', async () => {
@@ -283,8 +281,8 @@ try {
     const person = await vnc(info.url, info.password);
     assert.ok(person.ok, person.why);
     assert.equal(await c.setControl(ID, true), true);
-    assert.equal(await c.tool(ID, 'computer_click', { x: 600, y: 300 }), CONTROL_REFUSAL);
-    assert.equal(await c.tool(ID, 'computer_exec', { command: 'touch refused.txt' }), CONTROL_REFUSAL);
+    await assert.rejects(c.tool(ID, 'computer_click', { x: 600, y: 300 }), { message: CONTROL_REFUSAL });
+    await assert.rejects(c.tool(ID, 'computer_exec', { command: 'touch refused.txt' }), { message: CONTROL_REFUSAL });
     assert.ok(!fs.existsSync(path.join(DIR, 'refused.txt')));
     // The person's own pointer goes through while they hold it.
     person.pointer(321, 123);

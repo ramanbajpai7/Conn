@@ -32,7 +32,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | Phase | What | State | Where |
 | --- | --- | --- | --- |
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
-| 2 | Each teammate's computer, with the hosted feel | In review (PR #105, opened 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
+| 2 | Each teammate's computer, with the hosted feel | Merged (PR #105, 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
 | 3 | Teammates message each other | Not started | |
 | 4 | Routines and the schedule | Not started | |
 | 5 | Memory and skills | Not started | |
@@ -51,7 +51,7 @@ render as messenger bubbles with each turn's tool rows folded into one line, and
 each agent through its native channel (Claude system-prompt append, Codex developer instructions,
 an escaped first-message preamble for ACP agents).
 
-## Phase 2: the teammate's computer (in review, PR #105)
+## Phase 2: the teammate's computer (done, PR #105)
 
 A Linux desktop in Docker (`computer/`), shown with noVNC, driven by `computer_*` tools, behind
 Conn's permission modes. Round 2 makes it feel finished: a real desktop with a dock, one shared
@@ -94,6 +94,19 @@ Notes from the lead at PR time (2026-12-05):
   as false (the refusal is folded into one transcript row).
 - Working rule from here on: build with fast checks only, then run the repros, real Docker,
   verifier and screenshots in one batch before the PR.
+
+Hand check after merge (2026-12-05, real Docker, driven in the app on a throwaway HOME):
+- Passed: Library Open (a download is copied out and opened), Reveal, and Delete with its confirm
+  (the file leaves the computer's Downloads; a screenshot leaves disk). The Settings switch from
+  shared to each asks first, puts the shared computer to sleep, and the next step starts the
+  teammate's own. Control stays with the person after the viewer is collapsed.
+- Fixed after that check (PR on `fix/computer-step-status`, tested by driving the app):
+  - A refused or busy step and a command that exits non-zero now fail the call, so the row
+    says "failed" and shows the reason (the output still goes back with it).
+  - Deleting a download also removes the copy Open made on this machine.
+  - The computer makes `~/Downloads` at start, so saving there works on a fresh home.
+- Left as designed: the Library lists screenshots and `~/Downloads` only; files in `/workspace`
+  are the teammate's folder on this machine and show in Files.
 
 ## Phase 3: teammates message each other
 
