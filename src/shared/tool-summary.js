@@ -31,6 +31,10 @@ const SUMMARY = {
   Skill: (i) => i.skill,
   // Who it went to; the line in the transcript says the rest.
   message_teammate: (i) => i.to,
+  // The routine's name; its line in the transcript says the schedule.
+  create_routine: (i) => i.name,
+  update_routine: (i) => i.name || i.id,
+  list_routines: nothing,
   ExitPlanMode: nothing,
   browser_navigate: (i) => bareUrl(i.url),
   browser_snapshot: nothing,
@@ -101,7 +105,7 @@ function toolLabel(name) {
   return BROWSER_BY_ROUTE.get(bare.slice('browser_'.length)) ?? bare;
 }
 
-const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate']]);
+const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine']]);
 
 // What a person calls it: "Screenshot", not browser_screenshot.
 const toolName = (label) =>

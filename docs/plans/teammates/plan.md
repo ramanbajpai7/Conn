@@ -33,8 +33,8 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | --- | --- | --- | --- |
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
 | 2 | Each teammate's computer, with the hosted feel | Merged (PR #105, 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
-| 3 | Teammates message each other | In review: built and driven (11 steps of the spec's test plan pass) | `specs/03-messaging.md` |
-| 4 | Routines and the schedule | Not started | |
+| 3 | Teammates message each other | Merged (PR #115, 2026-12-06) | `specs/03-messaging.md` |
+| 4 | Routines and the schedule | In progress: built on `feat/teammates-p4-routines`, fast checks pass, not yet driven | `specs/04-routines.md` |
 | 5 | Memory and skills | Not started | |
 | 6 | Apps, vault and approval rules | Not started | |
 | 7 | Self-hosted: computers and routines on your own server | Not started | |
@@ -151,6 +151,22 @@ Notes from the implementer (2026-12-06, branch `feat/teammates-p3-messaging`):
 - Runs need Conn alive: a background mode (tray or a user service) that keeps the scheduler and
   computers running after the window closes, with a setting and a clear indicator. Missed runs while
   the machine was off are reported, not silently replayed.
+
+Notes from the implementer (2026-12-06, branch `feat/teammates-p4-routines`):
+- Shared: `src/shared/routine.js` (grammar, `compile`, `occurrences`/`next` with Intl and the DST
+  rules, `sentence`, `problems`, `due`, `mergeRoutines`, the `<conn-routine>` block, `routineTitle`,
+  `foldHistory`) and `src/shared/routine-tool.js` (the three tools, texts, `routinesNote`).
+- Main: `src/main/routines.js` (files, lock, tick every 30 s, the 3-at-once queue, run start through
+  `start()` = a relay to the window, end on the session's `result`, waiting on cards, failures turning
+  a routine off, the tools, the debug clock), `src/main/background.js` (hide on close in the
+  scheduler's process with background on, Hide to tray, the tray menu, `--background`, the Linux
+  autostart file and Windows login item, the relaunch handoff). `index.js` wires them, `notifyMain`
+  logs `[conn] notify: <title>`, the bridge has `POST /quit` and `POST /debug/clock` (unpackaged).
+- Window: `routines-store.js`, `schedule-page.jsx`, `routine-dialog.jsx`, `onDeliver`/`onEnded` in
+  `useAgent.js`, the Schedule space, the Profile's Routines section, `RoutineLine`, the tool lines,
+  the Board's Routine chip, Settings › Startup › Routines, the palette's Open schedule / New
+  routine / Pause routines, and Hide to tray in the window controls.
+- Fast check: `scripts/routines-check.mjs` (27). Deviations from the spec are in its section 13.
 
 ## Phase 5: memory and skills
 

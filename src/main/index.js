@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme, powerMonitor } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
@@ -34,9 +34,13 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE, TEAM_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE } = require('./bridge');
 const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
 const { teamInstructions } = require('../shared/team-message');
+const { createRoutines, FILE_NAME: ROUTINES_FILE, LEDGER_NAME: ROUTINE_RUNS_FILE, LOCK_NAME: ROUTINES_LOCK } = require('./routines');
+const { createBackground } = require('./background');
+const routineTools = require('../shared/routine-tool');
+const routineRules = require('../shared/routine');
 const { cleanSegments, collapseRows, foldHits, followers, persistable, recordOf, stitch } = require('../shared/chat-segments');
 const { mayApplyModel } = require('../shared/model-pick');
 const { carriesHandoff, unwrapHandoff, wrapMessage } = require('../shared/handoff');
@@ -93,7 +97,6 @@ let mobileGate = {
   publish() {},
   stop() {},
 };
-let tray = null;
 // One preview per preview tab. The right column is a strip of tabs and a folder
 // can have several previews open at once, so the tab is what a page belongs to;
 // the folder it is filed under is only what decides whether it goes when that
@@ -626,6 +629,7 @@ function stopChat(chat) {
 function forgetChat(chat) {
   stopChat(chat);
   teamMessages.forgetChat(chat);
+  routines.chatGone(chat);
   chatProjects.delete(chat);
   chatPrefs.forget(chat);
   router.forgetChat(chat);
@@ -1369,6 +1373,13 @@ function teamNoteFor(chat, resume, prefix = '') {
   return teamInstructions({ me, team: teammates.list(), prefix });
 }
 
+/* What a teammate's chat is told about routines, with the tool named the way
+   this agent sees it, or '' for a chat that is not a teammate's. A teammate
+   alone on its team still has routines, so this is apart from the team note. */
+function routinesNoteFor(chat, resume, prefix = '') {
+  return teammateOfChat(chat, resume) ? routineTools.routinesNote(prefix) : '';
+}
+
 /* Whether a session starting now is offered the computer tools: the chat is a
    teammate's, the teammate has a computer, and Docker can run one. Settled at
    the start, since a session's tools are fixed then; a computer that is only
@@ -1443,6 +1454,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // Codex reaches the tool through the conn MCP server, so it is told its
   // full name there; Claude's in-process tool and the ACP agents' go bare.
   const teamNote = teamNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
+  const routinesNote = routinesNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
@@ -1452,10 +1464,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
       : '',
     computer,
     team: !!teamNote,
+    routines: !!routinesNote,
     model: prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
@@ -1469,6 +1482,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       CONN_CHAT: chat,
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
+      ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
     },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
@@ -1476,6 +1490,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ? threadRead(chat, args).then((result) => (opts?.report ? { result } : result))
       : tool === TEAM_ROUTE
         ? teamMessages.send({ chat, args }).then((result) => (opts?.report ? { result } : result))
+      : ROUTINE_ROUTES.has(tool)
+        ? Promise.resolve(routineToolCall(chat, tool, args)).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
@@ -1494,6 +1510,12 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     }
     if (m?.type === 'result') releaseChatEverywhere(chat);
     send('agent:message', { chat, msg: lighten(m) });
+    // A routine run ends with its turn, decided here rather than in the
+    // window, so a hidden window that paints slowly cannot hold a run open.
+    if (m?.type === 'result') {
+      const failed = m.is_error === true || (m.subtype && m.subtype !== 'success');
+      routines.turnEnded({ chat, failed, error: failed ? (m.turnError?.message || (m.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : '' });
+    }
     // The mode moved mid-turn to one this session was not launched for.
     if (m?.type === 'result' && agent.stale && sessions.get(chat) === agent) stopChat(chat);
   });
@@ -1510,7 +1532,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // commands or whether a server actually came up, but a session can.
     learnCatalog();
   });
-  agent.on('permission', (p) => send('agent:permission', { ...p, chat }));
+  agent.on('permission', (p) => {
+    send('agent:permission', { ...p, chat });
+    // A run with a card or a question waits for the person, with no timeout.
+    routines.waiting(chat, true);
+  });
   agent.on('bridge-pass', (p) => { if (p?.tool) grantPass(chat, p.tool); });
   agent.on('mode', (m) => {
     if (m?.mode) chatPrefs.setMode(chat, m.mode);
@@ -1689,7 +1715,14 @@ function settleBridge(id, decision, chat = null) {
   else if (decision === 'always') pageGrants.add(entry.chat);
   send('agent:decided', { chat: entry.chat, id, decision });
   entry.resolve(decision === 'allow' || decision === 'always');
+  settleWaiting(entry.chat);
   return true;
+}
+
+// The last card in a chat answered: a run waiting in it is running again.
+function settleWaiting(chat) {
+  const left = sessions.get(chat)?.pending?.size || [...bridgePending.values()].some((b) => b.chat === chat);
+  if (!left) routines.waiting(chat, false);
 }
 
 function stopBridgeChat(chat) {
@@ -1708,6 +1741,7 @@ function askBridge(chat, tool, args, { reason, signal, batch }) {
     const id = `b${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     const timer = setTimeout(() => settleBridge(id, 'deny'), 5 * 60 * 1000);
     bridgePending.set(id, { resolve, timer, chat, computer });
+    routines.waiting(chat, true);
     signal?.addEventListener('abort', () => settleBridge(id, 'deny'), { once: true });
     send('agent:permission', {
       chat,
@@ -1736,6 +1770,19 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
      must be one this window has. No name is a terminal: its message comes
      from "a terminal agent" and no reply goes back to it. The mode is
      judged inside send(), the same for every path. */
+  /* The routine tools, as the calling chat's teammate. A terminal has no
+     teammate, so it has only the `routines` route (conn routines, conn
+     routine run|off), which can list, run and turn off, never set one up. */
+  if (ROUTINE_ROUTES.has(tool)) {
+    if (!named || !chatProjects.has(named)) throw new Error(routineTools.notSaved(routineTools.REFUSE.notTeammate()));
+    const out = routineToolCall(named, tool, args);
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
+  }
+  if (tool === ROUTINES_ROUTE) {
+    const out = routinesFromTerminal(args || {});
+    return report ? { result: out } : out;
+  }
   if (tool === TEAM_ROUTE) {
     if (named && !chatProjects.has(named)) throw new Error(`Not sent: no chat ${named} in this window.`);
     const out = await teamMessages.send({ chat: named || null, args });
@@ -1837,25 +1884,6 @@ function showWindow() {
   return null;
 }
 
-function attachTray() {
-  if (tray) return;
-  const image = connIcon(22);
-  if (!image) return;
-  try {
-    tray = new Tray(image);
-  } catch (e) {
-    console.error(`conn: no tray icon (${e.message})`);
-    return;
-  }
-  tray.setToolTip('Conn');
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Show Conn', click: () => { showWindow(); } },
-    { type: 'separator' },
-    { label: 'Quit', click: () => app.quit() },
-  ]));
-  tray.on('click', () => { showWindow(); });
-}
-
 async function createWindow() {
   win = new BrowserWindow({
     width: 1600,
@@ -1870,6 +1898,9 @@ async function createWindow() {
     backgroundColor: '#0b0b0c',
     icon: iconPath(),
     title: `${path.basename(focusedCwd())} · Conn`,
+    // `--background` (start at login) makes the window hidden; the tray, a
+    // relaunch or a notification shows it.
+    show: !background.startHidden(),
     // The window draws its own title bar: the menu, the folder, the view tabs
     // and the three window buttons all live in one strip at the top.
     frame: false,
@@ -1879,12 +1910,17 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      // A hidden window still runs routines: its timers and streaming must
+      // not stall (spec section 7.1). The end of a run never waits on it.
+      backgroundThrottling: false,
     },
   });
 
   const icon = connIcon();
   if (icon) win.setIcon(icon);
-  attachTray();
+  background.attachTray();
+  // In background mode, in the scheduler's process, closing hides.
+  background.attachClose(win);
 
   // A link that slips past its click handler must not turn the app window into
   // a web page or spawn a bare window. Links open through links:openExternal
@@ -1907,6 +1943,8 @@ async function createWindow() {
     for (const chat of [...sessions.keys()]) stopChat(chat);
     phoneRelay.failAll('Conn reloaded before it took the message. Send it again.');
     teamRelay.failAll('the window reloaded before it took it');
+    routineRelay.failAll('the window reloaded before it took the run');
+    routines.failAll('the window reloaded during the run');
     // The floating box is drawn by the page that is going away.
     composerFloat.dispose();
   });
@@ -2012,6 +2050,156 @@ const teamMessages = createTeamMessages({
   emit: (event, payload) => send(`team:${event}`, payload),
 });
 
+/* One main-side notification, for the window's agent:notify and the
+   scheduler. Shown, as before, only while the window is not focused (a
+   hidden window never is), and always written to the log as
+   `[conn] notify: <title>`, so a run under Xvfb can see what was said. A
+   click shows the window and goes to the chat, or to the Schedule page. */
+const heldNotes = new Set();
+function notifyMain(title, body, { chat = null, page = null, filter = null } = {}) {
+  const shown = settings.get('notifications').enabled && !!win && !win.isDestroyed() && !win.isFocused();
+  console.log(`[conn] notify: ${String(title)}${shown ? '' : ' (not shown: the window is focused or notifications are off)'}`);
+  if (!shown) return;
+  if (win.isVisible()) win.flashFrame(true);
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: String(title), body: String(body || ''), icon: iconPath() });
+  heldNotes.add(note);
+  note.on('close', () => heldNotes.delete(note));
+  note.on('click', () => {
+    heldNotes.delete(note);
+    showWindow();
+    if (chat) send('agent:reveal', { chat });
+    if (page === 'schedule') toWindow('routines:open', { filter });
+  });
+  note.show();
+}
+
+// Straight to the window, not the phone: the schedule is the window's.
+function toWindow(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+/* Routines (routines.js). The window owns the chats, so a run is handed to
+   it the way a teammate's message is, and is only under way once the window
+   says it is in a chat's queue. Opening a teammate's folder or a chat off
+   disk can take a while in a hidden window, hence the longer wait. */
+const routineRelay = createRelay({
+  send: (payload) => {
+    if (!win || win.isDestroyed()) return false;
+    win.webContents.send('routine:deliver', payload);
+    return true;
+  },
+  timeoutMs: 20000,
+  late: 'the window did not take the run within 20 s',
+});
+const routines = createRoutines({
+  teammates,
+  settings: () => settings.get('routines'),
+  setSettings: (patch) => send('settings:changed', settings.patch({ routines: patch })),
+  file: path.join(projects.DIR, ROUTINES_FILE),
+  ledgerFile: path.join(projects.DIR, ROUTINE_RUNS_FILE),
+  lockFile: path.join(projects.DIR, ROUTINES_LOCK),
+  // The sessions other windows are running go along, so a kept chat live
+  // elsewhere is not resumed here a second time.
+  start: async (payload) => {
+    const busyElsewhere = await Promise.race([
+      board.peers().then((peers) => peers.flatMap((p) => (p.cards || [])
+        .flatMap((c) => [c.session, ...(c.segments || []).map((x) => x.session)]).filter(Boolean))).catch(() => []),
+      new Promise((r) => setTimeout(() => r([]), 1500)),
+    ]);
+    return routineRelay.forward({ ...payload, elsewhere: busyElsewhere });
+  },
+  notify: (title, body, opts) => notifyMain(title, body, opts),
+  emit: (event, payload) => {
+    toWindow(`routines:${event}`, payload);
+    if (event === 'changed') background.refreshTray();
+  },
+  owed: (chat) => teamMessages.owed(chat),
+  sessionOf: (chat) => sessions.get(chat)?.sessionId || null,
+  // What a second launch reads to find this process (background.js): the
+  // token rides here too, since bridge.json may name another window.
+  lockInfo: () => ({ url: bridge?.url || null, token: bridge?.token || null, background: !!settings.get('routines').background }),
+});
+
+const background = createBackground({
+  app,
+  Tray,
+  Menu,
+  settings,
+  routines,
+  iconImage: (size) => connIcon(size),
+  showWindow: () => showWindow(),
+  openSchedule: () => {
+    showWindow();
+    toWindow('routines:open', {});
+  },
+  notify: (title, body) => notifyMain(title, body),
+  setPaused: (on) => routines.pause(on),
+});
+
+// Background mode, start at login and pause follow the setting.
+let routinePrefs = JSON.stringify(settings.get('routines'));
+settings.on('changed', () => {
+  const now = JSON.stringify(settings.get('routines'));
+  if (now === routinePrefs) return;
+  routinePrefs = now;
+  background.syncLogin();
+  routines.refreshLock();
+  background.refreshTray();
+  toWindow('routines:changed', { settings: true });
+});
+
+/* A routine tool call from a teammate's chat. The teammate is the chat's, so
+   nothing in the arguments can reach another's routines; what the turn was
+   started by (the person, a routine run, a teammate's message) and the
+   chat's mode are what problems() in shared/routine.js judges. */
+function routineToolCall(chat, tool, args) {
+  const mate = teammateOfChat(chat, sessions.get(chat)?.sessionId || null);
+  const o = teamMessages.originOf(chat) || {};
+  return routines.tool({
+    name: tool,
+    args: args && typeof args === 'object' ? args : {},
+    origin: { mate, mode: modeOfChat(chat), routine: !o.request && o.routine ? o.routine : null, message: !!o.request },
+  });
+}
+
+/* `conn routines [teammate]`, `conn routine run|off|on <name or id>`. */
+function routinesFromTerminal({ action = 'list', teammate, name } = {}) {
+  const team = teammates.list();
+  const nameOf = (id) => team.find((t) => t.id === id)?.name || 'a teammate';
+  const all = routines.routines();
+  if (action === 'list') {
+    const want = typeof teammate === 'string' ? teammate.trim().toLowerCase() : '';
+    const mate = want ? team.find((t) => t.id === teammate || t.name.trim().toLowerCase() === want) : null;
+    if (want && !mate) throw new Error(`nobody on the team is called "${teammate}"`);
+    const mine = mate ? all.filter((r) => r.teammate === mate.id) : all;
+    if (!mine.length) return mate ? `${mate.name} has no routines.` : 'No routines yet.';
+    const t = routines.now();
+    return mine.map((r) => {
+      const next = r.on ? routineRules.next(r.schedule, t, 1)[0] : null;
+      return [nameOf(r.teammate), r.id, r.name, routineRules.sentence(r.schedule), r.on ? 'on' : 'off', next ? `next ${routineRules.soon(next, t, { zone: routineRules.zoneOf(r.schedule.timezone) })}` : '']
+        .filter(Boolean).join(' · ');
+    }).join('\n');
+  }
+  const want = String(name || '').trim();
+  const folded = want.toLowerCase();
+  const hits = all.filter((r) => r.id === want || r.name.trim().toLowerCase() === folded);
+  if (!hits.length) throw new Error(`no routine called "${want}". conn routines lists them.`);
+  if (hits.length > 1) throw new Error(`${hits.length} routines are called "${want}": ${hits.map((r) => `${r.id} (${nameOf(r.teammate)})`).join(', ')}. Name one by its id.`);
+  const r = hits[0];
+  if (action === 'run') {
+    const res = routines.runNow(r.id);
+    if (res.error) throw new Error(res.error);
+    return `Started a run of "${r.name}" for ${nameOf(r.teammate)}.`;
+  }
+  if (action === 'off' || action === 'on') {
+    const res = routines.update(r.id, { on: action === 'on' }, { by: 'person' });
+    if (res.error) throw new Error(res.error);
+    return `"${r.name}" is ${action}.`;
+  }
+  throw new Error(`conn routine takes run, off or on, not ${action}`);
+}
+
 /* A handoff as the window sends it with a message: its text, the same as
    thread items for an agent that takes them, and for a chat the agent was in
    before, the whole chat as text. Anything else is no handoff. */
@@ -2031,7 +2219,7 @@ async function sendWithHandoff(agent, text, images, handoff) {
   return { forkAt: agent.send(wrapMessage(handoff.text, text), images), how: { delivery: 'inline' } };
 }
 
-async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team }) {
+async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team, routine }) {
   const handoff = handoffOf(rawHandoff);
   try {
     const phone = from === 'phone';
@@ -2071,7 +2259,13 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
     // A message the person adds to a turn already running joins that turn,
     // and leaves what it is for as it was.
     const teamId = !phone && typeof team?.id === 'string' ? team.id : null;
-    if (teamId || !(agent.working ?? agent.busy)) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
+    // A routine run's message starts a new chain at depth 0, like the
+    // person's own, marked as the run's (spec section 6).
+    const runId = !phone && typeof routine?.id === 'string' ? routine.id : null;
+    if (runId) {
+      teamMessages.started({ chat: target, team: null, routine: runId });
+      routines.started({ chat: target, run: runId });
+    } else if (teamId || !(agent.working ?? agent.busy)) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
     const { forkAt, how } = handoff ? await sendWithHandoff(agent, text, images, handoff) : { forkAt: agent.send(text, images), how: null };
     // No new thread could be had for a handoff whose inject went unanswered:
     // the session is gone, and the window carries the whole chat next time.
@@ -2109,7 +2303,9 @@ function deliverDecision({ chat, id, decision, input }) {
   const owner = held || chat;
   if (typeof owner !== 'string' || !owner) return false;
   if (settleBridge(id, decision, owner)) return true;
-  return sessions.get(owner)?.decide(id, decision, input) === true;
+  const ok = sessions.get(owner)?.decide(id, decision, input) === true;
+  if (ok) settleWaiting(owner);
+  return ok;
 }
 
 function registerIpc() {
@@ -2129,8 +2325,13 @@ function registerIpc() {
     if (!win || win.isDestroyed()) return;
     if (action === 'minimize') return win.minimize();
     if (action === 'close') return win.close();
+    // Hide to tray: the window goes, Conn and its routines keep running, and
+    // the tray, a relaunch or a notification brings it back. Whatever the
+    // background setting says (the owner's decision).
+    if (action === 'hide') return background.hide(win, { why: 'button' });
     // The app menu's Quit, the frameless window's stand-in for the menu bar's.
-    if (action === 'quit') return app.quit();
+    // It quits the whole way, background mode or not.
+    if (action === 'quit') return background.quit();
     if (action === 'maximize') return win.isMaximized() ? win.unmaximize() : win.maximize();
     if (action === 'fullScreen') return win.setFullScreen(!win.isFullScreen());
     // Clipboard and undo belong to whatever has focus, which may well be the
@@ -2298,7 +2499,7 @@ function registerIpc() {
   // `session` is what the chat was last known as. A chat parked while idle has
   // no session under it any more, so the first message back resumes that
   // transcript rather than opening a second one beside it.
-  ipcMain.handle('agent:send', (_e, { chat, session, text, images, project, provider: on, handoff, team }) => deliverTurn({
+  ipcMain.handle('agent:send', (_e, { chat, session, text, images, project, provider: on, handoff, team, routine }) => deliverTurn({
     chat,
     text,
     images,
@@ -2307,6 +2508,7 @@ function registerIpc() {
     provider: on,
     handoff,
     team,
+    routine,
   }));
   ipcMain.handle('agent:rewind-files', async (_e, { chat, session, uuid, project, provider: on, dryRun } = {}) => {
     const live = sessions.get(chat);
@@ -2345,6 +2547,9 @@ function registerIpc() {
     }
   });
   ipcMain.handle('agent:interrupt', async (_e, { chat } = {}) => {
+    // The person pressed Stop: a routine run in this chat is stopped, whether
+    // or not the agent still sends a result for the turn.
+    routines.turnEnded({ chat, stopped: true });
     stopBridgeChat(chat);
     await sessions.get(chat)?.interrupt();
     releaseChatEverywhere(chat);
@@ -2902,7 +3107,9 @@ function registerIpc() {
     // state it is: a build or a start under way is cancelled too (settle).
     // Its home stays unless the window asked for it to go (computers:remove).
     if (ok) computers.settle().catch(() => {});
-    return { ok };
+    // Its routines go with it; the delete dialog said how many.
+    const routinesGone = ok ? routines.removeTeammate(id) : 0;
+    return { ok, routines: routinesGone };
   });
 
   /* Each teammate's computer. Every change of state goes out on
@@ -3220,6 +3427,28 @@ function registerIpc() {
   ipcMain.handle('team:stopAll', () => teamMessages.stopAll());
   ipcMain.handle('team:ledger', () => teamMessages.ledger());
 
+  // --- routines (routines.js) ---
+  ipcMain.handle('routines:list', (_e, range = {}) => routines.list(range || {}));
+  ipcMain.handle('routines:history', (_e, q = {}) => routines.history(q || {}));
+  ipcMain.handle('routines:create', (_e, input = {}) => routines.create(input || {}, { by: 'person' }));
+  ipcMain.handle('routines:update', (_e, { id, patch } = {}) => routines.update(id, patch || {}, { by: 'person' }));
+  ipcMain.handle('routines:remove', (_e, { id } = {}) => routines.remove(id));
+  ipcMain.handle('routines:runNow', (_e, { id } = {}) => routines.runNow(id));
+  ipcMain.handle('routines:skip', (_e, { id, at, undo } = {}) => routines.skip(id, Number(at), !!undo));
+  ipcMain.handle('routines:pause', (_e, { on } = {}) => routines.pause(on));
+  ipcMain.handle('routines:counts', () => routines.counts());
+  // The window's answer to a run handed to it: in which chat, and whether it
+  // waits behind something there.
+  ipcMain.on('routines:taken', (_e, { id, ok, error, chat, session, ahead, busy, replaced } = {}) => {
+    routineRelay.settle(id, ok
+      ? { ok: true, chat: typeof chat === 'string' ? chat : null, session: typeof session === 'string' ? session : null, ahead: Number.isInteger(ahead) ? ahead : 0, busy: !!busy, replaced: !!replaced }
+      : { error: typeof error === 'string' ? error : 'the window could not take the run' });
+  });
+  ipcMain.on('routines:replied', (_e, { run, text } = {}) => {
+    if (typeof run === 'string' && typeof text === 'string') routines.replied(run, text.slice(0, routineRules.LIMITS.reply));
+  });
+  ipcMain.on('routines:unqueued', (_e, { run, why } = {}) => { if (typeof run === 'string') routines.unqueued(run, typeof why === 'string' ? why : ''); });
+
   // The window's answer to a phone message handed to it: in the chat, or why not.
   ipcMain.on('agent:phoneTurnTaken', (_e, { id, ok, error } = {}) => {
     phoneRelay.settle(id, { ok: !!ok, error });
@@ -3275,21 +3504,7 @@ function registerIpc() {
   ipcMain.on('agent:decide', (_e, { chat, id, decision, input }) => {
     deliverDecision({ chat, id, decision, input });
   });
-  const heldUntilClosed = new Set();
-  ipcMain.on('agent:notify', (_e, { chat, title, body }) => {
-    if (!settings.get('notifications').enabled || !win || win.isDestroyed() || win.isFocused()) return;
-    win.flashFrame(true);
-    if (!Notification.isSupported()) return;
-    const note = new Notification({ title: String(title), body: String(body), icon: iconPath() });
-    heldUntilClosed.add(note);
-    note.on('close', () => heldUntilClosed.delete(note));
-    note.on('click', () => {
-      heldUntilClosed.delete(note);
-      showWindow();
-      send('agent:reveal', { chat });
-    });
-    note.show();
-  });
+  ipcMain.on('agent:notify', (_e, { chat, title, body }) => notifyMain(title, body, { chat }));
   ipcMain.handle('agent:info', (_e, { chat } = {}) => {
     const a = sessions.get(chat);
     const cwd = cwdOfChat(chat);
@@ -3506,6 +3721,11 @@ function registerIpc() {
 }
 
 app.whenReady().then(async () => {
+  // A bare launch while a background Conn runs shows that one and stops here.
+  if (await background.handoff({ lockFile: path.join(projects.DIR, ROUTINES_LOCK), isAlive: (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } } })) {
+    app.exit(0);
+    return;
+  }
   refreshMenu();
   // Cheap: reads a cached JSON file, then runs `claude --version` in the
   // background if that file is stale. Nothing long-lived is started.
@@ -3553,6 +3773,8 @@ app.whenReady().then(async () => {
     run: (tool, args, from, chat, opts) => runBridgeTool(tool, args, from, chat, opts),
     debug: bridgeDev,
     cwds: openDirs(),
+    // `conn quit`: the whole way, background mode or not.
+    quit: () => background.quit(),
     focusWindow: (cwd) => {
       if (cwd && open.has(path.resolve(cwd))) focusProject(cwd);
       if (!win || win.isDestroyed()) return;
@@ -3593,6 +3815,9 @@ app.whenReady().then(async () => {
       },
     },
     ...(bridgeDev ? {
+      // The scheduler's clock, moved for a test (routines.js). Unpackaged
+      // builds only, behind the debug token like every /debug route.
+      clock: (q) => routines.clock(q),
       command: (name, open) => { send('app:command', { name, open }); return { ok: true, name, open }; },
       // Development aid: answer the oldest pending permission prompt. Scoped to
       // the caller's project when it named one, so answering in project B does
@@ -3646,6 +3871,14 @@ app.whenReady().then(async () => {
   registerIpc();
   await createWindow();
   console.log(`[conn] bridge listening on ${bridge.url}`);
+  // The scheduler, once there is a window to hand runs to. A sleep is
+  // recorded so runs it swallowed are said to be missed for that reason, and
+  // waking up looks at once.
+  routines.begin();
+  background.syncLogin();
+  powerMonitor.on('suspend', () => routines.suspend());
+  powerMonitor.on('resume', () => routines.resume());
+  powerMonitor.on('unlock-screen', () => routines.tick());
   if (bridge.debugToken) {
     console.log(`[conn] debug token for /debug/*: ${bridge.debugToken}`);
   }
@@ -3682,6 +3915,12 @@ app.on('before-quit', (e) => {
     return;
   }
   computersStopped = true;
+  // Quitting for real: a close from here on closes, and another window can
+  // take the scheduler. A run going now is marked failed by whichever
+  // process reads the ledger next (its pid is gone).
+  background.markQuitting();
+  routines.stop();
+  routines.release();
   abortAllRecordings();
   ledger?.flush();
   stopAllChats();

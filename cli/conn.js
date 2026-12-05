@@ -251,6 +251,9 @@ function usage() {
   for (const [name, c] of Object.entries(COMMANDS)) lines.push(`  ${name.padEnd(11)} ${c.help}`);
   lines.push(`  ${'setup'.padEnd(11)} conn setup project   (register the MCP server in ./.mcp.json)`);
   lines.push(`  ${'message'.padEnd(11)} conn message Ada "Review the cart page"   (a turn in that teammate's chat)`);
+  lines.push(`  ${'routines'.padEnd(11)} conn routines [Ada]   (every routine, or one teammate's)`);
+  lines.push(`  ${'routine'.padEnd(11)} conn routine run "Morning report"   |   conn routine off "Morning report"`);
+  lines.push(`  ${'quit'.padEnd(11)} conn quit   (quit Conn, also when it runs in the background)`);
   lines.push('', 'Typical loop: conn go 3000 && conn snapshot, then act on the [ref=eN] handles.');
   lines.push('Add --json to any command for raw JSON.');
   return lines.join('\n');
@@ -274,6 +277,34 @@ function usage() {
     if (!to || !words.length) die('usage: conn message <teammate> <text>');
     const result = await call('message_teammate', { to, text: words.join(' ') });
     process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
+  /* Routines from a terminal: list them, run one now, or turn one off. A
+     terminal has no teammate of its own, so it names one to narrow the list
+     and cannot set a routine up: only a teammate or the form can. */
+  if (cmd === 'routines') {
+    const result = await call('routines', { action: 'list', teammate: rest.join(' ') || undefined });
+    process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
+  if (cmd === 'routine') {
+    const [action, ...words] = rest;
+    if (!['run', 'off', 'on'].includes(action) || !words.length) die('usage: conn routine run|off|on <name or id>');
+    const result = await call('routines', { action, name: words.join(' ') });
+    process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
+  // Quits Conn the whole way, the same as Quit Conn in the tray or the app
+  // menu: the way out when it runs in the background with no tray to click.
+  if (cmd === 'quit') {
+    const { url, token } = connection();
+    try {
+      const res = await fetch(`${url}/quit`, { method: 'POST', headers: { 'x-conn-token': token } });
+      if (!res.ok) die(`could not quit Conn (${res.status})`);
+    } catch (e) {
+      die(`cannot reach Conn at ${url} (${e.message})`);
+    }
+    process.stdout.write('Conn is quitting\n');
     return;
   }
   if (cmd === 'open') return openProject(rest[0]);
