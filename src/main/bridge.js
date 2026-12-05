@@ -21,6 +21,10 @@ const { ROUTE: TEAM_ROUTE } = require('../shared/team-message');
 // routines, conn routine run|off). The calling chat says whose routines.
 const { ROUTES: ROUTINE_ROUTES } = require('../shared/routine-tool');
 const ROUTINES_ROUTE = 'routines';
+// The memory and skill tools' routes, and `memories`, the terminal's own
+// (conn memories <teammate>), which only reads.
+const { ROUTES: MEMORY_ROUTES } = require('../shared/memory-tool');
+const MEMORIES_ROUTE = 'memories';
 
 // The same folder can arrive spelled two ways, relative or with a trailing
 // slash, and each spelling would earn its own state file. Settle on one form
@@ -241,7 +245,7 @@ class Bridge {
     const name = url.pathname.slice('/tool/'.length);
     // A teammate's computer tools go by their own names; the window works out
     // whose computer from the calling chat.
-    const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || COMPUTER_TOOLS.has(name);
+    const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || MEMORY_ROUTES.has(name) || name === MEMORIES_ROUTE || COMPUTER_TOOLS.has(name);
     if (!known) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
@@ -273,4 +277,4 @@ class Bridge {
   }
 }
 
-module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE };
+module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE };

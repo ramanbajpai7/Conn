@@ -253,6 +253,7 @@ function usage() {
   lines.push(`  ${'message'.padEnd(11)} conn message Ada "Review the cart page"   (a turn in that teammate's chat)`);
   lines.push(`  ${'routines'.padEnd(11)} conn routines [Ada]   (every routine, or one teammate's)`);
   lines.push(`  ${'routine'.padEnd(11)} conn routine run "Morning report"   |   conn routine off "Morning report"`);
+  lines.push(`  ${'memories'.padEnd(11)} conn memories Ada   (that teammate's notes, with their ids)`);
   lines.push(`  ${'quit'.padEnd(11)} conn quit   (quit Conn, also when it runs in the background)`);
   lines.push('', 'Typical loop: conn go 3000 && conn snapshot, then act on the [ref=eN] handles.');
   lines.push('Add --json to any command for raw JSON.');
@@ -291,6 +292,14 @@ function usage() {
     const [action, ...words] = rest;
     if (!['run', 'off', 'on'].includes(action) || !words.length) die('usage: conn routine run|off|on <name or id>');
     const result = await call('routines', { action, name: words.join(' ') });
+    process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
+  /* A teammate's notes from a terminal, read only: a terminal has no
+     teammate of its own, so it can list one's memory but never save to it. */
+  if (cmd === 'memories') {
+    if (!rest.length) die('usage: conn memories <teammate>');
+    const result = await call('memories', { teammate: rest.join(' ') });
     process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
     return;
   }

@@ -34,8 +34,8 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
 | 2 | Each teammate's computer, with the hosted feel | Merged (PR #105, 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
 | 3 | Teammates message each other | Merged (PR #115, 2026-12-06) | `specs/03-messaging.md` |
-| 4 | Routines and the schedule | In review: built and driven | `specs/04-routines.md` |
-| 5 | Memory and skills | Not started | |
+| 4 | Routines and the schedule | Merged (PR #116, 2026-12-06) | `specs/04-routines.md` |
+| 5 | Memory and skills | Built on `feat/teammates-p5-memory`, to be driven | `specs/05-memory.md` |
 | 6 | Apps, vault and approval rules | Not started | |
 | 7 | Self-hosted: computers and routines on your own server | Not started | |
 | 8 | Reach: voice, phone companion, inbound triggers, usage | Not started | |
@@ -176,6 +176,21 @@ Notes from the implementer (2026-12-06, branch `feat/teammates-p4-routines`):
 - Memories are injected through the same instruction channels as phase 1.
 - Skills: a teammate can save a repeatable procedure as a skill file in its folder and reuse it;
   the editor lists them.
+
+Notes from the implementer (2026-12-06, branch `feat/teammates-p5-memory`):
+- Shared: `src/shared/memory.js` (limits, `problems` with `looksSecret` and near duplicates, the
+  `<conn-memory>` block, `reviewTurns`/`reviewPrompt`/`parseReview`, `mergeMemories`, `sourceLine`) and
+  `src/shared/memory-tool.js` (remember, update_memory, list_memories, save_skill, read_skill; texts,
+  `memoryNote`, `skillsNote`, the skill checks and file).
+- Main: `src/main/memory.js` (memories.json, 600, merged writes, tombstones with `was`, Undo by action,
+  the tools), `src/main/memory-review.js` (count, 20 s idle, queue of 10, the Claude, codex and ACP
+  runners), `src/main/teammate-skills.js` (`~/.conn/teammates/<id>/skills`, a local plugin for
+  Claude). `index.js` wires the notes into every channel, the bridge routes, `conn memories`, IPC.
+- Window: `memory-store.js`, `MemoryLine`, the Profile's Memory and Skills sections, the skill dialog,
+  the editor's Memory row, Settings › Teammates › Memory, Customize's Teammates source, the palette's
+  Review this chat for memories and Open Ada's memory, the rail's delete confirm.
+- Stand-in: `review.txt`, `review model=` in `api.log`, `system.log`. Fast check:
+  `scripts/memory-check.mjs` (25). Deviations are in the spec's section 13.
 
 ## Phase 6: apps, vault and approval rules
 

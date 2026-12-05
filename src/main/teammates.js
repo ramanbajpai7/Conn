@@ -89,6 +89,8 @@ class Teammates extends EventEmitter {
       instructions: pick('instructions'),
       computer: pick('computer'),
       lead: pick('lead'),
+      memory: pick('memory'),
+      review: pick('review'),
       createdAt: base.createdAt,
     });
   }

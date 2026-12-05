@@ -34,13 +34,18 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE } = require('./bridge');
 const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
 const { teamInstructions } = require('../shared/team-message');
 const { createRoutines, FILE_NAME: ROUTINES_FILE, LEDGER_NAME: ROUTINE_RUNS_FILE, LOCK_NAME: ROUTINES_LOCK } = require('./routines');
 const { createBackground } = require('./background');
 const routineTools = require('../shared/routine-tool');
 const routineRules = require('../shared/routine');
+const { createMemory, FILE_NAME: MEMORIES_FILE } = require('./memory');
+const { createReviewer, claudeRunner, codexRunner, acpRunner } = require('./memory-review');
+const { createTeammateSkills } = require('./teammate-skills');
+const { CLIENT: CODEX_CLIENT } = require('./codex-driver');
+const memoryTools = require('../shared/memory-tool');
 const { cleanSegments, collapseRows, foldHits, followers, persistable, recordOf, stitch } = require('../shared/chat-segments');
 const { mayApplyModel } = require('../shared/model-pick');
 const { carriesHandoff, unwrapHandoff, wrapMessage } = require('../shared/handoff');
@@ -318,7 +323,9 @@ async function sessionsIn(dir) {
     sessionAt.set(r.id, r.at || 0);
   }
   // A chat that changed agent is one row, under the session it started on.
-  const hidden = hiddenSessions.all();
+  // Review passes an ACP agent kept in its own history (memory-review.js)
+  // are left out with the deleted chats' parts.
+  const hidden = { ...memory.hidden(), ...hiddenSessions.all() };
   return collapseRows(out.filter((r) => !hidden[r.id]), chatSegments.all()).map((s) => {
     const title = chatTitles.get(s.id);
     const board = canvasIds.get(s.id);
@@ -630,6 +637,7 @@ function forgetChat(chat) {
   stopChat(chat);
   teamMessages.forgetChat(chat);
   routines.chatGone(chat);
+  reviewer.forget(chat);
   chatProjects.delete(chat);
   chatPrefs.forget(chat);
   router.forgetChat(chat);
@@ -1380,6 +1388,16 @@ function routinesNoteFor(chat, resume, prefix = '') {
   return teammateOfChat(chat, resume) ? routineTools.routinesNote(prefix) : '';
 }
 
+/* What a teammate's chat is told about its memory (phase 5): the memory note,
+   the skills note and its notes as a <conn-memory> block, or '' for a chat
+   that is not a teammate's or a teammate with memory off. Read when a
+   session starts, like the teammate's instructions, so an edit in the
+   Profile reaches the next session. */
+function memoryNoteFor(chat, resume, prefix = '', native = false) {
+  const me = teammateOfChat(chat, resume);
+  return me ? memory.note(me.id, { prefix, native }) : '';
+}
+
 /* Whether a session starting now is offered the computer tools: the chat is a
    teammate's, the teammate has a computer, and Docker can run one. Settled at
    the start, since a session's tools are fixed then; a computer that is only
@@ -1455,6 +1473,12 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // full name there; Claude's in-process tool and the ACP agents' go bare.
   const teamNote = teamNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
   const routinesNote = routinesNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
+  // A teammate's notes and skills, after the routines note and before its own
+  // instructions, which keep the last word. Claude also loads its skills as
+  // a local plugin.
+  const mate = teammateOfChat(chat, resume);
+  const plugin = runs === 'claude' && mate && memory.isOn(mate) ? teammateSkills.plugin(mate.id) : null;
+  const memoryNote = memoryNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '', !!plugin);
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
@@ -1464,11 +1488,13 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, memoryNote, teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
       : '',
     computer,
     team: !!teamNote,
     routines: !!routinesNote,
+    memory: !!memoryNote,
+    ...(plugin && { plugins: [plugin] }),
     model: prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
@@ -1483,6 +1509,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
       ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
+      ...(memoryNote ? { CONN_MEMORY: '1', CONN_MEMORY_NOTE: memoryTools.memoryNote() } : {}),
     },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
@@ -1492,6 +1519,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         ? teamMessages.send({ chat, args }).then((result) => (opts?.report ? { result } : result))
       : ROUTINE_ROUTES.has(tool)
         ? Promise.resolve(routineToolCall(chat, tool, args)).then((result) => (opts?.report ? { result } : result))
+      : MEMORY_ROUTES.has(tool)
+        ? Promise.resolve(memoryToolCall(chat, tool, args, opts?.toolUseId)).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
@@ -1515,6 +1544,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     if (m?.type === 'result') {
       const failed = m.is_error === true || (m.subtype && m.subtype !== 'success');
       routines.turnEnded({ chat, failed, error: failed ? (m.turnError?.message || (m.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : '' });
+      // A turn that finished counts toward the chat's next memory review.
+      if (!failed) reviewer.turnEnded({ chat });
     }
     // The mode moved mid-turn to one this session was not launched for.
     if (m?.type === 'result' && agent.stale && sessions.get(chat) === agent) stopChat(chat);
@@ -1781,6 +1812,20 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   }
   if (tool === ROUTINES_ROUTE) {
     const out = routinesFromTerminal(args || {});
+    return report ? { result: out } : out;
+  }
+  /* The memory and skill tools, as the calling chat's teammate. A terminal
+     has none, so it has only `memories` (conn memories <teammate>), which
+     lists one teammate's notes and changes nothing. */
+  if (MEMORY_ROUTES.has(tool)) {
+    if (!named || !chatProjects.has(named)) throw new Error(memoryTools.notSaved('only a teammate\'s chat has a memory.'));
+    const { __toolUseId: toolUseId, ...rest } = args || {};
+    const out = memoryToolCall(named, tool, rest, typeof toolUseId === 'string' ? toolUseId : null);
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
+  }
+  if (tool === MEMORIES_ROUTE) {
+    const out = memoriesFromTerminal(args || {});
     return report ? { result: out } : out;
   }
   if (tool === TEAM_ROUTE) {
@@ -2200,6 +2245,87 @@ function routinesFromTerminal({ action = 'list', teammate, name } = {}) {
   throw new Error(`conn routine takes run, off or on, not ${action}`);
 }
 
+/* A teammate's memory (memory.js) and its own skills (teammate-skills.js), in
+   Conn's data dir. The window hears every change on memory:changed and asks
+   again; nothing about a note rides in the event but its ids. */
+const teammateSkills = createTeammateSkills({ root: path.join(projects.DIR, 'teammates'), teammates });
+const memory = createMemory({
+  file: path.join(projects.DIR, MEMORIES_FILE),
+  teammates,
+  settings: () => settings.get('memory'),
+  skills: teammateSkills,
+  emit: (event, payload) => toWindow(event === 'skills' ? 'memory:skills' : 'memory:changed', payload),
+});
+
+/* The review pass (memory-review.js), on the teammate's own CLI. A chat's
+   agent, model and session are read off its live session or its prefs. */
+const reviewer = createReviewer({
+  memory,
+  chatInfo: (chat, { session = null } = {}) => {
+    const live = sessions.get(chat);
+    const resume = live?.sessionId || session || null;
+    const mate = teammateOfChat(chat, resume);
+    if (!mate) return null;
+    const runs = (live && !live.closed && live.provider) || chatPrefs.providerOf(chat, mate.provider) || mate.provider;
+    return { mate, provider: runs, model: (live && live.model) || chatPrefs.modelOf(chat, mate.model || null) || null, session: resume };
+  },
+  readThread: (chat) => threadRead.entries(chat),
+  runners: {
+    claude: claudeRunner({
+      sdk: () => import('@anthropic-ai/claude-agent-sdk'),
+      binary: () => claudeBinary(),
+      env: () => shellEnv.env(),
+      log: (line) => console.log(line),
+    }),
+    codex: codexRunner({
+      AppServer,
+      binary: () => registry?.get('codex')?.binary?.() || null,
+      models: () => registry?.get('codex')?.driver?.current?.({ refresh: false })?.models || [],
+      client: CODEX_CLIENT,
+    }),
+    acp: acpRunner({
+      createSession: (provider, opts) => (registry?.get(provider) ? registry.get(provider).createSession(opts) : null),
+      hide: (id) => memory.hideSession(id),
+    }),
+  },
+  log: (line) => console.log(line),
+  emit: (event, payload) => toWindow(`memory:${event}`, payload),
+});
+
+/* A memory or skill tool call from a teammate's chat, as that chat's
+   teammate. What started the turn (the person, a teammate's message, a
+   routine run) is read off main's turn origin, so the Profile can say where
+   a note came from. */
+function memoryToolCall(chat, tool, args, toolUseId = null) {
+  const resume = sessions.get(chat)?.sessionId || null;
+  const mate = teammateOfChat(chat, resume);
+  const o = teamMessages.originOf(chat) || {};
+  let origin = 'person';
+  let from = null;
+  if (o.request) {
+    origin = 'teammate';
+    from = teamMessages.entry(o.request)?.from?.label || null;
+  } else if (o.routine) {
+    origin = 'routine';
+    from = routines.ledger().find((e) => e.id === o.routine)?.name || null;
+  }
+  return memory.tool({
+    name: tool,
+    args: args && typeof args === 'object' ? args : {},
+    ctx: { mate, chat, session: resume, item: toolUseId ? `row-${toolUseId}` : null, origin, from, mode: modeOfChat(chat) },
+  });
+}
+
+/* `conn memories <teammate>`: one teammate's notes, read only. */
+function memoriesFromTerminal({ teammate } = {}) {
+  const want = String(teammate || '').trim().toLowerCase();
+  const mate = teammates.list().find((t) => t.id === teammate || t.name.trim().toLowerCase() === want);
+  if (!mate) throw new Error(`no teammate called "${teammate || ''}".`);
+  const list = memory.list(mate.id);
+  if (!list.length) return `${mate.name} has no memories yet.`;
+  return memoryTools.listText(list, { max: 100 });
+}
+
 /* A handoff as the window sends it with a message: its text, the same as
    thread items for an agent that takes them, and for a chat the agent was in
    before, the whole chat as text. Anything else is no handoff. */
@@ -2266,6 +2392,8 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       teamMessages.started({ chat: target, team: null, routine: runId });
       routines.started({ chat: target, run: runId });
     } else if (teamId || !(agent.working ?? agent.busy)) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
+    // A review waiting for this chat to go idle waits for this turn instead.
+    reviewer.busy(target);
     const { forkAt, how } = handoff ? await sendWithHandoff(agent, text, images, handoff) : { forkAt: agent.send(text, images), how: null };
     // No new thread could be had for a handoff whose inject went unanswered:
     // the session is gone, and the window carries the whole chat next time.
@@ -3109,7 +3237,11 @@ function registerIpc() {
     if (ok) computers.settle().catch(() => {});
     // Its routines go with it; the delete dialog said how many.
     const routinesGone = ok ? routines.removeTeammate(id) : 0;
-    return { ok, routines: routinesGone };
+    // Its notes and its own skills go too: they were its alone, kept in
+    // Conn's folder. The dialog said how many.
+    const memoriesGone = ok ? memory.forgetAll(id).forgotten : 0;
+    const skillsGone = ok ? teammateSkills.removeTeammate(id) : 0;
+    return { ok, routines: routinesGone, memories: memoriesGone, skills: skillsGone };
   });
 
   /* Each teammate's computer. Every change of state goes out on
@@ -3426,6 +3558,59 @@ function registerIpc() {
   ipcMain.handle('team:carryOn', (_e, { id, go } = {}) => teamMessages.carryOn(id, go !== false));
   ipcMain.handle('team:stopAll', () => teamMessages.stopAll());
   ipcMain.handle('team:ledger', () => teamMessages.ledger());
+
+  // --- memory and skills (memory.js, memory-review.js, teammate-skills.js) ---
+  const person = { kind: 'person' };
+  ipcMain.handle('memory:entries', (_e, { teammate } = {}) => memory.entries(teammate));
+  ipcMain.handle('memory:counts', () => {
+    const skills = {};
+    for (const t of teammates.list()) skills[t.id] = teammateSkills.list(t.id).length;
+    return { memories: memory.counts(), skills };
+  });
+  ipcMain.handle('memory:add', (_e, { teammate, text } = {}) => {
+    const res = memory.add({ teammate, text, source: person });
+    if (res.memory) memory.changed(teammate, [res.memory.id]);
+    return res;
+  });
+  ipcMain.handle('memory:update', (_e, { id, text } = {}) => {
+    const res = memory.update(id, { text }, person);
+    if (res.memory) memory.changed(res.memory.teammate, [id]);
+    return res;
+  });
+  ipcMain.handle('memory:remove', (_e, { id } = {}) => {
+    const res = memory.remove(id, person);
+    if (res.ok) memory.changed(res.memory.teammate, [id]);
+    return res;
+  });
+  ipcMain.handle('memory:pin', (_e, { id, on } = {}) => {
+    const res = memory.pin(id, on !== false);
+    if (res.memory) memory.changed(res.memory.teammate, [id]);
+    return res;
+  });
+  ipcMain.handle('memory:undo', (_e, { items } = {}) => memory.undo(Array.isArray(items) ? items.slice(0, 200) : []));
+  ipcMain.handle('memory:forgetAll', (_e, { teammate } = {}) => memory.forgetAll(teammate));
+  ipcMain.handle('memory:note', (_e, { teammate, prefix } = {}) => memory.note(teammate, { prefix: typeof prefix === 'string' ? prefix : '' }));
+  ipcMain.handle('memory:review', (_e, { chat, session } = {}) => reviewer.reviewNow(chat, { session: typeof session === 'string' ? session : null }));
+  ipcMain.handle('skills:teammate', (_e, { teammate } = {}) => teammateSkills.list(teammate));
+  ipcMain.handle('skills:all', () => teammateSkills.all());
+  ipcMain.handle('skills:read', (_e, { teammate, name } = {}) => teammateSkills.read(teammate, name));
+  ipcMain.handle('skills:save', (_e, { teammate, skill } = {}) => {
+    const res = teammateSkills.save(teammate, skill || {}, { person: true });
+    if (res.ok) toWindow('memory:skills', { teammate, name: res.name });
+    return res;
+  });
+  ipcMain.handle('skills:remove', (_e, { teammate, name } = {}) => {
+    const res = teammateSkills.remove(teammate, name);
+    if (res.ok) toWindow('memory:skills', { teammate, name });
+    return res;
+  });
+  ipcMain.handle('skills:open', async (_e, { teammate, name, reveal } = {}) => {
+    const s = teammateSkills.read(teammate, name);
+    if (!s) return { error: 'That skill is gone.' };
+    if (reveal) { shell.showItemInFolder(s.path); return { ok: true }; }
+    const err = await shell.openPath(s.path);
+    return err ? { error: err } : { ok: true };
+  });
 
   // --- routines (routines.js) ---
   ipcMain.handle('routines:list', (_e, range = {}) => routines.list(range || {}));
