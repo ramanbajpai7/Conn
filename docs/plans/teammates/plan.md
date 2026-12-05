@@ -34,7 +34,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
 | 2 | Each teammate's computer, with the hosted feel | Merged (PR #105, 2026-12-05) | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
 | 3 | Teammates message each other | Merged (PR #115, 2026-12-06) | `specs/03-messaging.md` |
-| 4 | Routines and the schedule | In progress: built on `feat/teammates-p4-routines`, fast checks pass, not yet driven | `specs/04-routines.md` |
+| 4 | Routines and the schedule | In review: built and driven | `specs/04-routines.md` |
 | 5 | Memory and skills | Not started | |
 | 6 | Apps, vault and approval rules | Not started | |
 | 7 | Self-hosted: computers and routines on your own server | Not started | |
