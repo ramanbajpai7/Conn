@@ -14,6 +14,9 @@ const { NAMES: COMPUTER_TOOLS } = require('../shared/computer-tools');
 // conn_thread_read's route. Not a browser tool, so not in TOOLS: it reads the
 // calling chat, which only the x-conn-chat header names.
 const THREAD_ROUTE = 'thread_read';
+// message_teammate's route, for the same reason: the calling chat (none for a
+// terminal) says who is sending. See main/team-messages.js.
+const { ROUTE: TEAM_ROUTE } = require('../shared/team-message');
 
 // The same folder can arrive spelled two ways, relative or with a trailing
 // slash, and each spelling would earn its own state file. Settle on one form
@@ -214,7 +217,7 @@ class Bridge {
     const name = url.pathname.slice('/tool/'.length);
     // A teammate's computer tools go by their own names; the window works out
     // whose computer from the calling chat.
-    if (!Object.hasOwn(TOOLS, name) && name !== THREAD_ROUTE && !COMPUTER_TOOLS.has(name)) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
+    if (!Object.hasOwn(TOOLS, name) && name !== THREAD_ROUTE && name !== TEAM_ROUTE && !COMPUTER_TOOLS.has(name)) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
     for await (const chunk of req) {
@@ -245,4 +248,4 @@ class Bridge {
   }
 }
 
-module.exports = { Bridge, TOOLS, THREAD_ROUTE };
+module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE };

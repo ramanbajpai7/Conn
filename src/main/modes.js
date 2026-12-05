@@ -3,6 +3,7 @@ const { TOOLS } = require('./tools');
 const { READS } = require('./pane-lease');
 const { BRIDGE_TOOL } = require('../shared/browser-tools');
 const { computerTool, LOOKS: COMPUTER_LOOKS } = require('../shared/computer-tools');
+const { teamTool } = require('../shared/team-message');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -140,6 +141,11 @@ function decide(mode, tool, input) {
   // question as it comes up, so asking about the batch as well would only
   // ask twice, and in plan mode would refuse the steps that only look.
   if (browser === 'batch') return ALLOW;
+  // A message to a teammate hands work on rather than doing any here, so it
+  // asks nobody in Ask (the owner's decision): the guard rails in
+  // team-messages.js are its brake, and whatever the receiver does is put to
+  // the receiver's own mode and cards. Plan hands out nothing.
+  if (teamTool(tool)) return mode === 'plan' ? deny('plan mode does not hand out work') : ALLOW;
 
   if (mode === 'bypass') return ALLOW;
 
@@ -179,5 +185,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool,
+  browserTool, computerTool, teamTool,
 };

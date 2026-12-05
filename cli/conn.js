@@ -250,6 +250,7 @@ function usage() {
   ];
   for (const [name, c] of Object.entries(COMMANDS)) lines.push(`  ${name.padEnd(11)} ${c.help}`);
   lines.push(`  ${'setup'.padEnd(11)} conn setup project   (register the MCP server in ./.mcp.json)`);
+  lines.push(`  ${'message'.padEnd(11)} conn message Ada "Review the cart page"   (a turn in that teammate's chat)`);
   lines.push('', 'Typical loop: conn go 3000 && conn snapshot, then act on the [ref=eN] handles.');
   lines.push('Add --json to any command for raw JSON.');
   return lines.join('\n');
@@ -265,6 +266,16 @@ function usage() {
     return;
   }
   if (cmd === 'setup') return setup(rest);
+  // A message to a teammate, from whatever is running in this terminal. The
+  // words after the name are the message, quoted or not. It arrives as from
+  // "a terminal agent", and no reply comes back here.
+  if (cmd === 'message') {
+    const [to, ...words] = rest;
+    if (!to || !words.length) die('usage: conn message <teammate> <text>');
+    const result = await call('message_teammate', { to, text: words.join(' ') });
+    process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
   if (cmd === 'open') return openProject(rest[0]);
   // `conn .` and `conn ~/code/app`, the way `cursor .` works.
   if (!COMMANDS[cmd] && (looksLikePath(cmd) || isDir(cmd))) return openProject(cmd);

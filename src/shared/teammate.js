@@ -139,6 +139,10 @@ function normalize(raw) {
     // Only a teammate that was given one has one: a file from before the
     // switch existed says nothing, and nothing means off.
     computer: raw.computer === true,
+    // Plans the work and hands it out (phase 3). A file from before the
+    // switch says nothing, and nothing means not the lead. teammates.js keeps
+    // it to one teammate at a time.
+    lead: raw.lead === true,
     createdAt: Number(raw.createdAt) || 0,
   };
 }
@@ -179,5 +183,5 @@ function splitInstructions(text) {
 module.exports = {
   COLORS, MARKS, hexOf, colorOf, markOf, NAME_MAX, ROLE_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize, clip,
   NATIVE_INSTRUCTIONS, takesInstructions, withInstructions, splitInstructions,
-  INSTRUCTIONS_OPEN: OPEN, INSTRUCTIONS_CLOSE: CLOSE,
+  INSTRUCTIONS_OPEN: OPEN, INSTRUCTIONS_CLOSE: CLOSE, escapeClose, unescapeClose,
 };

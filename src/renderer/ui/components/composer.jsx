@@ -37,7 +37,8 @@ import { useProject, shortPath } from '../useProject';
 import { fromBlob, fromPaths, sizeLabel, toAttachments } from '@/lib/attachments';
 import { runCommand } from '../../app.js';
 import { teammateById } from '../shell/teammates-store.js';
-import { tintStyle } from '@/components/teammate-avatar';
+import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
+import { splitTeamMessage } from '../../../shared/team-message.js';
 
 // How freely the agent may act. Shift+Tab walks this list. The same four apply
 // to every agent; main/modes.js is what enforces them.
@@ -974,6 +975,42 @@ function QueuedItem({ item, index, onEdit, onDrop, onSendNow, onSendNext }) {
     onEdit(item.id, { editing: false });
     setEditing(false);
   };
+
+  /* A teammate's message or reply waiting its turn: who it is from, then what
+     they sent. It can be taken out like any queued message, but not edited:
+     they are not the person's words. */
+  if (item.team) {
+    const from = teammateById(item.team.teammate);
+    const said = splitTeamMessage(item.text).text;
+    return (
+      <div data-queued-team={item.team.id} className="flex items-center gap-2 rounded-md border border-border border-dashed px-2.5 py-1.5">
+        <span className="font-mono text-muted-foreground text-[10px]">{index + 1}</span>
+        <span data-slot="queued-from" className="inline-flex h-[18px] max-w-[40%] shrink-0 items-center gap-1 rounded-full border border-line bg-raised pr-1.5 pl-0.5 text-[11px] text-fg-2">
+          {from ? <TeammateAvatar teammate={from} size={14} /> : null}
+          <span className="truncate">{item.team.kind === 'reply' ? 'Reply from' : 'From'} {item.team.terminal ? 'a terminal' : item.team.from}</span>
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs" title={said}>{said}</span>
+        {item.held && (
+          <>
+            <span className="shrink-0 text-[10px] text-muted-foreground">held</span>
+            <Button type="button" variant="ghost" size="xs" aria-label="Send next" title="Send this one next" onClick={onSendNext}>
+              Send next
+            </Button>
+          </>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          title="Take this message out"
+          aria-label="Take this message out"
+          onClick={onDrop}
+          className="size-4 text-muted-foreground">
+          <XIcon className="size-3" />
+        </Button>
+      </div>
+    );
+  }
 
   if (editing) {
     return (

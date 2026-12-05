@@ -47,7 +47,7 @@ import { useDictation } from '@/lib/dictation';
 import { editHunks, hunkStats } from '@/lib/diff';
 import { permPreview } from '@/lib/perm-preview';
 import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/components/perm-preview';
-import { MetaLine } from '@/components/meta-line';
+import { MessagedLine, MetaLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
 import { FOLD_AT_CALLS, runs } from '@/lib/runs';
@@ -88,9 +88,12 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
-  getTeammatesVersion, openEditor, providerLabel, setActiveTeammate, subscribeTeammates, teammateById,
+  getTeammatesVersion, openEditor, providerLabel, setActiveTeammate, subscribeTeammates, teammateById, teammatesState,
 } from './shell/teammates-store.js';
 import { getRailVersion, isDone, isPinned, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
+import { getTeamVersion, loadTeam, subscribeTeam, teamEntry } from './shell/team-store.js';
+import { SHOW_ROW, openRow, openSent } from './shell/team-jump.js';
+import { idOf, isRefusal, splitTeamMessage, teamTool } from '../../shared/team-message.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -332,6 +335,8 @@ export default function App() {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const teammate = teammateById(agent.teammate);
   useEffect(() => { setActiveTeammate(teammate?.id || null); }, [teammate?.id]);
+  // The ledger of teammates' messages, which the lines read their state from.
+  useEffect(() => { loadTeam(); }, []);
   // The Canvas shows the chat on screen's board, in the folder that chat runs in.
   useEffect(() => { setBoard(agent.project, agent.canvas); }, [agent.project, agent.canvas]);
   const sheet = useSyncExternalStore(subscribeAgents, getSheet, getSheet);
@@ -554,6 +559,8 @@ export default function App() {
       },
       // Removing the chip lets go of the frames on the board as well.
       deselectFrames: () => select([]),
+      // The palette's and the app menu's Stop teammate messages.
+      stopTeamMessages: agent.stopTeamMessages,
       // The chat box, wherever it is: in the chat or floating at full width,
       // where the keyboard has to be moved into its view as well. With no
       // float up, main has nothing to focus and does nothing.
@@ -572,7 +579,7 @@ export default function App() {
       },
     };
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
-  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, customize, closeCustomize, showSpace, showChat, dictation.toggle, exportChat, copyLastReply]);
+  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, agent.stopTeamMessages, customize, closeCustomize, showSpace, showChat, dictation.toggle, exportChat, copyLastReply]);
 
   // Escape also stops the turn when focus is nowhere or in the transcript,
   // wherever the transcript is drawn. Customize hides the chat, and its own
@@ -970,7 +977,7 @@ function Transcript({ items, agent, who }) {
   const start = pinnedStart ?? Math.max(0, total - TAIL);
   useEffect(() => { if (pinnedStart === null && total) setPinnedStart(start); }, [pinnedStart, total, start]);
 
-  const { scrollRef } = useStickToBottomContext();
+  const { scrollRef, stopScroll } = useStickToBottomContext();
   useTurnPin(items.findLast((it) => it.kind === 'user' && !it.parent)?.id);
 
   // The outline asks for a turn above the drawn rows; draw back to it. Its
@@ -987,6 +994,36 @@ function Transcript({ items, agent, who }) {
     window.addEventListener(SHOW_TURN, show);
     return () => window.removeEventListener(SHOW_TURN, show);
   }, []);
+
+  /* A teammate's line jumped here: draw back to the row if it is above the
+     rows drawn, then bring it into view off the bottom lock and pick it out
+     for a moment. `done` says whether it was found. */
+  useEffect(() => {
+    const show = (e) => {
+      const { id, selector, done } = e.detail || {};
+      const all = runs(attachPerms(itemsRef.current).rest);
+      const at = all.findIndex((g) => g.item?.id === id || g.run?.some((it) => it.id === id));
+      if (at >= 0) setPinnedStart((s) => Math.min(s ?? Math.max(0, all.length - TAIL), at));
+      let tries = 0;
+      const look = () => {
+        const el = selector ? scrollRef.current?.querySelector(selector) : null;
+        if (!el) {
+          if (tries++ < 30) requestAnimationFrame(look);
+          else done?.(false);
+          return;
+        }
+        stopScroll?.();
+        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+        el.setAttribute('data-flash', '');
+        setTimeout(() => el.removeAttribute('data-flash'), 1600);
+        done?.(true);
+      };
+      look();
+    };
+    window.addEventListener(SHOW_ROW, show);
+    return () => window.removeEventListener(SHOW_ROW, show);
+  }, [scrollRef, stopScroll]);
 
   // Rows drawn above keep the reader's place: the first message not yet
   // scrolled past stays where it is in the view. A replayed row is keyed by the
@@ -1222,6 +1259,10 @@ function ChatPill({ teammate, agent, where }) {
       <span className="truncate font-medium">{teammate ? teammate.name : agent.title}</span>
       {where && <span className="shrink-0 text-fg-3">· {where}</span>}
       {agent.busy && <TurnClock since={agent.startedAt} className="ml-1" />}
+      {/* A turn a teammate's message started says whose it is. */}
+      {agent.busy && agent.teamTurn && agent.teamTurn.kind !== 'reply' && (
+        <span data-slot="team-turn" className="shrink-0 text-fg-3">· for {agent.teamTurn.terminal ? 'a terminal agent' : agent.teamTurn.from}</span>
+      )}
     </>
   );
   const pill = 'mx-2 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-full border border-line py-0.5 pr-3 pl-1 text-[13px]';
@@ -1345,6 +1386,14 @@ function UserRow({ item, agent }) {
   const split = item.instructions ? { instructions: item.instructions, text: item.text }
     : !takesInstructions(rowProvider(agent, item)) ? splitInstructions(item.text)
       : { instructions: '', text: item.text };
+  // A teammate's message or reply, drawn as the line and the sender's words
+  // rather than as something the person typed.
+  const message = splitTeamMessage(split.text);
+  if (message.team) return <TeamMessageRow item={item} team={item.team || message.team} text={message.text} instructions={split.instructions} />;
+  return <TypedRow item={item} agent={agent} split={split} />;
+}
+
+function TypedRow({ item, agent, split }) {
   const said = split.text;
   const [draft, setDraft] = useState(null);
   const input = useRef(null);
@@ -1435,6 +1484,117 @@ function UserRow({ item, agent }) {
       </Message>
       {shownOffer && <UndoEditsDialog offer={shownOffer} undo={() => agent.undoEdits(item.id)} onClose={() => setShownOffer(null)} />}
     </>
+  );
+}
+
+// ------------------------------------------------ teammates' messages
+
+// The ledger's word for a sent message, as its line says it.
+const SENT_STATE = { queued: 'queued', working: 'working', answered: 'answered', removed: 'removed' };
+
+// A teammate by the name or id a call named, as the team is now.
+const mateNamed = (to) => {
+  const want = String(to || '').trim().toLowerCase();
+  return want ? teammatesState().list.find((t) => t.id === to || t.name.trim().toLowerCase() === want) || null : null;
+};
+const firstChars = (text, n = 60) => {
+  const flat = String(text || '').replace(/\s+/g, ' ').trim();
+  return flat.length > n ? `${flat.slice(0, n - 1).trimEnd()}…` : flat;
+};
+
+/* The sender's side: a message_teammate call, drawn as "Messaged Ada" and the
+   start of what was sent, then where it got to. A refused call is the same
+   line in the failed tone. A click opens Ada's chat at the message. */
+function TeamSentRow({ item }) {
+  useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
+  const out = toolText(item.output);
+  const entry = teamEntry(idOf(out));
+  const mate = mateNamed(item.input?.to) || teammateById(entry?.to?.teammate);
+  const name = mate?.name || entry?.to?.label || String(item.input?.to || '').trim() || 'a teammate';
+  const sending = item.state === 'input-streaming' || item.state === 'input-available';
+  const refused = item.state === 'output-error' || isRefusal(out);
+  const failed = refused || entry?.state === 'failed';
+  const reason = refused ? out.replace(/^error:\s*/, '').replace(/^Not sent:\s*/, '') : entry?.reason || '';
+  const state = sending ? 'sending' : SENT_STATE[entry?.state] || '';
+  return (
+    <div id={`row-${item.id}`} data-team-sent={entry?.id}>
+      <MessagedLine
+        kind="sent"
+        name={name}
+        avatar={mate && <TeammateAvatar teammate={mate} size={16} />}
+        quote={firstChars(item.input?.text)}
+        state={state}
+        failed={failed}
+        reason={reason}
+        onOpen={entry && !refused ? () => openRow(entry.to, entry.id) : undefined} />
+    </div>
+  );
+}
+
+/* The receiver's side, and the reply's. A message arrives as "Message from
+   Milo" over Milo's words on the right in a raised neutral, never in this
+   teammate's colour (that colour means the person here), with Milo's face
+   beside them and no Edit or Retry: they are not the person's words. A reply
+   is "Reply from Ada" over Ada's answer, folded to three lines. */
+function TeamMessageRow({ item, team, text, instructions }) {
+  useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
+  const [open, setOpen] = useState(false);
+  const entry = teamEntry(team.id);
+  const from = teammateById(entry?.from?.teammate || team.teammate) || mateNamed(team.from);
+  const name = team.terminal ? 'a terminal agent' : from?.name || team.from || 'a teammate';
+  const face = from && !team.terminal ? <TeammateAvatar teammate={from} size={16} /> : null;
+  const reply = team.kind === 'reply';
+  // "Message from Milo" opens Milo's chat at the call; "Reply from Ada"
+  // opens Ada's chat at the turn that answered.
+  const onOpen = !entry || team.terminal ? undefined
+    : reply ? () => openRow(entry.from, entry.turn) : () => openSent(entry);
+  return (
+    <div data-team-message={team.id} data-team-kind={team.kind} className="mt-2 flex flex-col gap-1.5">
+      {instructions && <InstructionsFold text={instructions} />}
+      <MessagedLine kind={reply ? 'reply' : 'received'} name={name} avatar={face} onOpen={onOpen} />
+      {reply ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          title={open ? 'Fold the reply' : 'Read the whole reply'}
+          onClick={() => setOpen((v) => !v)}
+          className="w-full cursor-pointer rounded-[14px] border border-line bg-raised px-4 py-2.5 text-left text-[14px] text-fg-2 leading-[1.6] transition-colors hover:border-line-2">
+          <span className={cn('block whitespace-pre-wrap', !open && 'line-clamp-3')}>{text}</span>
+        </button>
+      ) : (
+        <Message from="user" className="max-w-full flex-row items-end gap-2">
+          <MessageContent className="group-[.is-user]:ml-auto group-[.is-user]:max-w-[75%] group-[.is-user]:rounded-[18px] group-[.is-user]:bg-raised group-[.is-user]:px-4 group-[.is-user]:py-2.5 whitespace-pre-wrap text-[15px] leading-[1.6]">
+            <TokenText text={text} />
+          </MessageContent>
+          {from && !team.terminal && <TeammateAvatar teammate={from} size={20} className="mb-0.5 shrink-0" />}
+        </Message>
+      )}
+    </div>
+  );
+}
+
+/* Two teammates going round on one request: an amber decision card in the
+   sender's chat. Carry on sends the person's own "Carry on." to the sender
+   and lets the rule that tripped go for this request; Stop here sends
+   nothing. */
+function TeamPauseCard({ item, agent }) {
+  if (item.decided) {
+    return (
+      <MetaLine data-team-pause-decided={item.decided}>
+        {item.decided === 'go' ? 'You let them carry on' : 'You stopped them here'}
+      </MetaLine>
+    );
+  }
+  return (
+    <div data-team-pause={item.id} role="group" aria-labelledby={`tp-${item.id}`} className={DECISION_CARD}>
+      <NeedsYou name={null} />
+      <div id={`tp-${item.id}`} className="mt-1.5 text-[14px] text-fg">{item.title}</div>
+      {item.why && <div className="mt-1 text-fg-2 text-xs">{item.why}</div>}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <Button size="sm" className={chipClass(true)} onClick={() => agent.decidePause(item.id, true)}>Let them carry on</Button>
+        <Button size="sm" variant="outline" className={chipClass(false)} onClick={() => agent.decidePause(item.id, false)}>Stop here</Button>
+      </div>
+    </div>
   );
 }
 
@@ -1538,6 +1698,10 @@ function Item({ item, agent, mark, calls, who }) {
   if (item.kind === 'plan') return <PlanRow item={item} />;
 
   if (item.kind === 'assistant') return <AssistantRow item={item} />;
+
+  if (item.kind === 'tool' && teamTool(item.name)) return <TeamSentRow item={item} />;
+
+  if (item.kind === 'teampause') return <TeamPauseCard item={item} agent={agent} />;
 
   if (item.kind === 'tool') {
     const label = toolLabel(item.name);

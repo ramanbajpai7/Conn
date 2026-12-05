@@ -13,6 +13,7 @@ const { DIR } = require('./projects');
 const { defaultKeybindings } = require('../shared/keybindings');
 const { DEFAULT_ENGINE } = require('../shared/search-engines');
 const { ACCENTS, DEFAULT_ACCENT } = require('../shared/accents');
+const { PER_HOUR_MAX } = require('../shared/team-message');
 
 const FILE = path.join(DIR, 'settings.json');
 
@@ -81,6 +82,13 @@ const DEFAULTS = {
   computers: {
     mode: 'shared',
     idleMinutes: 15,
+  },
+  // Teammates messaging each other (team-messages.js). Off turns the tool
+  // away on every path; perHour is the team's budget of teammate-to-teammate
+  // turns in any rolling hour, replies included.
+  team: {
+    messaging: true,
+    perHour: 30,
   },
   // Which editor the toolbar button opens. Empty until someone picks one, and
   // ignored if that editor is no longer installed.
@@ -185,6 +193,9 @@ function normalize(raw) {
   const given = raw.keybindings;
   if (typeof given?.stop === 'string' && given.stop && given.stopTurn === undefined) out.keybindings.stopTurn = given.stop;
   if (!ACCENTS.some((a) => a.id === out.appearance.accent)) out.appearance.accent = DEFAULT_ACCENT;
+  // The budget is a count, 0 to PER_HOUR_MAX, whatever a hand edit wrote.
+  const perHour = Math.round(Number(out.team.perHour));
+  out.team.perHour = Number.isFinite(perHour) ? Math.min(PER_HOUR_MAX, Math.max(0, perHour)) : DEFAULTS.team.perHour;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;
   if (raw.chat && raw.chat.sizeFrom === undefined && out.chat.fontSize === 13) out.chat.fontSize = DEFAULTS.chat.fontSize;
   const shown = out.opencode.shown;

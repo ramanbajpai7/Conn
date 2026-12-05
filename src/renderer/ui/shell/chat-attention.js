@@ -1,7 +1,9 @@
 'use strict';
 
+// A permission card or question, or teammates paused on a request until the
+// person says whether they carry on.
 function hasUndecidedPerm(items) {
-  return (items || []).some((it) => it.kind === 'perm' && !it.decided);
+  return (items || []).some((it) => (it.kind === 'perm' || it.kind === 'teampause') && !it.decided);
 }
 
 function railBadge({ busy, agents, shells, waiting }) {

@@ -34,7 +34,9 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE } = require('./bridge');
+const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
+const { teamInstructions } = require('../shared/team-message');
 const { cleanSegments, collapseRows, foldHits, followers, persistable, recordOf, stitch } = require('../shared/chat-segments');
 const { mayApplyModel } = require('../shared/model-pick');
 const { carriesHandoff, unwrapHandoff, wrapMessage } = require('../shared/handoff');
@@ -623,6 +625,7 @@ function stopChat(chat) {
 // has to resume in the folder it was written in.
 function forgetChat(chat) {
   stopChat(chat);
+  teamMessages.forgetChat(chat);
   chatProjects.delete(chat);
   chatPrefs.forget(chat);
   router.forgetChat(chat);
@@ -1154,10 +1157,12 @@ function roomFor() {
   return { error: `${projects.MAX_OPEN} folders are open and each is in use: a chat is working, it is on screen, or a worktree is open from it. Close a folder first.` };
 }
 
-function addProject(dir) {
+// `focus: false` opens it without moving the window to it: a teammate
+// message reaching a chat in a folder the window has not got.
+function addProject(dir, { focus = true } = {}) {
   const target = path.resolve(dir);
   if (!projects.isDir(target)) return { error: `${target} is not a folder` };
-  if (open.has(target)) return focusProject(target);
+  if (open.has(target)) return focus ? focusProject(target) : projectInfo();
 
   const room = roomFor();
   if (room?.error) return { error: room.error };
@@ -1179,7 +1184,7 @@ function addProject(dir) {
   }
   bridge?.addProject?.(target);
   announce();
-  return focusProject(target);
+  return focus ? focusProject(target) : projectInfo();
 }
 
 // Which project the right-hand column is showing. Cheap on purpose: no process
@@ -1236,10 +1241,10 @@ async function pickFolder(newWindow) {
   return res.canceled ? null : res.filePaths[0];
 }
 
-async function openFolder({ dir, newWindow } = {}) {
+async function openFolder({ dir, newWindow, focus } = {}) {
   const target = dir || await pickFolder(newWindow);
   if (!target) return { canceled: true };
-  return newWindow ? openInNewWindow(target) : addProject(target);
+  return newWindow ? openInNewWindow(target) : addProject(target, { focus: focus !== false });
 }
 
 // Same rule the CLI uses: a folder that already has a window gets that window
@@ -1353,6 +1358,17 @@ function teammateInstructions(chat, resume) {
   return teammateOfChat(chat, resume)?.instructions?.trim() || '';
 }
 
+/* What a teammate's chat is told about its team, with the tool named the way
+   this agent sees it, or '' when it has nobody to message: not a teammate's
+   chat, alone on the team, or messaging turned off. Read when a session
+   starts, like the teammate's own instructions, so a change to the team
+   reaches the next session. A chat that gets '' is not offered the tool. */
+function teamNoteFor(chat, resume, prefix = '') {
+  const me = teammateOfChat(chat, resume);
+  if (!me || !settings.get('team').messaging) return '';
+  return teamInstructions({ me, team: teammates.list(), prefix });
+}
+
 /* Whether a session starting now is offered the computer tools: the chat is a
    teammate's, the teammate has a computer, and Docker can run one. Settled at
    the start, since a session's tools are fixed then; a computer that is only
@@ -1424,6 +1440,9 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
 
   const row = rowOf(runs);
   const computer = await offersComputer(teammateOfChat(chat, resume));
+  // Codex reaches the tool through the conn MCP server, so it is told its
+  // full name there; Claude's in-process tool and the ACP agents' go bare.
+  const teamNote = teamNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
@@ -1433,9 +1452,10 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, teammateInstructions(chat, resume)].filter(Boolean).join('\n\n')
       : '',
     computer,
+    team: !!teamNote,
     model: prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
@@ -1444,11 +1464,18 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     mcpOff: row.catalogKind === 'claude' ? row.catalog.offAtRuntime(cwd) : undefined,
     // The chat rides into the conn MCP server's environment, so its calls come
     // back naming this chat instead of being guessed from the folder.
-    bridgeEnv: { ...bridge.env(), CONN_CHAT: chat, ...(computer ? { CONN_COMPUTER: '1' } : {}) },
+    bridgeEnv: {
+      ...bridge.env(),
+      CONN_CHAT: chat,
+      ...(computer ? { CONN_COMPUTER: '1' } : {}),
+      ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
+    },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
     invoke: (tool, args, actor, opts) => (tool === THREAD_ROUTE
       ? threadRead(chat, args).then((result) => (opts?.report ? { result } : result))
+      : tool === TEAM_ROUTE
+        ? teamMessages.send({ chat, args }).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
@@ -1649,9 +1676,13 @@ function chatForTool(cwd) {
   return fallback || screen;
 }
 
-function settleBridge(id, decision) {
+/* `chat` is the chat a decision came from, when it came from the person: a
+   card is answered only in the chat it belongs to. Main's own settling (a
+   timeout, a Stop, a caller that gave up) names none. */
+function settleBridge(id, decision, chat = null) {
   const entry = bridgePending.get(id);
   if (!entry) return false;
+  if (chat !== null && entry.chat !== chat) return false;
   bridgePending.delete(id);
   clearTimeout(entry.timer);
   if (decision === 'always' && entry.computer) computerGrants.add(entry.chat, entry.computer.tool, entry.computer.args);
@@ -1700,6 +1731,16 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   if (tool === THREAD_ROUTE) {
     const result = await threadRead(named, args);
     return report ? { result } : result;
+  }
+  /* A message to a teammate, sent as the chat whose server is calling, which
+     must be one this window has. No name is a terminal: its message comes
+     from "a terminal agent" and no reply goes back to it. The mode is
+     judged inside send(), the same for every path. */
+  if (tool === TEAM_ROUTE) {
+    if (named && !chatProjects.has(named)) throw new Error(`Not sent: no chat ${named} in this window.`);
+    const out = await teamMessages.send({ chat: named || null, args });
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
   }
   /* A computer call is judged by the calling chat's mode, exactly as a page
      change is, and asked about on the same kind of card. Only a server the
@@ -1865,6 +1906,7 @@ async function createWindow() {
     if (!isMainFrame || isSameDocument) return;
     for (const chat of [...sessions.keys()]) stopChat(chat);
     phoneRelay.failAll('Conn reloaded before it took the message. Send it again.');
+    teamRelay.failAll('the window reloaded before it took it');
     // The floating box is drawn by the page that is going away.
     composerFloat.dispose();
   });
@@ -1942,6 +1984,34 @@ const phoneRelay = createRelay({
   },
 });
 
+/* Teammates messaging each other. The window owns the queues, so a message
+   is handed to it the way a phone message is, and is only sent once the
+   window says it is in a chat's queue. See team-messages.js. */
+const teamRelay = createRelay({
+  send: (payload) => {
+    if (!win || win.isDestroyed()) return false;
+    win.webContents.send('team:deliver', payload);
+    return true;
+  },
+  late: 'the window did not take it within 8 s',
+});
+const teamMessages = createTeamMessages({
+  teammates,
+  settings: () => settings.get('team'),
+  setMessaging: (on) => send('settings:changed', settings.patch({ team: { messaging: on } })),
+  relay: teamRelay,
+  file: path.join(projects.DIR, TEAM_FILE),
+  teammateOf: (chat) => teammateOfChat(chat, sessions.get(chat)?.sessionId || null),
+  sessionOf: (chat) => sessions.get(chat)?.sessionId || null,
+  dirOf: (chat) => chatProjects.get(chat) || null,
+  modeOf: (chat) => modeOfChat(chat),
+  // The sessions other windows are running, so a message does not resume a
+  // second agent on the same transcript here.
+  elsewhere: async () => (await board.peers()).flatMap((p) => (p.cards || [])
+    .flatMap((c) => [c.session, ...(c.segments || []).map((x) => x.session)]).filter(Boolean)),
+  emit: (event, payload) => send(`team:${event}`, payload),
+});
+
 /* A handoff as the window sends it with a message: its text, the same as
    thread items for an agent that takes them, and for a chat the agent was in
    before, the whole chat as text. Anything else is no handoff. */
@@ -1961,7 +2031,7 @@ async function sendWithHandoff(agent, text, images, handoff) {
   return { forkAt: agent.send(wrapMessage(handoff.text, text), images), how: { delivery: 'inline' } };
 }
 
-async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff }) {
+async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team }) {
   const handoff = handoffOf(rawHandoff);
   try {
     const phone = from === 'phone';
@@ -1994,6 +2064,14 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       project,
       provider,
     });
+    // What this turn is for, before anything is sent: a call it makes to
+    // message_teammate is judged by it. A message the person typed or sent
+    // from the phone starts a new chain; a teammate's message or reply
+    // carries its id.
+    // A message the person adds to a turn already running joins that turn,
+    // and leaves what it is for as it was.
+    const teamId = !phone && typeof team?.id === 'string' ? team.id : null;
+    if (teamId || !(agent.working ?? agent.busy)) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
     const { forkAt, how } = handoff ? await sendWithHandoff(agent, text, images, handoff) : { forkAt: agent.send(text, images), how: null };
     // No new thread could be had for a handoff whose inject went unanswered:
     // the session is gone, and the window carries the whole chat next time.
@@ -2019,14 +2097,19 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
   }
 }
 
+/* The person's answer to a card, from the window or the phone, for the chat
+   it names: only that chat's own cards can be answered by it, bridge cards
+   included. Nothing an agent sends reaches here. */
 function deliverDecision({ chat, id, decision, input }) {
-  if (settleBridge(id, decision)) return true;
   const named = typeof chat === 'string' && chat.startsWith('h:') && !sessions.has(chat)
     ? chat.split(':').slice(2).join(':')
     : null;
   // A switched chat is asking from its newest session, not the one it is named by.
   const held = named ? liveChatFor(chatSegments.get(named)?.at(-1).session || named) : null;
-  return sessions.get(held || chat)?.decide(id, decision, input) === true;
+  const owner = held || chat;
+  if (typeof owner !== 'string' || !owner) return false;
+  if (settleBridge(id, decision, owner)) return true;
+  return sessions.get(owner)?.decide(id, decision, input) === true;
 }
 
 function registerIpc() {
@@ -2215,7 +2298,7 @@ function registerIpc() {
   // `session` is what the chat was last known as. A chat parked while idle has
   // no session under it any more, so the first message back resumes that
   // transcript rather than opening a second one beside it.
-  ipcMain.handle('agent:send', (_e, { chat, session, text, images, project, provider: on, handoff }) => deliverTurn({
+  ipcMain.handle('agent:send', (_e, { chat, session, text, images, project, provider: on, handoff, team }) => deliverTurn({
     chat,
     text,
     images,
@@ -2223,6 +2306,7 @@ function registerIpc() {
     session,
     provider: on,
     handoff,
+    team,
   }));
   ipcMain.handle('agent:rewind-files', async (_e, { chat, session, uuid, project, provider: on, dryRun } = {}) => {
     const live = sessions.get(chat);
@@ -3117,6 +3201,25 @@ function registerIpc() {
       return { error: e.message };
     }
   });
+  // --- teammates messaging each other (team-messages.js) ---
+  // The window's answer to a message handed to it: in which chat's queue,
+  // its session if it has one, how many wait ahead and whether a turn runs.
+  ipcMain.on('team:taken', (_e, { id, ok, error, chat, session, ahead, busy } = {}) => {
+    teamRelay.settle(id, ok
+      ? { ok: true, chat: typeof chat === 'string' ? chat : null, session: typeof session === 'string' ? session : null, ahead: Number.isInteger(ahead) ? ahead : 0, busy: !!busy }
+      : { error: typeof error === 'string' ? error : 'the window could not take it' });
+  });
+  ipcMain.on('team:turnEnded', (_e, { chat, id, text, failed, stopped, error } = {}) => {
+    if (typeof chat !== 'string' || typeof id !== 'string') return;
+    teamMessages.turnEnded({
+      chat, id, text: typeof text === 'string' ? text.slice(0, 64000) : '', failed: !!failed, stopped: !!stopped, error: typeof error === 'string' ? error.slice(0, 2000) : '',
+    });
+  });
+  ipcMain.on('team:removed', (_e, { id } = {}) => { if (typeof id === 'string') teamMessages.removed(id); });
+  ipcMain.handle('team:carryOn', (_e, { id, go } = {}) => teamMessages.carryOn(id, go !== false));
+  ipcMain.handle('team:stopAll', () => teamMessages.stopAll());
+  ipcMain.handle('team:ledger', () => teamMessages.ledger());
+
   // The window's answer to a phone message handed to it: in the chat, or why not.
   ipcMain.on('agent:phoneTurnTaken', (_e, { id, ok, error } = {}) => {
     phoneRelay.settle(id, { ok: !!ok, error });

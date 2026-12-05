@@ -7,6 +7,7 @@
 // the same kind of noise as a stack of greps.
 import { editHunks } from './diff.js';
 import { toolLabel } from './tools.js';
+import { teamTool } from '../../../shared/team-message.js';
 
 // Two calls are not a run worth folding: it would cost a click and save a line.
 export const FOLD_AT_CALLS = 3;
@@ -25,7 +26,8 @@ export function runs(items) {
       continue;
     }
     const label = item.kind === 'tool' ? toolLabel(item.name) : '';
-    const foldable = item.kind === 'tool' && label !== 'ExitPlanMode' && !editHunks(label, item.input || {});
+    // A message to a teammate is a line of the conversation, not a step.
+    const foldable = item.kind === 'tool' && label !== 'ExitPlanMode' && !teamTool(item.name) && !editHunks(label, item.input || {});
     if (foldable && last?.run) {
       last.run.push(...thoughts, item);
       last.calls += 1;

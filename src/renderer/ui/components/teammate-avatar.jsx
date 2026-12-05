@@ -164,3 +164,16 @@ export function ProviderTile({ provider, size = 28, state = 'idle', className })
     </span>
   );
 }
+
+/* "Lead": the teammate that plans the work and hands it out, said beside its
+   role chip in the list and on its Profile. A role, not a rank: it approves
+   nothing for anyone. */
+export function LeadChip({ className }) {
+  return (
+    <span
+      data-slot="lead-chip"
+      className={cn('inline-flex h-[18px] shrink-0 items-center rounded-full border border-brand/35 bg-brand/10 px-1.5 text-[11px] text-fg-2', className)}>
+      Lead
+    </span>
+  );
+}

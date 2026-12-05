@@ -88,6 +88,7 @@ class Teammates extends EventEmitter {
       dir: pick('dir'),
       instructions: pick('instructions'),
       computer: pick('computer'),
+      lead: pick('lead'),
       createdAt: base.createdAt,
     });
   }
@@ -104,8 +105,14 @@ class Teammates extends EventEmitter {
     };
     const t = this.#shape(input, base);
     if (!t) throw new Refusal({ name: 'That is not a teammate Conn can save.' });
-    this.#save([...this.data, t]);
+    this.#save([...this.#unlead(t), t]);
     return clone(t);
+  }
+
+  // The others as they are, but none of them the lead when `t` now is: one
+  // save moves the lead, so the file never holds two.
+  #unlead(t, list = this.data) {
+    return t.lead ? list.map((x) => (x.id !== t.id && x.lead ? { ...x, lead: false } : x)) : list;
   }
 
   update(id, input) {
@@ -117,7 +124,7 @@ class Teammates extends EventEmitter {
     if (wrong) throw new Refusal(wrong);
     const t = this.#shape(input, base);
     if (!t) throw new Refusal({ name: 'That is not a teammate Conn can save.' });
-    this.#save(this.data.map((x, i) => (i === at ? t : x)));
+    this.#save(this.#unlead(t).map((x, i) => (i === at ? t : x)));
     return clone(t);
   }
 

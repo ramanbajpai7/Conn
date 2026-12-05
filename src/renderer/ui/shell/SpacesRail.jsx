@@ -269,6 +269,11 @@ function AppMenu() {
 
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
+          {/* Turns teammates' messages off and empties every queue of them. */}
+          <DropdownMenuItem onSelect={command('stopTeamMessages')}>
+            Stop teammate messages
+            <Chord id="stopTeamMessages" settings={settings} />
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={command('copyMcp')}>
             Copy MCP command
             <Chord id="copyMcp" settings={settings} />

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   BellIcon, CheckIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
   InfoIcon, KeyboardIcon, MessageSquareIcon, MonitorIcon, MonitorCogIcon, MoonIcon, PaletteIcon, PowerIcon,
-  RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, SparklesIcon, SquareTerminalIcon, SunIcon,
+  RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, SparklesIcon, SquareTerminalIcon, SunIcon, UsersIcon,
 } from 'lucide-react';
 import { toQR } from 'toqr';
 
@@ -58,6 +58,7 @@ const THIS_COMPUTER = [
 const AGENTS = [
   ['agent', 'Agent', SparklesIcon],
   ['permissions', 'Permissions', ShieldCheckIcon],
+  ['team', 'Teammates', UsersIcon],
 ];
 export const ABOUT = ['about', 'About', InfoIcon];
 
@@ -620,6 +621,48 @@ function ChatPrefs({ settings, set }) {
             {custom && <SelectItem value={custom}>Custom (from settings.json)</SelectItem>}
           </SelectContent>
         </Select>
+      </Row>
+    </Section>
+  );
+}
+
+/* Teammates messaging each other (teammates phase 3). Off, message_teammate
+   is turned away on every path; the budget is how many teammate-to-teammate
+   turns the team may start in any hour, replies included. */
+function TeamPrefs({ settings, set }) {
+  const team = settings.team || { messaging: true, perHour: 30 };
+  const [perHour, setPerHour] = useState(String(team.perHour ?? 30));
+  useEffect(() => { setPerHour(String(team.perHour ?? 30)); }, [team.perHour]);
+  const commit = () => {
+    const n = Math.min(200, Math.max(0, Math.round(Number(perHour))));
+    const next = Number.isFinite(n) ? n : 30;
+    setPerHour(String(next));
+    if (next !== team.perHour) set({ team: { perHour: next } });
+  };
+  return (
+    <Section title="Messages between teammates" note="A teammate can hand work to another with message_teammate. Approvals stay with you: each teammate's cards wait in its own chat.">
+      <Row
+        label="Teammates can message each other"
+        hint="Off, every message a teammate tries to send is refused. Stop teammate messages, in the palette, also takes out the ones waiting.">
+        <Switch
+          data-slot="team-messaging"
+          checked={team.messaging !== false}
+          onCheckedChange={(messaging) => set({ team: { messaging } })} />
+      </Row>
+      <Row
+        label="Messages per hour"
+        hint="Turns one teammate starts for another across the whole team, in any rolling hour. Replies count but always go through.">
+        <Input
+          type="number"
+          min={0}
+          max={200}
+          value={perHour}
+          data-slot="team-per-hour"
+          aria-label="Messages per hour"
+          onChange={(e) => setPerHour(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          className="w-20 text-right tabular-nums" />
       </Row>
     </Section>
   );
@@ -1370,6 +1413,7 @@ export function SettingsPanel({ section, ...props }) {
         <AgentPage key={section} provider={section.slice(6)} {...props} />
       )}
       {section === 'permissions' && <PermissionRules />}
+      {section === 'team' && <TeamPrefs {...props} />}
       {section === 'chat' && <ChatPrefs {...props} />}
       {section === 'chat' && <DictationPrefs {...props} />}
       {section === 'chat' && <HiddenChats />}

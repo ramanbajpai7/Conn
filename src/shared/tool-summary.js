@@ -29,6 +29,8 @@ const SUMMARY = {
     : i.query ? `"${i.query}"${i.before ? ` before ${i.before}` : ''}`
       : i.around ? `around ${i.around}` : i.before ? `before ${i.before}` : 'the latest'),
   Skill: (i) => i.skill,
+  // Who it went to; the line in the transcript says the rest.
+  message_teammate: (i) => i.to,
   ExitPlanMode: nothing,
   browser_navigate: (i) => bareUrl(i.url),
   browser_snapshot: nothing,
@@ -99,7 +101,7 @@ function toolLabel(name) {
   return BROWSER_BY_ROUTE.get(bare.slice('browser_'.length)) ?? bare;
 }
 
-const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items']]);
+const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate']]);
 
 // What a person calls it: "Screenshot", not browser_screenshot.
 const toolName = (label) =>

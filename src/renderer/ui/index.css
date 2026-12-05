@@ -208,6 +208,14 @@
      needs the right gutter (see useColumnSeat). */
   .conn-seat { translate: calc(var(--chat-shift, 0px) * -1) 0; }
 
+  /* A row a teammate's line jumped to, picked out for a moment so the eye
+     lands on it rather than hunting the screen. */
+  [data-flash] {
+    border-radius: 12px;
+    box-shadow: 0 0 0 2px hsl(var(--info) / .45);
+    transition: box-shadow 600ms ease-out;
+  }
+
   /* A disclosure body. Animating a grid row from 0fr to 1fr gets the height
      without anyone having to measure it first, which is the only thing that
      works when the body is a diff that has never been laid out. */

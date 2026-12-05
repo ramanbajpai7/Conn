@@ -14,6 +14,7 @@
    No JSX, so plain node checks the same rules the transcript is drawn by:
    scripts/turn-fold-check.mjs. */
 import { bucketOf, toolLabel, toolSummary, toolTitle } from './tools.js';
+import { teamTool } from '../../../shared/team-message.js';
 
 const RUNNING = new Set(['input-streaming', 'input-available']);
 
@@ -25,6 +26,8 @@ export function foldable(item) {
   if (item.kind !== 'tool') return false;
   // A plan proposed for approval is the thing being asked about.
   if (toolLabel(item.name) === 'ExitPlanMode') return false;
+  // "Messaged Ada" is part of what the teammate said, never folded away.
+  if (teamTool(item.name)) return false;
   if (item.waiting) return false;
   // A command left running in the background has a stop button on its row.
   if (item.taskId && (item.status === 'running' || item.status === 'stopping')) return false;
