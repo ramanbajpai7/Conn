@@ -630,24 +630,22 @@ function liveChatFor(session, except) {
   return null;
 }
 
-// `project` is whose preview this is about. Opening it brings that folder
-// forward: an agent in one project putting its dev server on screen while the
-// window is looking at another would otherwise show the wrong page under the
-// right heading. `tab` is the one the caller drives, so the column opens on it
-// rather than on whichever its strip had in front.
+// An agent can reveal its own chat's panel, but only the person switches the
+// focused project or chat. The renderer remembers a background chat's tab for
+// when the person returns to it. `tab` is the one the caller drives.
 //
 // It never raises the window. An agent loading a page while you are working in
 // another app used to pull Conn in front of it.
 function showPreview(show, project, chat = null, tab = null) {
+  const foreground = (!project || project === focused) && (!chat || chat === activeChat.chat);
   // A preview in its own window shows the page there, and leaves the main
   // window's folder and column the way the person left them.
-  if (popout && show === true && tab && panes.has(tab)) {
+  if (foreground && popout && show === true && tab && panes.has(tab)) {
     popTo(tab);
     return { ok: true, preview: 'open' };
   }
-  if (project && open.has(project) && project !== focused) focusProject(project);
-  send('app:command', { name: 'preview', open: show, chat, tab });
-  return { ok: true, preview: show === undefined ? 'toggled' : show ? 'open' : 'closed' };
+  send('app:command', { name: 'preview', open: show, project, chat, tab });
+  return { ok: true, preview: !foreground ? 'background' : show === undefined ? 'toggled' : show ? 'open' : 'closed' };
 }
 
 const popoutBox = () => {
@@ -1481,8 +1479,8 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
   const busy = await l.acquire(tool, actor);
   if (busy) throw new Error(busy);
   try {
-    // A subagent's page loads stay where they are; the main thread's come forward.
-    // The popout is where a page comes forward to while the browser is out.
+    // Reveal a main thread's tab in its own panel. A background chat's panel
+    // waits there until the person selects it; it cannot take the window.
     const wanted = tool === 'navigate' && !actor.background;
     if (wanted) showPreview(true, cwd, actor.chat, tab);
     const reveal = wanted && tab !== poppedTab;
