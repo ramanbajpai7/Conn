@@ -129,11 +129,23 @@ The snapshot lists `- textbox "Coupon code" [ref=e2]` and `- button "Apply" [ref
 | `Ctrl+Shift+G` | Changes, the uncommitted diff |
 | `Ctrl+Shift+D` | The project files |
 | `Ctrl+Shift+J` | The console and network drawer |
-| `Ctrl+B` | The session rail |
+| `Ctrl+B` | The conversation list (collapse and expand) |
 | `Ctrl+K` | The command palette |
 | `Ctrl+Shift+K` | The chat box, focused |
 
-Chords the window menu owns, such as `Ctrl+,`, `Ctrl+O`, `Ctrl+Shift+F` and zoom, never reach the page, so `key` cannot press them. Click the menu or the toolbar button instead.
+Chords the window menu owns, such as `Ctrl+,`, `Ctrl+O`, `Ctrl+Shift+F` and zoom, never reach the page, so `key` cannot press them. Use the app menu instead.
+
+### Where the controls are
+
+There is no menu bar, title-bar toolbar or status bar. The window is a thin spaces rail on the left and one rounded sheet.
+
+- The app menu opens from the Conn mark at the top of the rail: `click "Conn menu"`. It holds New chat, New terminal, Open folder…, Recent and Open this folder in (submenus), Edit and View (submenus, with the old View items such as Preview browser and Project files), `Zoom in`, `Zoom out`, `Reset zoom` (the menu stays open after each, and shows the zoom level), Light or dark, Theme…, Settings…, Copy MCP command, Check for updates…, About, Restart Conn and Quit Conn. Click a submenu's name to open it.
+- The rail's buttons: `Chats`, `Board: every agent at once (Ctrl+Shift+M)`, `Pipelines: runs, and starting one`, and at the bottom `Customize`, `Settings`, `Usage`, plus the update button when an update is ready. `click Chats` leaves whichever page is up.
+- The conversation list's top row: `New chat in this folder`, `Search chats, folders, files and commands (Ctrl+K)`, `New teammate`.
+- The chat header: `Sessions (Ctrl+B)` on the left, and on the right the agent's last preview action, Export chat, the open-in-editor button and `Show the side panel` / `Hide the side panel`.
+- The side panel's views (Browser, Files, Changes, Terminal, Agents, Canvas, Worktrees, and Teammate and Screen in a teammate's chat) are in its tab strip's `Open another tab` menu, and in the app menu's View submenu.
+- The browser's load state (`Loading preview`, `Preview loaded`, `Preview error`) and the who-drives chip (`… is driving`, `You have control · Hand back`) sit in the browser's own address strip.
+- Minimize, Maximize and Close are at the sheet's top right.
 
 Changes lists only uncommitted edits. The project starts clean, so edit a file in the `project` folder first, for example change `<h1>Your cart</h1>` to `<h1>Your basket</h1>` in `index.html`. Then press `Ctrl+Shift+G`. The list takes up to about 2 seconds to fill from git, so wait for it before you shoot. The right column is `section#right`, and this `js` call polls it for 10 seconds and prints `true` once `index.html` is listed.
 

@@ -198,4 +198,5 @@ Each step is one PR to main, and Conn works after each. Phases build on the prev
 | --- | --- | --- |
 | R0 | Merged (PR #107, 2026-12-05) | `docs/plans/redesign/` |
 | R1 | In review: palette, Inter, radii, accent setting, schemes retired, overlay themed | branch `feat/redesign-r1-foundations` |
-| R2–R7 | Not started | |
+| R2 | In review: spaces rail with the app menu in the Conn mark, ground and sheet, window buttons on the sheet; menu bar, toolbar and status bar removed | branch `feat/redesign-r2-shell` |
+| R3–R7 | Not started | |
