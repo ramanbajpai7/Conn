@@ -26,8 +26,8 @@ export function ReasoningRow({ item }) {
         onClick={() => { touched.current = true; setOpen((v) => !v); }}
         className="h-7 w-full justify-start gap-1.5 px-1.5 font-normal">
         <ChevronRightIcon
-          className={cn('size-3 shrink-0 text-muted-foreground/50 transition-transform', open && 'rotate-90')} />
-        <BrainIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          className={cn('size-3 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+        <BrainIcon className="size-3.5 shrink-0 text-fg-3" />
         {streaming
           ? <Shimmer as="span" className="shrink-0 text-[13px]">Thinking</Shimmer>
           : <span className="shrink-0 text-[13px] text-muted-foreground">{thoughtLabel(item)}</span>}
@@ -37,7 +37,7 @@ export function ReasoningRow({ item }) {
           </span>
         )}
       </Button>
-      <Fold open={open} className="ml-3 border-l pb-1 pl-3">
+      <Fold open={open} className="mt-0.5 mb-1.5 ml-[26px] rounded-[10px] bg-raised px-3 py-2.5">
         <MessageResponse
           className={cn('text-[13px] text-muted-foreground', streaming && 'conn-streaming')}
           isAnimating={streaming}>

@@ -92,8 +92,20 @@ export function hslTriple(hex) {
    under it (the send button, focus rings) takes the teammate's colour. */
 export function tintStyle(teammate) {
   if (!teammate) return undefined;
-  const tm = hslTriple(hexOf(colorOf(teammate.color, teammate.id)));
-  return { '--tm': tm, '--primary': 'var(--tm)', '--ring': 'var(--tm)' };
+  const hex = hexOf(colorOf(teammate.color, teammate.id));
+  const on = onColor(hex);
+  return { '--tm': hslTriple(hex), '--on-tm': on, '--primary': 'var(--tm)', '--primary-foreground': on, '--ring': 'var(--tm)' };
+}
+
+/* Text on a teammate's colour: white, except on the light ones (amber, lime),
+   where white washes out and near-black reads. WCAG relative luminance. */
+function onColor(hex) {
+  const lin = (i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const y = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  return y > 0.45 ? '240 4% 9.8%' : '0 0% 100%';
 }
 
 /* The ring and the corner dot, shared by the teammate's tile and the provider

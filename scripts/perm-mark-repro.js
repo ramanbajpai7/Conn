@@ -96,7 +96,7 @@ function view() {
   const mark = (id) => document.querySelector(`#row-${id} [data-slot="perm-mark"]`)?.textContent.trim() ?? null;
   const lines = [...root.querySelectorAll('div')]
     .map((d) => d.textContent.replace(/\s+/g, ' ').trim())
-    .filter((t) => /^(Allowed|Always allow|Denied) \S+$/.test(t));
+    .filter((t) => /^(Allowed|Always allowed|Denied) \S+/.test(t));
   const qa = [...root.querySelectorAll('div')]
     .filter((d) => d.children.length === 2 && d.children[0].tagName === 'DIV' && d.children[1].tagName === 'DIV')
     .map((d) => [d.children[0].textContent.trim(), d.children[1].textContent.trim()]);
@@ -187,7 +187,7 @@ async function main() {
     await until(page, () => window.__view().marks.tb1 || null, null, 2000);
     const allowed = await state();
     check('allow-marks-the-bash-row', allowed.marks.tb1 === 'allowed', `row tb1 mark ${JSON.stringify(allowed.marks.tb1)}`);
-    check('allow-leaves-no-line', !allowed.lines.includes('Allowed Bash'), `lines ${JSON.stringify(allowed.lines)}`);
+    check('allow-leaves-no-line', !allowed.lines.some((l) => l.startsWith('Allowed Bash')), `lines ${JSON.stringify(allowed.lines)}`);
     check('allow-card-gone', allowed.card === false, 'the Allow/Always/Deny card is still up');
     check('allow-reaches-main', JSON.stringify(await decided()) === JSON.stringify([{ id: 'p1', decision: 'allow' }]),
       JSON.stringify(await decided()));
@@ -230,7 +230,7 @@ async function main() {
     await click(page, 'Deny');
     await until(page, () => !window.__view().card || null, null, 2000);
     const denied = await state();
-    check('subagent-deny-stays-a-line', denied.lines.includes('Denied Read'), `lines ${JSON.stringify(denied.lines)}`);
+    check('subagent-deny-stays-a-line', denied.lines.some((l) => l.startsWith('Denied Read')), `lines ${JSON.stringify(denied.lines)}`);
     check('deny-reaches-main', JSON.stringify((await decided()).at(-1)) === JSON.stringify({ id: 'p3', decision: 'deny' }),
       JSON.stringify(await decided()));
 

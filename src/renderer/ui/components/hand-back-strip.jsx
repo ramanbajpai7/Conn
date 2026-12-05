@@ -15,7 +15,7 @@ export function HandBackStrip({ items, busy, onContinue }) {
   useSyncExternalStore(subscribeControl, getControlVersion, getControlVersion);
   if (busy || !heldTabs().length || !stoppedForYou(items)) return null;
   return (
-    <div data-slot="hand-back-strip" className="conn-rise mx-auto flex w-full max-w-3xl items-center gap-1.5 px-4 pb-1.5">
+    <div data-slot="hand-back-strip" className="conn-rise mx-auto flex w-full max-w-[792px] items-center gap-1.5 px-4 pb-1.5">
       <BotIcon className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">You have the browser, so the agent stopped and is waiting.</span>
       <Button size="xs" onClick={async () => { await handBack(); onContinue?.(); }}>Hand back and continue</Button>

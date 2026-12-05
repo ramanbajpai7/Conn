@@ -25,6 +25,7 @@
      (--tm) falls back to whichever brand that leaves. */
   --brand: var(--accent-color, var(--brand-default));
   --tm: var(--brand);
+  --on-tm: var(--on-brand);
 
   --background: var(--sheet);
   --foreground: var(--fg);

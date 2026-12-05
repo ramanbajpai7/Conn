@@ -179,7 +179,7 @@ try {
   const hidden = await inPage(`!document.querySelector('#row-t_c1') && !document.querySelector('[data-fold-line]').closest('[role=log]').innerText.includes('npm test')`);
   check('folded, the rows are not drawn', hidden, 'a folded row is on screen');
   const head = await inPage(`[...document.querySelectorAll('[data-turn-head]')].map((e) => e.innerText.trim())`);
-  check('her name heads the turn', head.length === 1 && head[0].endsWith('Ada'), J(head));
+  check('her name heads the turn', head.length === 1 && head[0].includes('Ada'), J(head));
   const day = await inPage(`document.querySelectorAll('[data-day-line]').length`);
   check('no day line over the first message', day === 0, J(day));
   await snap('chat-fold-collapsed');

@@ -50,14 +50,14 @@ export function PlanRow({ item }) {
         onClick={() => { touched.current = true; setOpen((v) => !v); }}
         className="h-7 w-full justify-start gap-1.5 px-1.5 font-normal">
         <ChevronRightIcon
-          className={cn('size-3 shrink-0 text-muted-foreground/50 transition-transform', open && 'rotate-90')} />
-        <ListChecksIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="shrink-0 text-[13px] text-foreground/90">Plan</span>
-        <span className="truncate text-[13px] text-muted-foreground">
+          className={cn('size-3 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+        <ListChecksIcon className="size-3.5 shrink-0 text-fg-3" />
+        <span className="shrink-0 text-[13px] text-fg-2">Plan</span>
+        <span className="truncate text-[13px] text-fg-3">
           {planDone(entries)} of {entries.length} done
         </span>
       </Button>
-      <Fold open={open} className="ml-3 border-l pb-1 pl-3">
+      <Fold open={open} className="mt-0.5 mb-1.5 ml-[26px] rounded-[10px] bg-raised px-3 py-2.5">
         {explanation && (
           <MessageResponse className="mb-1 text-[13px] text-muted-foreground">{explanation}</MessageResponse>
         )}

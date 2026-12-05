@@ -104,6 +104,14 @@ export function PermMark({ perm }) {
 
 // `title` replaces the verb and name the row would lead with, for a call whose
 // result says it better.
+// What a row opens onto: one raised card, lined up under the tool's name. The
+// fields and steps inside drop their own panel, which would be a second one.
+const TOOL_BODY = cn(
+  'mt-0.5 mb-1.5 ml-[26px] rounded-[10px] bg-raised p-2.5',
+  '[&_[data-slot=tool-fields]]:bg-transparent [&_[data-slot=tool-fields]]:p-0',
+  '[&_[data-slot=batch-steps]]:bg-transparent [&_[data-slot=batch-steps]]:p-0',
+);
+
 export function ToolRow({ name, input, state, at, end, right, thumb = null, defaultOpen = false, title: told = null, children }) {
   const [open, setOpen] = useState(defaultOpen);
   // The input arrives after the row does, so a row can turn into a diff a beat
@@ -130,22 +138,22 @@ export function ToolRow({ name, input, state, at, end, right, thumb = null, defa
   const title = told || toolTitle(name, state);
 
   return (
-    <div className={cn('rounded-md', failed && 'bg-destructive/5')}>
+    <div className={cn('rounded-[10px]', failed && 'bg-destructive/5')}>
       <Button
         variant="ghost"
         size="sm"
         onClick={() => { touched.current = true; setOpen((v) => !v); }}
         className="group h-7 w-full justify-start gap-1.5 px-1.5 font-normal">
         <ChevronRightIcon
-          className={cn('size-3 shrink-0 text-muted-foreground/50 transition-transform', open && 'rotate-90')} />
+          className={cn('size-3 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
         {failed
           ? <CircleAlertIcon className="size-3.5 shrink-0 text-destructive" />
-          : <Icon className="size-3.5 shrink-0 text-muted-foreground" />}
+          : <Icon className="size-3.5 shrink-0 text-fg-3" />}
         {running
           ? <Shimmer as="span" className="shrink-0 text-[13px]">{title}</Shimmer>
-          : <span className={cn('shrink-0 text-[13px]', failed ? 'text-destructive' : 'text-foreground/90')}>{title}</span>}
+          : <span className={cn('shrink-0 text-[13px]', failed ? 'text-destructive' : 'text-fg-2')}>{title}</span>}
         {summary && (
-          <span className="truncate font-mono text-muted-foreground text-xs">{summary}</span>
+          <span className="truncate font-mono text-fg-3 text-xs">{summary}</span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
           {held >= 2000 && (
@@ -161,7 +169,7 @@ export function ToolRow({ name, input, state, at, end, right, thumb = null, defa
           {!open && thumb && <Thumb block={thumb} />}
         </span>
       </Button>
-      <Fold open={open} className="px-2 pt-1 pb-2">{children}</Fold>
+      <Fold open={open} className={TOOL_BODY}>{children}</Fold>
     </div>
   );
 }
@@ -250,14 +258,14 @@ export function ToolStrip({ items, children }) {
         title={open ? 'Fold these back into one line' : 'Show each call'}
         className="h-7 w-full justify-start gap-1.5 px-1.5 font-normal">
         <ChevronRightIcon
-          className={cn('size-3 shrink-0 text-muted-foreground/50 transition-transform', open && 'rotate-90')} />
+          className={cn('size-3 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
         {/* Holds the icon column, so the summary starts where every tool
             name beside it does. A run that is only edits gets the pen, so
             it does not wear the same mark as a run of reads. */}
         {items.every((it) => bucketOf(it) === 'edit')
           ? <FilePenIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
           : <ListIcon className="size-3.5 shrink-0 text-muted-foreground/70" />}
-        <span className="truncate text-[13px] text-muted-foreground">
+        <span className="truncate text-[13px] text-fg-2">
           {open ? `${items.length} before this` : summarise(items)}
         </span>
         {failed > 0 && (
@@ -273,7 +281,7 @@ export function ToolStrip({ items, children }) {
         </span>
       </Button>
 
-      <Fold open={open} className="ml-3 flex flex-col gap-px border-l pl-1.5">{children}</Fold>
+      <Fold open={open} className="ml-3 flex flex-col gap-px border-line border-l pl-1.5">{children}</Fold>
     </div>
   );
 }
