@@ -197,6 +197,10 @@ function mask(text) {
     s = s.replace(g, `[masked: looks like ${kind}]`);
   }
   s = s.replace(/[A-Za-z0-9+/_=-]{32,}/g, (run) => {
+    // A path is short names joined by slashes, and a teammate looking back
+    // needs it whole; a key is one long run, slashes or not.
+    const parts = run.split('/').filter(Boolean);
+    if (parts.length > 1 && parts.every((p) => p.length < 32)) return run;
     const classes = [/[a-z]/, /[A-Z]/, /[0-9]/].filter((re) => re.test(run)).length;
     return classes >= 2 && /[0-9]/.test(run) ? '[masked: looks like an API key]' : run;
   });

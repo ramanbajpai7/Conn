@@ -36,6 +36,7 @@ function create({ cacheDir, settings }) {
       team: opts.team,
       routines: opts.routines,
       memory: opts.memory,
+      recall: opts.recall,
       plugins: opts.plugins,
       // The driver's cached probe, so a session costs no second `--version`
       // spawn. A version read off another binary says nothing about this one.

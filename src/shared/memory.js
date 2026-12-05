@@ -99,6 +99,9 @@ function looksSecret(text) {
   const s = String(text || '');
   for (const [re, kind] of SECRET_SHAPES) if (re.test(s)) return kind;
   for (const run of s.match(/[A-Za-z0-9+/_=-]{32,}/g) || []) {
+    // A path is short names joined by slashes, not one long run.
+    const parts = run.split('/').filter(Boolean);
+    if (parts.length > 1 && parts.every((p) => p.length < 32)) continue;
     const classes = [/[a-z]/, /[A-Z]/, /[0-9]/].filter((re) => re.test(run)).length;
     if (classes >= 2 && /[0-9]/.test(run)) return 'an API key';
   }
