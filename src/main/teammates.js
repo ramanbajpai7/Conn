@@ -29,10 +29,18 @@ class Refusal extends Error {
   }
 }
 
+/* The list on disk, and whether the file held anything this could not read:
+   bytes that are not JSON, a shape that is not a list, or an entry dropped.
+   Such a file is kept aside before the first save, so a hand edit gone wrong
+   is not lost to the next click. */
 function readList(file) {
-  let raw = null;
-  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.teammates) ? raw.teammates : [];
+  let text = null;
+  try { text = fs.readFileSync(file, 'utf8'); } catch {}
+  if (text === null) return { list: [], corrupt: false };
+  let raw;
+  try { raw = JSON.parse(text); } catch { return { list: [], corrupt: true }; }
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.teammates) ? raw.teammates : null;
+  if (!list) return { list: [], corrupt: true };
   const seen = new Set();
   const out = [];
   for (const entry of list) {
@@ -41,7 +49,7 @@ function readList(file) {
     seen.add(t.id);
     out.push(t);
   }
-  return out;
+  return { list: out, corrupt: out.length !== list.length };
 }
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -50,7 +58,9 @@ class Teammates extends EventEmitter {
   constructor(file = FILE) {
     super();
     this.file = file;
-    this.data = readList(file);
+    const { list, corrupt } = readList(file);
+    this.data = list;
+    this.corrupt = corrupt;
   }
 
   list() { return clone(this.data); }
@@ -90,8 +100,7 @@ class Teammates extends EventEmitter {
     };
     const t = this.#shape(input, base);
     if (!t) throw new Refusal({ name: 'That is not a teammate Conn can save.' });
-    this.data = [...this.data, t];
-    this.#save();
+    this.#save([...this.data, t]);
     return clone(t);
   }
 
@@ -103,30 +112,42 @@ class Teammates extends EventEmitter {
     const wrong = problems(merged, this.data.filter((x) => x.id !== id));
     if (wrong) throw new Refusal(wrong);
     const t = this.#shape(input, base);
-    this.data = this.data.map((x, i) => (i === at ? t : x));
-    this.#save();
+    if (!t) throw new Refusal({ name: 'That is not a teammate Conn can save.' });
+    this.#save(this.data.map((x, i) => (i === at ? t : x)));
     return clone(t);
   }
 
   remove(id) {
-    const had = this.data.length;
-    this.data = this.data.filter((x) => x.id !== id);
-    if (this.data.length === had) return false;
-    this.#save();
+    const next = this.data.filter((x) => x.id !== id);
+    if (next.length === this.data.length) return false;
+    this.#save(next);
     return true;
   }
 
-  // Temp file and rename: the rename is atomic on one filesystem, so a reader
-  // sees the old list or the new one and never a file cut off mid-write.
-  #save() {
+  /* Temp file and rename: the rename is atomic on one filesystem, so a reader
+     sees the old list or the new one and never a file cut off mid-write. The
+     list in memory only becomes `next` once the rename has landed, and a save
+     that fails throws, so the editor can say so rather than show a teammate
+     that a restart would lose. */
+  #save(next) {
     const tmp = `${this.file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify({ teammates: this.data }, null, 2));
+      if (this.corrupt) {
+        try {
+          fs.renameSync(this.file, `${this.file}.corrupt-${Date.now()}`);
+        } catch (e) {
+          if (e.code !== 'ENOENT') throw e;
+        }
+        this.corrupt = false;
+      }
+      fs.writeFileSync(tmp, JSON.stringify({ teammates: next }, null, 2));
       fs.renameSync(tmp, this.file);
-    } catch {
+    } catch (e) {
       try { fs.unlinkSync(tmp); } catch {}
+      throw new Error(`Could not save your team: ${e.message}`);
     }
+    this.data = next;
     this.emit('changed', this.list());
   }
 }

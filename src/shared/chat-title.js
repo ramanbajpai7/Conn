@@ -1,7 +1,6 @@
 'use strict';
 
 const { typedText } = require('./handoff');
-const { splitInstructions } = require('./teammate');
 
 const PASTE = /<pasted_content\b[^>]*>[\s\S]*?(<\/pasted_content[^>]*>|$)/g;
 const PLACEHOLDER = /\[(Image #\d+|Pasted text #\d+|Attached )[^\]]*\]/g;
@@ -14,9 +13,7 @@ const ATTACHED = /^\[(?:preview (?:element|area)|attached [a-z]+)\][^\n]*(?:\n {
 const NOTE = /\n {2}note: ([^\n]+)/g;
 
 function chatTitle(text) {
-  // A teammate's instructions ride ahead of an ACP agent's first message and
-  // name nothing about the chat, so the title starts after them.
-  let raw = splitInstructions(typedText(String(text || ''))).text;
+  let raw = typedText(String(text || ''));
   const notes = [];
   for (let m; (m = ATTACHED.exec(raw));) {
     for (const n of m[0].matchAll(NOTE)) notes.push(n[1]);

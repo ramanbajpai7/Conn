@@ -23,10 +23,18 @@ const COLORS = [
 const COLOR_IDS = new Set(COLORS.map((c) => c.id));
 const hexOf = (id) => (COLORS.find((c) => c.id === id) || COLORS[0]).hex;
 
-const NAME_MAX = 40;
+// Long enough for a full name with a double-barrelled surname. A longer one is
+// refused with a reason rather than cut, so what is saved is what was typed.
+const NAME_MAX = 64;
 const INSTRUCTIONS_MAX = 8000;
 const ID = /^tm_[a-z0-9]{6,32}$/;
 const MODES = new Set(['plan', 'ask', 'auto', 'bypass']);
+// The agents a teammate can run on: main/providers/index.js's PROVIDER_IDS,
+// said again here because the window reads this file too and cannot load
+// main's. scripts/teammates-check.mjs holds the two lists to each other.
+const AGENTS = ['claude', 'cursor', 'grok', 'opencode', 'codex', 'copilot'];
+// A folder is named by its full path, on either kind of system.
+const isAbsolute = (p) => typeof p === 'string' && (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\'));
 
 /* The agents that take standing instructions on a channel of their own: Claude
    appends them to its system prompt, codex to its developer instructions. The
@@ -36,14 +44,19 @@ const MODES = new Set(['plan', 'ask', 'auto', 'bypass']);
 const NATIVE_INSTRUCTIONS = new Set(['claude', 'codex']);
 const takesInstructions = (provider) => NATIVE_INSTRUCTIONS.has(provider);
 
-// One letter for one word, two for two or more. Array.from so a name that
-// starts with an emoji or an accented letter is not cut in half.
+// One letter for one word, two for two or more. Counted in graphemes, so an
+// accented letter written as a letter and a mark stays whole, and a word that
+// starts with an emoji or a flag is skipped: on a coloured circle in the
+// avatar's font those draw as an empty box.
+const PICTURE = /^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const firstGrapheme = (w) => (segmenter ? segmenter.segment(w)[Symbol.iterator]().next().value?.segment : Array.from(w)[0]) || '';
+
 function initials(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const words = String(name || '').trim().split(/\s+/).map(firstGrapheme).filter((g) => g && !PICTURE.test(g));
   if (!words.length) return '?';
-  const first = (w) => Array.from(w)[0] || '';
-  const out = words.length > 1 ? first(words[0]) + first(words[words.length - 1]) : first(words[0]);
-  return out.toUpperCase();
+  const out = words.length > 1 ? words[0] + words[words.length - 1] : words[0];
+  return out.toUpperCase().normalize('NFC');
 }
 
 const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -53,10 +66,14 @@ const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
    is only taken if someone else has it. */
 function problems(input, others = []) {
   const out = {};
-  const name = clean(input?.name, NAME_MAX);
+  const name = typeof input?.name === 'string' ? input.name.trim() : '';
+  const dir = typeof input?.dir === 'string' ? input.dir.trim() : '';
   if (!name) out.name = 'Give your teammate a name.';
+  else if (Array.from(name).length > NAME_MAX) out.name = `Keep the name to ${NAME_MAX} characters.`;
   else if (others.some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) out.name = `${name} is already on your team.`;
-  if (!clean(input?.dir, 4096)) out.dir = 'Pick the folder its chats run in.';
+  if (!dir) out.dir = 'Pick the folder its chats run in.';
+  else if (!isAbsolute(dir)) out.dir = 'Pick the folder by its full path.';
+  if (input?.provider !== undefined && !AGENTS.includes(input.provider)) out.provider = 'Pick an agent Conn can run.';
   return Object.keys(out).length ? out : null;
 }
 
@@ -68,12 +85,15 @@ function normalize(raw) {
   if (!ID.test(String(raw.id || ''))) return null;
   const name = clean(raw.name, NAME_MAX);
   const dir = clean(raw.dir, 4096);
-  if (!name || !dir) return null;
+  if (!name || !isAbsolute(dir)) return null;
+  // An agent this build does not know cannot run its chats, so the entry goes
+  // rather than quietly turning into a Claude teammate.
+  if (raw.provider !== undefined && !AGENTS.includes(raw.provider)) return null;
   return {
     id: raw.id,
     name,
     color: COLOR_IDS.has(raw.color) ? raw.color : COLORS[0].id,
-    provider: clean(raw.provider, 40) || 'claude',
+    provider: raw.provider || 'claude',
     model: clean(raw.model, 200),
     mode: MODES.has(raw.mode) ? raw.mode : 'ask',
     effort: clean(raw.effort, 40),
@@ -89,10 +109,19 @@ function normalize(raw) {
 const OPEN = '<conn-instructions>';
 const CLOSE = '</conn-instructions>';
 
+/* Instructions that themselves say </conn-instructions> would end the block
+   early and spill the rest into what reads as typed. So a closing tag inside
+   them is written &lt;/conn-, and one already written that way gains an amp;
+   so it comes back as written. Each form maps to exactly one other, which is
+   what makes the split give back the instructions as they were. */
+const ESCAPED = /&(?:amp;)*lt;\/conn-|<\/conn-/g;
+const escapeClose = (t) => t.replace(ESCAPED, (m) => (m === '</conn-' ? '&lt;/conn-' : `&amp;${m.slice(1)}`));
+const unescapeClose = (t) => t.replace(/&(?:amp;)*lt;\/conn-/g, (m) => (m === '&lt;/conn-' ? '</conn-' : `&${m.slice(5)}`));
+
 function withInstructions(text, instructions) {
   const said = String(instructions || '').trim();
   if (!said) return text;
-  return `${OPEN}\n${said}\n${CLOSE}\n\n${text}`;
+  return `${OPEN}\n${escapeClose(said)}\n${CLOSE}\n\n${text}`;
 }
 
 function splitInstructions(text) {
@@ -102,13 +131,13 @@ function splitInstructions(text) {
   const end = lead.indexOf(CLOSE);
   if (end < 0) return { instructions: '', text: s };
   return {
-    instructions: lead.slice(OPEN.length, end).trim(),
+    instructions: unescapeClose(lead.slice(OPEN.length, end).trim()),
     text: lead.slice(end + CLOSE.length).replace(/^\s+/, ''),
   };
 }
 
 module.exports = {
-  COLORS, hexOf, NAME_MAX, INSTRUCTIONS_MAX, ID, initials, problems, normalize,
+  COLORS, hexOf, NAME_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize,
   NATIVE_INSTRUCTIONS, takesInstructions, withInstructions, splitInstructions,
   INSTRUCTIONS_OPEN: OPEN, INSTRUCTIONS_CLOSE: CLOSE,
 };

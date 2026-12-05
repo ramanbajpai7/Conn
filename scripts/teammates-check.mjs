@@ -152,15 +152,50 @@ check('writes-are-atomic', () => {
   // A save that fails partway leaves the last good file, not half of one.
   const before = fs.readFileSync(FILE, 'utf8');
   const write = fs.writeFileSync;
+  let announced = 0;
+  team.on('changed', () => { announced += 1; });
   fs.writeFileSync = (file, data) => { write(file, String(data).slice(0, 10)); throw new Error('disk full'); };
   try {
-    team.create({ name: 'Eve', dir: DIR });
+    assert.throws(() => team.create({ name: 'Eve', dir: DIR }), /Could not save your team: disk full/, 'a failed save is an error, not a success');
+    assert.throws(() => team.remove(team.list()[0].id), /disk full/);
   } finally {
     fs.writeFileSync = write;
   }
   assert.equal(fs.readFileSync(FILE, 'utf8'), before);
+  assert.deepEqual(team.list().map((t) => t.name), ['Dee'], 'memory keeps what is on disk, not what failed to save');
+  assert.equal(announced, 0, 'nothing is announced for a save that failed');
   assert.deepEqual(fs.readdirSync(path.dirname(FILE)).filter((f) => f.endsWith('.tmp')), [], 'the failed temp file is cleaned up');
   fs.rmSync(FILE);
+});
+
+check('a corrupt file is kept aside before the first save', () => {
+  const { Teammates, FILE } = fresh('main/teammates.js');
+  const junk = '{"teammates": [ {"id": "tm_abcdef12", "na';
+  fs.writeFileSync(FILE, junk);
+  const team = new Teammates();
+  assert.deepEqual(team.list(), []);
+  assert.ok(fs.existsSync(FILE), 'reading alone moves nothing');
+  team.create({ name: 'Fay', dir: DIR });
+  const aside = fs.readdirSync(path.dirname(FILE)).filter((f) => f.startsWith('teammates.json.corrupt-'));
+  assert.equal(aside.length, 1);
+  assert.equal(fs.readFileSync(path.join(path.dirname(FILE), aside[0]), 'utf8'), junk, 'the unreadable file is kept as it was');
+  assert.deepEqual(onDisk(FILE).teammates.map((t) => t.name), ['Fay']);
+  team.create({ name: 'Gus', dir: DIR });
+  assert.equal(fs.readdirSync(path.dirname(FILE)).filter((f) => f.startsWith('teammates.json.corrupt-')).length, 1, 'only once');
+  for (const f of fs.readdirSync(path.dirname(FILE)).filter((x) => x.startsWith('teammates.json'))) fs.rmSync(path.join(path.dirname(FILE), f));
+});
+
+check('what main will not take from the window', () => {
+  const shared = fresh('shared/teammate.js');
+  const { Teammates, Refusal } = fresh('main/teammates.js');
+  const team = new Teammates();
+  assert.throws(() => team.create({ name: 'Odd', dir: 'relative/../nowhere' }), (e) => e instanceof Refusal && /full path/.test(e.fields.dir));
+  assert.throws(() => team.create({ name: 'Odd', dir: DIR, provider: 'not-an-agent' }), (e) => e instanceof Refusal && !!e.fields.provider);
+  const long = 'x'.repeat(shared.NAME_MAX + 1);
+  assert.throws(() => team.create({ name: long, dir: DIR }), (e) => e instanceof Refusal && /Keep the name to/.test(e.fields.name), 'a long name is refused, not cut');
+  assert.equal(team.create({ name: 'Bartholomew Maximilian Featherstonehaugh-Smythe', dir: DIR }).name.length, 47);
+  assert.deepEqual(shared.AGENTS.slice().sort(), require(path.join(ROOT, 'src/main/providers/index.js')).PROVIDER_IDS.slice().sort(), 'the shared list of agents is main\'s');
+  fs.rmSync(fresh('main/teammates.js').FILE);
 });
 
 // ------------------------------------------------------------------- tags
@@ -170,7 +205,8 @@ check('chat-tags-are-checked-and-forgotten-with-their-teammate', () => {
   const S1 = '11111111-1111-4111-8111-111111111111';
   const S2 = 'ses_opencode_abcdef';
   assert.equal(path.basename(tags.FILE), 'chat-teammates.json');
-  assert.deepEqual(tags.set(S1, { teammate: 'tm_abcdef12', reply: '  Done.\n\nAll   green. ', at: 5 }), { teammate: 'tm_abcdef12', reply: 'Done. All green.', at: 5 });
+  assert.deepEqual(tags.set(S1, { teammate: 'tm_abcdef12', reply: '  Done.\n\nAll   green. ', at: 5, dir: DIR }), { teammate: 'tm_abcdef12', reply: 'Done. All green.', dir: DIR, at: 5 });
+  assert.equal(tags.set(S1, { teammate: 'tm_abcdef12', dir: 'not/absolute' }).dir, undefined, 'a folder must be a full path');
   tags.set(S2, { teammate: 'tm_abcdef12' });
   assert.throws(() => tags.set(S1, { teammate: '../x' }), /not a teammate/);
   assert.equal(tags.set(S1, { teammate: 'tm_abcdef12', reply: 'x'.repeat(500) }).reply.length, tags.REPLY_MAX);
@@ -191,7 +227,11 @@ check('initials-are-one-or-two-letters', () => {
   assert.equal(shared.initials('ada lovelace'), 'AL');
   assert.equal(shared.initials('  Grace  Brewster Hopper '), 'GH');
   assert.equal(shared.initials('Émile'), 'É');
-  assert.equal(shared.initials('🦊 Fox'), '🦊F');
+  assert.equal(shared.initials('🦊 Fox'), 'F', 'an emoji draws as an empty box on the avatar, so it is skipped');
+  assert.equal(shared.initials('🇯🇵 Kenji'), 'K', 'so is a flag');
+  assert.equal(shared.initials('🚀'), '?');
+  assert.equal(shared.initials('e\u0301mile zola'), 'ÉZ', 'a letter and its accent mark are one');
+  assert.equal(shared.initials('李小龙'), '李');
   assert.equal(shared.initials(''), '?');
 });
 
@@ -224,10 +264,13 @@ check('instructions-preamble-round-trips-and-titles-skip-it', () => {
   assert.ok(sent.startsWith(shared.INSTRUCTIONS_OPEN));
   assert.deepEqual(shared.splitInstructions(sent), { instructions: 'Be terse.\nRun the tests.', text: 'fix the login bug' });
   assert.equal(shared.withInstructions('hi', '   '), 'hi', 'no instructions, no preamble');
+  for (const told of ['a </conn-instructions> b', 'x &lt;/conn-y', 'z &amp;lt;/conn- q', '</conn-</conn-']) {
+    assert.deepEqual(shared.splitInstructions(shared.withInstructions('typed', told)), { instructions: told, text: 'typed' }, `instructions holding ${told} come back whole`);
+  }
   assert.deepEqual(shared.splitInstructions('plain message'), { instructions: '', text: 'plain message' });
   assert.deepEqual(shared.splitInstructions(`${shared.INSTRUCTIONS_OPEN} cut off`), { instructions: '', text: `${shared.INSTRUCTIONS_OPEN} cut off` });
-  const { chatTitle } = fresh('shared/chat-title.js');
-  assert.equal(chatTitle(sent), 'fix the login bug');
+  // The title split lives with the ACP agents, which are the only ones sent
+  // the block; see providers/acp-history.js.
 });
 
 check('only-claude-and-codex-take-instructions-natively', () => {

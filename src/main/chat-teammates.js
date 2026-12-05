@@ -8,14 +8,17 @@
    to come back under the same teammate, and the rail has to be able to show
    the teammate's last reply without reading every transcript to find it. */
 const { sessionStore } = require('./session-store');
-const { ID } = require('../shared/teammate');
+const { ID, isAbsolute } = require('../shared/teammate');
 
 const REPLY_MAX = 200;
 
 function value(v) {
   if (!v || typeof v !== 'object' || !ID.test(String(v.teammate || ''))) return null;
   const reply = typeof v.reply === 'string' ? v.reply.replace(/\s+/g, ' ').trim().slice(0, REPLY_MAX) : '';
-  return { teammate: v.teammate, ...(reply && { reply }), ...(Number(v.at) > 0 && { at: Number(v.at) }) };
+  // The folder it ran in, so the rail can reach a chat whose folder this
+  // window does not have open.
+  const dir = isAbsolute(v.dir) ? v.dir : null;
+  return { teammate: v.teammate, ...(reply && { reply }), ...(dir && { dir }), ...(Number(v.at) > 0 && { at: Number(v.at) }) };
 }
 
 const store = sessionStore('chat-teammates.json', { value, refusal: 'not a teammate' });

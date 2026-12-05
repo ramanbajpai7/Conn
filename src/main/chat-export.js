@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { plainText } = require('../shared/attachments');
 const { typedText } = require('../shared/handoff');
+const { splitInstructions } = require('../shared/teammate');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -80,7 +81,8 @@ function toMarkdown({ title, project, messages, now = new Date() }) {
     const content = m.message?.content;
     if (m.type === 'user') {
       // What was typed, not the history a switch sent along with it.
-      const said = plainText(typedText(textOf(content)));
+      // Nor the instructions a teammate on an ACP agent was handed first.
+      const said = plainText(splitInstructions(typedText(textOf(content))).text);
       if (said) say('You', nestMessage(said));
       continue;
     }

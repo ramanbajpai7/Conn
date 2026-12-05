@@ -52,7 +52,7 @@ const pinned = require('./pinned');
 const chatTitles = require('./chat-titles');
 const chatTeammates = require('./chat-teammates');
 const { Teammates, Refusal } = require('./teammates');
-const { takesInstructions } = require('../shared/teammate');
+const { takesInstructions, splitInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
 const { reuseLive } = require('../shared/run-choice');
@@ -294,12 +294,17 @@ function phoneBlock(block) {
 }
 
 // The phone shows what was typed, not the history a switch sent along with it.
+// What was typed: not the history a handoff carried, and not the teammate
+// instructions an ACP agent was handed ahead of a first message. The phone
+// skips those; the window draws them folded.
+const typedPart = (t) => splitInstructions(unwrapHandoff(t).text).text;
+
 function typedOnly(msg) {
   if (msg?.type !== 'user' || !msg.message) return msg;
   const c = msg.message.content;
-  if (typeof c === 'string') return { ...msg, message: { ...msg.message, content: unwrapHandoff(c).text } };
+  if (typeof c === 'string') return { ...msg, message: { ...msg.message, content: typedPart(c) } };
   if (!Array.isArray(c)) return msg;
-  return { ...msg, message: { ...msg.message, content: c.map((b) => (b?.type === 'text' ? { ...b, text: unwrapHandoff(b.text).text } : b)) } };
+  return { ...msg, message: { ...msg.message, content: c.map((b) => (b?.type === 'text' ? { ...b, text: typedPart(b.text) } : b)) } };
 }
 
 function phoneMessages(messages) {
@@ -1265,8 +1270,31 @@ function lighten(msg) {
    teammate when it starts the chat; a chat the phone resumes has only its
    session id, so the tag written against that session answers instead. */
 function teammateInstructions(chat, resume) {
-  const id = chatPrefs.teammateOf(chat) || (resume && chatTeammates.get(resume)?.teammate) || null;
+  // The tag is written against the chat's first session, and a chat that
+  // changed agent resumes on a later one, so the head is found first.
+  const head = resume ? (recordOf(chatSegments.all(), resume)?.head || resume) : null;
+  const id = chatPrefs.teammateOf(chat) || (head && chatTeammates.get(head)?.teammate) || null;
   return (id && teammates.get(id)?.instructions?.trim()) || '';
+}
+
+/* Each teammate's newest chat as main has it written down, whether or not its
+   folder is open in this window: the rail draws the preview and the time from
+   this, and opens the folder to reach the chat. */
+function teammateLatest() {
+  const out = {};
+  for (const [session, tag] of Object.entries(chatTeammates.all())) {
+    if (!teammates.get(tag.teammate)) continue;
+    const had = out[tag.teammate];
+    if (had && (had.at || 0) >= (tag.at || 0)) continue;
+    out[tag.teammate] = {
+      id: session,
+      at: tag.at || 0,
+      reply: tag.reply || '',
+      dir: tag.dir || null,
+      title: chatTitles.get(session) || railTitles.get(session) || '',
+    };
+  }
+  return out;
 }
 
 // `chat` is the panel's name for one conversation and outlives the session
@@ -1836,7 +1864,7 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       // The window shows the phone's prompt only in a tab it already has.
       if (target !== chat && win && !win.isDestroyed()) win.webContents.send('agent:echo', echo);
     } else {
-      mobileGate.publish('agent:echo', forPhone(echo));
+      mobileGate.publish('agent:echo', forPhone({ ...echo, text: splitInstructions(text).text }));
     }
     return {
       ok: true,
@@ -2602,10 +2630,14 @@ function registerIpc() {
   // A pipeline stage's mode, model and CLI, set on its chat before the first
   // message. The composer's own pickers also change what new chats start on;
   // a stage must not, so this only writes the chat's own preferences.
-  ipcMain.handle('agent:prefs', (_e, { chat, mode, model, provider: runs, effort, teammate } = {}) => {
+  ipcMain.handle('agent:prefs', (_e, { chat, mode, model, provider: runs, effort, teammate, cliDefault } = {}) => {
     if (typeof chat !== 'string' || !chat) return { error: 'no chat' };
     if (isMode(mode)) chatPrefs.setMode(chat, mode);
     if (typeof model === 'string' && model) chatPrefs.setModel(chat, model);
+    // A teammate on Default runs on whatever its CLI picks. An empty model is
+    // a real choice in chat-prefs, so it beats the composer's last pick that
+    // modelFor would otherwise hand the session.
+    else if (cliDefault === true) chatPrefs.setModel(chat, '');
     if (isProviderId(runs)) chatPrefs.setProvider(chat, runs);
     // A teammate's level, which the composer's own picker would otherwise
     // set for every chat after it. Unknown levels are dropped, as there.
@@ -2644,10 +2676,12 @@ function registerIpc() {
   });
   // A chat started as a teammate, written against its first session once it
   // has one, and its latest reply when a turn ends, for the rail's preview.
-  ipcMain.handle('teammates:tag', (_e, { session, teammate, reply } = {}) => {
+  ipcMain.handle('teammates:tag', (_e, { session, teammate, reply, dir } = {}) => {
     try {
       if (!teammate) return { ok: chatTeammates.forget(session) };
-      return { ok: !!chatTeammates.set(session, { teammate, reply, at: Date.now() }) };
+      // A tag naming nobody would file the chat under a row that is not there.
+      if (!teammates.get(teammate)) return { error: 'That teammate is no longer on your team.' };
+      return { ok: !!chatTeammates.set(session, { teammate, reply, dir, at: Date.now() }) };
     } catch (e) {
       return { error: e.message };
     }
@@ -2664,6 +2698,7 @@ function registerIpc() {
     completed: completed.all(),
     pinned: pinned.all(),
     pinnedProjects: pinned.allProjects(),
+    teammateLatest: teammateLatest(),
   }));
   ipcMain.handle('agent:search', createAgentSearch({
     rows: () => (registry?.all() || []).filter((row) => row.hasHistory && row.has()),
