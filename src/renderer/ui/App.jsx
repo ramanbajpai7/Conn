@@ -75,7 +75,6 @@ import { markUp } from '@/lib/attachments';
 import { withAnswers } from '../../shared/ask-answers.js';
 import { isInternalAnswerArtifact } from '../../shared/assistant-output.js';
 import { splitInstructions, takesInstructions } from '../../shared/teammate.js';
-import { providerAt } from '../../shared/chat-segments';
 import { activityLine, daySeparators, doingNow, failedIn, turnFolds } from '@/lib/turn-fold';
 import { cn } from '@/lib/utils';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -1285,9 +1284,7 @@ const RESENT = { retry: 'Sent again as a new message', edit: 'Edited and sent ag
 // no row taller.
 // The agent a row of this chat was sent to, for a chat that changed agent.
 function rowProvider(agent, item) {
-  if (!agent.segments?.length) return agent.provider;
-  const at = agent.items.findIndex((it) => it.id === item.id);
-  return providerAt(agent.segments, Math.max(0, at)) || agent.provider;
+  return agent.rowProviders?.get(item.id) || agent.provider;
 }
 
 function UserRow({ item, agent }) {

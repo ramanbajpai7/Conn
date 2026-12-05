@@ -25,7 +25,7 @@ import { cutFor, headOf, persistable, providerAt, switchChat, withSession } from
 import { createSerial, modelEntry } from '../../shared/model-pick';
 import { deleteNote } from '../../shared/delete-note';
 import { takesInstructions, withInstructions } from '../../shared/teammate';
-import { lastReply } from '@/lib/turn-fold';
+import { lastReply, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 
 const conn = () => window.conn;
@@ -989,6 +989,11 @@ export function useAgent() {
   // Back into a tree for drawing. Items keep their arrival order inside each
   // agent, so a nested run reads top to bottom the way it happened, and an
   // agent that spawned its own agents nests again.
+  // Which agent each message went to, so the transcript can tell a row an
+  // ACP agent was sent (which may carry a teammate's instructions) from one
+  // Claude or codex was.
+  const rowProviders = useMemo(() => sentTo(active.items, active.segments), [active.items, active.segments]);
+
   const tree = useMemo(() => {
     const kids = new Map();
     for (const it of active.items) {
@@ -2025,6 +2030,7 @@ export function useAgent() {
 
   return {
     items: tree,
+    rowProviders,
     running,
     busy: active.busy,
     startedAt: active.startedAt || 0,

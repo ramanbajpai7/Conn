@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import './renderer-esm.mjs';
 
 const {
-  activityLine, foldable, turnFolds, daySeparators, dayLabel, doingNow, failedIn, lastReply, plain,
+  activityLine, foldable, turnFolds, daySeparators, dayLabel, doingNow, failedIn, lastReply, plain, sentTo,
 } = await import('../src/renderer/ui/lib/turn-fold.js');
 
 const tool = (id, name, extra) => ({ id, kind: 'tool', name, input: { file_path: `/src/${id}.js` }, state: 'output-available', ...extra });
@@ -113,6 +113,24 @@ check('the rail preview is the last reply, flattened', () => {
   assert.equal(lastReply([]), '');
   assert.equal(plain('use_agent and snake_case stay'), 'use_agent and snake_case stay');
   assert.equal(lastReply([reply('a', 'x'.repeat(500))], 50).length, 50);
+});
+
+check('each message knows the agent it went to, subagent steps counted', () => {
+  // A Claude turn that ran a subagent, then a switch to an ACP agent. The
+  // segment starts count the raw items, the subagent's two steps among them,
+  // so counting only the top-level rows would put the ACP message under Claude.
+  const items = [
+    user('u1'), { id: 'g1', kind: 'agent', status: 'done' },
+    tool('k1', 'Read', { parent: 'g1' }), tool('k2', 'Grep', { parent: 'g1' }), reply('a1'),
+    { id: 'h', kind: 'handoff' }, user('u2'), reply('a2'),
+  ];
+  const segments = [{ provider: 'claude', session: 's1', from: 0 }, { provider: 'copilot', session: 's2', from: 5 }];
+  const map = sentTo(items, segments);
+  assert.equal(map.get('u1'), 'claude');
+  assert.equal(map.get('u2'), 'copilot', 'the first ACP message is the ACP agent\'s, so its instructions block folds');
+  const top = items.filter((it) => !it.parent);
+  assert.notEqual(segments.findLast((x) => x.from <= top.findIndex((it) => it.id === 'u2')).provider, 'copilot', 'the old top-level count got this wrong');
+  assert.equal(sentTo(items, []), null, 'a chat that never switched needs no map');
 });
 
 console.log(`\n${passed} passed, 0 failed`);

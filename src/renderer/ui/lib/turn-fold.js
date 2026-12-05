@@ -163,3 +163,20 @@ export function plain(text) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/* Which agent each message was sent to, by row id, in a chat that changed
+   agent. Segment boundaries count the chat's raw items, subagent steps
+   included, so the walk is over those and not the tree the transcript draws.
+   One pass, so a long chat costs one lookup per row. Null for a chat that
+   never changed agent: every row went to the one it is on. */
+export function sentTo(items, segments) {
+  if (!segments?.length) return null;
+  const out = new Map();
+  let k = 0;
+  let provider = segments[0]?.provider || null;
+  (items || []).forEach((it, i) => {
+    while (k < segments.length && segments[k].from <= i) provider = segments[k++].provider;
+    if (it.kind === 'user' && !it.parent) out.set(it.id, provider);
+  });
+  return out;
+}
