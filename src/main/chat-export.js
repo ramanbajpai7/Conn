@@ -59,7 +59,11 @@ function lastTodoPerTurn(messages) {
   return new Set(last.values());
 }
 
-function toMarkdown({ title, project, messages, now = new Date() }) {
+/* `instructionsIn(m)` says whether a stored message went to an ACP agent,
+   the only kind sent a teammate's instructions ahead of a first message (see
+   shared/teammate.js). Only those have the block taken out. To Claude or
+   codex a message that looks like one is just what was typed. */
+function toMarkdown({ title, project, messages, now = new Date(), instructionsIn = () => false }) {
   const failed = new Set();
   for (const m of messages) {
     if (!Array.isArray(m.message?.content)) continue;
@@ -82,7 +86,8 @@ function toMarkdown({ title, project, messages, now = new Date() }) {
     if (m.type === 'user') {
       // What was typed, not the history a switch sent along with it.
       // Nor the instructions a teammate on an ACP agent was handed first.
-      const said = plainText(splitInstructions(typedText(textOf(content))).text);
+      const typed = typedText(textOf(content));
+      const said = plainText(instructionsIn(m) ? splitInstructions(typed).text : typed);
       if (said) say('You', nestMessage(said));
       continue;
     }
@@ -141,13 +146,13 @@ async function readLanded({ read, want, landsWithin, every }) {
   return messages;
 }
 
-async function exportChat({ title, project, lastText, dropsCommands = false, read, pick, landsWithin = 3000, every = 250 }) {
+async function exportChat({ title, project, lastText, dropsCommands = false, read, pick, landsWithin = 3000, every = 250, instructionsIn }) {
   const file = await pick(fileNameFor(title));
   if (!file) return { canceled: true };
 
   const want = wanted(lastText, dropsCommands);
   const messages = await readLanded({ read, want, landsWithin, every });
-  await fs.promises.writeFile(file, toMarkdown({ title, project, messages }));
+  await fs.promises.writeFile(file, toMarkdown({ title, project, messages, instructionsIn }));
   return want && !landed(messages, want) ? { path: file, incomplete: true } : { path: file };
 }
 

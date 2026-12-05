@@ -294,21 +294,35 @@ function phoneBlock(block) {
 }
 
 // The phone shows what was typed, not the history a switch sent along with it.
-// What was typed: not the history a handoff carried, and not the teammate
-// instructions an ACP agent was handed ahead of a first message. The phone
-// skips those; the window draws them folded.
-const typedPart = (t) => splitInstructions(unwrapHandoff(t).text).text;
+/* Which agent a stored message was sent to, for a chat read across several
+   sessions: readStitched marks each message as it reads it. A message not
+   marked belongs to the one session the caller read, whose agent it knows. */
+const sentBy = new WeakMap();
+// Whether a message carries a teammate's instructions block: only one sent
+// to an ACP agent can, since Claude and codex take them on the session.
+// An agent nobody can name is taken as not ACP: what was typed is kept whole.
+const acpMessage = (fallback) => (m) => {
+  const p = sentBy.get(m) || fallback;
+  return !!p && !takesInstructions(p);
+};
 
-function typedOnly(msg) {
+// What was typed: not the history a handoff carried, and, for a message an
+// ACP agent was sent, not the teammate instructions it was handed ahead of a
+// first message. The phone skips those; the window draws them folded.
+function typedOnly(msg, acp) {
   if (msg?.type !== 'user' || !msg.message) return msg;
+  const typed = (t) => {
+    const said = unwrapHandoff(t).text;
+    return acp(msg) ? splitInstructions(said).text : said;
+  };
   const c = msg.message.content;
-  if (typeof c === 'string') return { ...msg, message: { ...msg.message, content: typedPart(c) } };
+  if (typeof c === 'string') return { ...msg, message: { ...msg.message, content: typed(c) } };
   if (!Array.isArray(c)) return msg;
-  return { ...msg, message: { ...msg.message, content: c.map((b) => (b?.type === 'text' ? { ...b, text: typedPart(b.text) } : b)) } };
+  return { ...msg, message: { ...msg.message, content: c.map((b) => (b?.type === 'text' ? { ...b, text: typed(b.text) } : b)) } };
 }
 
-function phoneMessages(messages) {
-  const tail = Array.isArray(messages) ? messages.slice(-PHONE_MESSAGES).map(typedOnly) : [];
+function phoneMessages(messages, acp = () => false) {
+  const tail = Array.isArray(messages) ? messages.slice(-PHONE_MESSAGES).map((m) => typedOnly(m, acp)) : [];
   const mapped = tail.map((msg) => {
     if (!msg || typeof msg !== 'object' || !msg.message || !Array.isArray(msg.message.content)) return msg;
     return { ...msg, message: { ...msg.message, content: msg.message.content.map(phoneBlock) } };
@@ -408,6 +422,7 @@ async function readStitched(dir, segs) {
     const h = (isProviderId(p) && rowOf(p)?.history) || ownerOf(session);
     try {
       const t = await h.readSession(dir, session, { whole: true });
+      for (const m of t?.messages || []) if (m && typeof m === 'object') sentBy.set(m, p || owners.get(session));
       read[session] = (t?.messages || []).map((m) => ({ kind: carriesHandoff(m) ? 'handoff' : 'message', m }));
     } catch (e) {
       if (session === segs[0].session) throw e;
@@ -439,7 +454,7 @@ async function transcriptForPhone(dir, id, provider) {
   const segs = chatSegments.get(id);
   if (segs) {
     try {
-      return { id, messages: phoneMessages(await readStitchedCached(dir, segs)) };
+      return { id, messages: phoneMessages(await readStitchedCached(dir, segs), acpMessage(null)) };
     } catch {
       return { error: 'No transcript for that chat.' };
     }
@@ -454,7 +469,7 @@ async function transcriptForPhone(dir, id, provider) {
     return { error: 'No transcript for that chat.' };
   }
   const read = await history.readSession(dir, id, { limit: PHONE_MESSAGES });
-  return { id, messages: phoneMessages(read && read.messages) };
+  return { id, messages: phoneMessages(read && read.messages, acpMessage(row?.id || owners.get(id))) };
 }
 
 // A pick made in the picker. Claude's is marked as one, so the clearing
@@ -1864,7 +1879,9 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       // The window shows the phone's prompt only in a tab it already has.
       if (target !== chat && win && !win.isDestroyed()) win.webContents.send('agent:echo', echo);
     } else {
-      mobileGate.publish('agent:echo', forPhone({ ...echo, text: splitInstructions(text).text }));
+      // The window sends an ACP agent's first message with the teammate's
+      // instructions in front; the phone shows what was typed.
+      mobileGate.publish('agent:echo', forPhone({ ...echo, text: takesInstructions(agent.provider) ? text : splitInstructions(text).text }));
     }
     return {
       ok: true,
@@ -2970,6 +2987,7 @@ function registerIpc() {
         lastText,
         dropsCommands: ((segs ? segs.at(-1).provider : owners.get(id)) || provider) === 'claude',
         landsWithin: LANDS_WITHIN,
+        instructionsIn: acpMessage(segs ? null : (owners.get(id) || provider)),
         read: segs
           ? async () => ({ messages: await readStitched(dir, segs) })
           : () => ownerOf(id).readSession(dir, id, { whole: true }),
