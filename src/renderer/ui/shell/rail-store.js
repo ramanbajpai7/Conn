@@ -114,6 +114,28 @@ export function setProjectOpen(dir, open) {
   changed();
 }
 
+// The filter tabs over the list, kept with the folds so the docked list and
+// the peek show the same thing and a restart keeps it.
+const FILTER_KEY = 'conn.rail.filter';
+export const FILTERS = ['all', 'teammates', 'projects', 'needs'];
+let filter = (() => {
+  try {
+    const saved = localStorage.getItem(FILTER_KEY);
+    return FILTERS.includes(saved) ? saved : 'all';
+  } catch {
+    return 'all';
+  }
+})();
+
+export const railFilter = () => filter;
+
+export function setRailFilter(next) {
+  if (!FILTERS.includes(next) || next === filter) return;
+  filter = next;
+  try { localStorage.setItem(FILTER_KEY, next); } catch { /* not worth reporting */ }
+  changed();
+}
+
 // -------------------------------------------------------------------- rows
 
 // A live chat has no mtime until it lands on disk, and reading the clock at

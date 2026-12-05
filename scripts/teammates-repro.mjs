@@ -141,7 +141,7 @@ try {
   check('an empty team is one quiet line with a button', empty, await railText());
 
   // (b) The editor refuses a blank name, then makes Ada and opens a chat with her.
-  await click(s, 'css=[data-slot=rail-actions] button[title="New teammate"]');
+  await click(s, 'css=[data-slot=teammates-fold] ~ button[title="New teammate"]');
   await until(() => inPage(`!!document.querySelector('#teammate-name')`));
   await click(s, 'Add teammate');
   const blankError = await until(() => inPage(`document.querySelector('[data-slot=field-error]')?.textContent || ''`));
@@ -280,7 +280,7 @@ try {
   await snap('dark-rail-and-chat');
   await click(s, 'css=[data-fold-line]');
   await snap('dark-chat-fold-expanded');
-  await click(s, 'css=[data-slot=rail-actions] button[title="New teammate"]');
+  await click(s, 'css=[data-slot=teammates-fold] ~ button[title="New teammate"]');
   await until(() => inPage(`!!document.querySelector('#teammate-name')`));
   await click(s, 'Add teammate');
   await until(() => inPage(`!!document.querySelector('[data-slot=field-error]')`));

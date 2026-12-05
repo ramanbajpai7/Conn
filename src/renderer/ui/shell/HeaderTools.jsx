@@ -371,7 +371,7 @@ export function SidebarButton() {
         align="start"
         sideOffset={0}
         avoidCollisions={false}
-        className="h-(--radix-popover-trigger-height) w-[262px] overflow-hidden rounded-none rounded-r-lg border-l-0 p-0 shadow-lg"
+        className="h-(--radix-popover-trigger-height) w-[280px] overflow-hidden rounded-none rounded-r-lg border-l-0 p-0 shadow-lg"
         // Hovering must not take the keyboard from the composer.
         onOpenAutoFocus={(e) => e.preventDefault()}
         // A keyboard that leaves gets the button back, so the next Tab moves on

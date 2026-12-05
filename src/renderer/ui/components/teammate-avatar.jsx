@@ -1,46 +1,154 @@
-/* A teammate's face: initials on its hue, in a circle. The hues are fixed and
-   dark enough for white letters on either theme (see shared/teammate.js), so
-   the avatar reads the same on the light rail and the dark one. `state` puts
-   the rail's working, waiting and finished marks on its corner, which is
-   where a messenger puts presence. */
-import { hexOf, initials } from '../../../shared/teammate.js';
+/* A teammate's face: a rounded tile in its colour with a soft diagonal
+   gradient, carrying one of twelve geometric marks or its initials. Shape and
+   colour together are who it is. A ring round the tile says what it is doing:
+   a green arc turning while it works, amber while it waits on you; a red dot
+   in the corner when its last run failed. The ring classes live in index.css
+   (.tm-ring) because the turning arc needs a registered custom property. */
+import { colorOf, hexOf, initials, markOf } from '../../../shared/teammate.js';
+import { ProviderLogo } from '@/components/provider-logo';
 import { cn } from '@/lib/utils';
 
-/* `computer` marks a teammate whose computer is awake with a faint ring round
-   the face. It sits on the same track the working ring turns on, so a
-   teammate busy on its computer reads as one ring with an arc moving round
-   it, and the corner marks stay free for presence. */
+const S = { stroke: 'currentColor', fill: 'none' };
+const F = { fill: 'currentColor', stroke: 'none' };
+
+export const MARK_SHAPES = {
+  ring: <circle cx="12" cy="12" r="6.2" strokeWidth="2.6" {...S} />,
+  halfdisc: (
+    <>
+      <path d="M4.8 14.5a7.2 7.2 0 0 1 14.4 0Z" {...F} />
+      <path d="M5 18h14" strokeWidth="2.2" {...S} />
+    </>
+  ),
+  bars: (
+    <g strokeWidth="2.6" {...S}>
+      <path d="M7.5 17v-6" /><path d="M12 17V7" /><path d="M16.5 17v-4" />
+    </g>
+  ),
+  dots: (
+    <g {...F}>
+      {[7.5, 12, 16.5].flatMap((y) => [7.5, 12, 16.5].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
+    </g>
+  ),
+  wave: (
+    <g strokeWidth="2.3" {...S}>
+      <path d="M4 10c2.67-3 5.33-3 8 0s5.33 3 8 0" /><path d="M4 15.5c2.67-3 5.33-3 8 0s5.33 3 8 0" />
+    </g>
+  ),
+  chevron: <path d="m6 8.5 6 6 6-6" strokeWidth="2.7" {...S} />,
+  cross: (
+    <g strokeWidth="2.7" {...S}>
+      <path d="M12 5.5v13" /><path d="M5.5 12h13" />
+    </g>
+  ),
+  diamond: <path d="M12 4.5 19.5 12 12 19.5 4.5 12Z" {...F} />,
+  arcs: (
+    <g strokeWidth="2.4" {...S}>
+      <path d="M5.5 17a6.5 6.5 0 0 1 13 0" /><path d="M9 17a3 3 0 0 1 6 0" />
+    </g>
+  ),
+  slash: <path d="M8.5 18.5 15.5 5.5" strokeWidth="2.8" {...S} />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="3.3" {...F} />
+      <g strokeWidth="2" {...S}>
+        <path d="M12 3.8v1.6" /><path d="M12 18.6v1.6" /><path d="M3.8 12h1.6" /><path d="M18.6 12h1.6" />
+        <path d="m6.2 6.2 1.1 1.1" /><path d="m16.7 16.7 1.1 1.1" /><path d="m6.2 17.8 1.1-1.1" /><path d="m16.7 7.3 1.1-1.1" />
+      </g>
+    </>
+  ),
+  stack: (
+    <g strokeWidth="2.4" {...S}>
+      <path d="M6 7.5h12" /><path d="M8 12h8" /><path d="M6 16.5h12" />
+    </g>
+  ),
+};
+
+export function MarkGlyph({ mark, className }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      {MARK_SHAPES[mark] || MARK_SHAPES.ring}
+    </svg>
+  );
+}
+
+// "220 100% 65%": a hex as the HSL triple the palette's tokens are written in.
+export function hslTriple(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  let h = 0;
+  let s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return `${h.toFixed(1)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%`;
+}
+
+/* The teammate's colour as the chat's brand: what reads --primary or --ring
+   under it (the send button, focus rings) takes the teammate's colour. */
+export function tintStyle(teammate) {
+  if (!teammate) return undefined;
+  const tm = hslTriple(hexOf(colorOf(teammate.color, teammate.id)));
+  return { '--tm': tm, '--primary': 'var(--tm)', '--ring': 'var(--tm)' };
+}
+
+/* The ring and the corner dot, shared by the teammate's tile and the provider
+   tile a project chat shows. `state` is the rail's word for it: working,
+   waiting (needs you) or failed. */
+function StateMarks({ state, computer }) {
+  return (
+    <>
+      {computer && <span data-slot="computer-on" title="Its computer is awake" className="tm-ring tm-ring-computer" />}
+      {state === 'working' && <span data-slot="working-ring" className="tm-ring tm-ring-working" />}
+      {state === 'waiting' && <span data-slot="waiting-ring" className="tm-ring tm-ring-needs" />}
+      {state === 'failed' && (
+        <span
+          data-slot="failed-dot"
+          className="absolute -right-[3px] -bottom-[3px] size-[30%] max-h-3 max-w-3 min-h-2 min-w-2 rounded-full bg-failed ring-2 ring-sidebar" />
+      )}
+    </>
+  );
+}
+
+/* `computer` marks a teammate whose computer is awake with a faint ring on
+   the same track the working arc turns on, so the corner stays free. */
 export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, className }) {
-  const letters = initials(teammate?.name);
+  const hex = hexOf(colorOf(teammate?.color, teammate?.id || teammate?.name));
+  const mark = markOf(teammate?.mark, teammate?.id || teammate?.name);
+  const letters = mark === 'initials' ? initials(teammate?.name) : null;
   return (
     <span
       aria-hidden
       data-slot="teammate-avatar"
-      className={cn('relative inline-flex shrink-0 items-center justify-center rounded-full font-medium text-white select-none', className)}
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: hexOf(teammate?.color),
-        fontSize: Math.round(size * (letters.length > 1 ? 0.38 : 0.44)),
-      }}>
-      {letters}
-      {computer && (
-        <span
-          data-slot="computer-on"
-          title="Its computer is awake"
-          className="pointer-events-none absolute -inset-[3px] rounded-full border-2 border-working/45" />
+      className={cn('tm-tile relative inline-grid shrink-0 place-items-center text-white select-none', className)}
+      style={{ '--s': `${size}px`, '--c': hex }}>
+      {letters ? (
+        <span className="leading-none font-semibold tracking-[-0.02em]" style={{ fontSize: Math.round(size * (letters.length > 1 ? 0.36 : 0.42)) }}>
+          {letters}
+        </span>
+      ) : (
+        <MarkGlyph mark={mark} className="size-[58%] drop-shadow-[0_1px_0_rgba(0,0,0,0.12)]" />
       )}
-      {state === 'working' && (
-        // A ring turning round the face rather than a dot, so working reads as
-        // motion at a glance and is not mistaken for unread.
-        <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-working motion-reduce:animate-none" />
-      )}
-      {state === 'waiting' && (
-        <span data-slot="waiting-dot" className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-needs ring-2 ring-sidebar" />
-      )}
-      {state === 'finished' && (
-        <span data-slot="finished-dot" className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-[hsl(var(--token-conn))] ring-2 ring-sidebar" />
-      )}
+      <StateMarks state={state} computer={computer} />
+    </span>
+  );
+}
+
+// A project chat's face: its agent's logo on a neutral tile, with the same
+// state ring a teammate's tile wears.
+export function ProviderTile({ provider, size = 28, state = 'idle', className }) {
+  return (
+    <span
+      aria-hidden
+      data-slot="provider-tile"
+      className={cn('relative inline-grid shrink-0 place-items-center rounded-[30%] border border-line bg-raised text-fg', className)}
+      style={{ '--s': `${size}px`, width: size, height: size }}>
+      <ProviderLogo id={provider || 'claude'} className="size-[54%]" />
+      <StateMarks state={state} />
     </span>
   );
 }

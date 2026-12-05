@@ -126,7 +126,9 @@ check('corrupt-file-falls-back-to-an-empty-team', () => {
   ] }));
   const list = new Teammates().list();
   assert.deepEqual(list.map((t) => t.name), ['Kept']);
-  assert.equal(list[0].color, 'blue', 'an unknown hue is the first one');
+  const { colorOf, MARKS } = fresh('shared/teammate.js');
+  assert.equal(list[0].color, colorOf('not-a-hue', 'tm_abcdef12'), 'an unknown hue is the one its id hashes to');
+  assert.ok(MARKS.includes(list[0].mark), 'a missing mark is one of the twelve');
   assert.equal(list[0].mode, 'ask', 'an unknown mode is ask');
   fs.rmSync(FILE);
 });
@@ -253,20 +255,37 @@ const lum = (hex) => {
 };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 
-check('avatar-hues-read-with-white-initials', () => {
-  assert.equal(shared.COLORS.length, 8);
-  assert.equal(new Set(shared.COLORS.map((c) => c.id)).size, 8);
+check('avatar-colours-and-marks', () => {
+  assert.equal(shared.COLORS.length, 12);
+  assert.equal(new Set(shared.COLORS.map((c) => c.id)).size, 12);
+  assert.equal(new Set(shared.MARKS).size, 12);
   for (const c of shared.COLORS) {
-    assert.ok(contrast(c.hex, '#ffffff') >= 4.5, `${c.id} ${c.hex} is ${contrast(c.hex, '#ffffff').toFixed(2)}:1 against white`);
-    // Against the dark rail the circle itself has to stand out from the page.
-    assert.ok(contrast(c.hex, '#09090b') >= 1.8, `${c.id} disappears on a dark rail`);
+    // A tile is a control-sized graphic, so it is held to the 3:1 non-text
+    // contrast against the dark window ground.
+    assert.ok(contrast(c.hex, '#0b0b0c') >= 3, `${c.id} disappears on the dark ground`);
   }
+  // The old round-avatar hues land on a near neighbour rather than a random one.
+  assert.equal(shared.colorOf('rose', 'tm_x'), 'red');
+  assert.equal(shared.colorOf('emerald', 'tm_x'), 'green');
+  assert.equal(shared.colorOf('slate', 'tm_x'), 'graphite');
+  // A teammate saved before colours and marks existed gets the same ones on
+  // every read.
+  const old = { id: 'tm_abcdef99', name: 'Old', dir: DIR };
+  const a = shared.normalize(old);
+  const b = shared.normalize({ ...old });
+  assert.equal(a.color, b.color);
+  assert.equal(a.mark, b.mark);
+  assert.equal(a.pinned, false);
+  assert.equal(a.role, '');
+  assert.equal(shared.normalize({ ...old, mark: 'initials' }).mark, 'initials');
+  assert.equal(shared.normalize({ ...old, mark: 'blob' }).mark, a.mark);
 });
 
 check('problems-say-what-is-wrong-by-field', () => {
   assert.equal(shared.problems({ name: 'Ada', dir: DIR }, []), null);
   assert.deepEqual(Object.keys(shared.problems({ name: '', dir: '' }, [])), ['name', 'dir']);
   assert.match(shared.problems({ name: 'ada', dir: DIR }, [{ name: 'Ada' }]).name, /already on your team/);
+  assert.ok(shared.problems({ name: 'Ada', dir: DIR, role: 'x'.repeat(40) }, []).role);
 });
 
 check('instructions-preamble-round-trips-and-titles-skip-it', () => {

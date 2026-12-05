@@ -36,7 +36,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import App from '../App';
 import { TeammateEditor } from '@/components/teammate-editor';
-import { TeammateAvatar } from '@/components/teammate-avatar';
+import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from './teammates-store.js';
 import { focusShell, runCommand } from '../../app.js';
 import { onProject, project } from '../../project.js';
@@ -95,7 +95,7 @@ export function usePaneCover(open) {
 }
 
 const RAIL_FLOOR = 160;
-const RAIL_DEFAULT = 262;
+const RAIL_DEFAULT = 280;
 const RAIL_MAX = 420;
 const PANE_FLOOR = 300;
 const HANDLE = 1;
@@ -366,6 +366,12 @@ function onDragDoubleClick(e) {
   window.conn.win.action('maximize');
 }
 
+// A teammate's chat takes its colour for the brand: send button, focus rings.
+function AgentRoot({ children }) {
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  return <div id="agent-root" style={tintStyle(teammateById(teammatesState().active))}>{children}</div>;
+}
+
 export default function Shell() {
   const { railOpen, rightOpen } = useLayout();
   // There is nothing to go full width into until the right column is open.
@@ -456,9 +462,9 @@ export default function Shell() {
           <ResizablePanelGroup orientation="horizontal" onLayoutChange={onLayoutChange}>
             <ResizablePanel id="agent" panelRef={agent} collapsible minSize={paneFloor}>
               <section id="agent">
-                <div id="agent-root">
+                <AgentRoot>
                   <ComposerFloat.Provider value={float}><App /></ComposerFloat.Provider>
-                </div>
+                </AgentRoot>
                 <Welcome />
               </section>
             </ResizablePanel>
