@@ -8,15 +8,15 @@
 # so Conn sees a computer that stopped rather than a screen that went black.
 set -euo pipefail
 
-: "${CONN_VNC_PASSWORD:?Conn starts this container with a VNC password}"
 GEOMETRY="${CONN_SCREEN:-1280x800}"
 
-# The password lives in /tmp, which is gone on every stop, never in the home
-# volume. It is new on every start, so last week's is worth nothing.
-mkdir -p /tmp/conn-vnc
+# The VNC password is not in this container's environment, where docker
+# inspect and every command run here could read it. Conn hands it in after the
+# start, on stdin, through conn-vnc-password, and x11vnc deletes the file once
+# it has read it (-passwdfile rm:). It lives in /tmp, which is gone on every
+# stop, and it is new on every start.
+mkdir -p /tmp/conn-vnc /tmp/conn-jobs
 chmod 700 /tmp/conn-vnc
-x11vnc -storepasswd "$CONN_VNC_PASSWORD" /tmp/conn-vnc/passwd >/dev/null 2>&1
-unset CONN_VNC_PASSWORD
 
 Xvfb :0 -screen 0 "${GEOMETRY}x24" -nolisten tcp -dpi 96 >/tmp/xvfb.log 2>&1 &
 for _ in $(seq 1 100); do
@@ -29,7 +29,13 @@ xsetroot -solid '#334155' || true
 mkdir -p "$HOME/.fluxbox" "$HOME/Desktop"
 fluxbox -rc /etc/conn/fluxbox/init >/tmp/fluxbox.log 2>&1 &
 
-x11vnc -display :0 -rfbauth /tmp/conn-vnc/passwd -localhost -rfbport 5900 \
+# The screen comes up before the password arrives; only the door waits.
+for _ in $(seq 1 600); do
+  [ -s /tmp/conn-vnc/pw ] && break
+  sleep 0.1
+done
+[ -s /tmp/conn-vnc/pw ] || { echo "no VNC password was handed in" >&2; exit 1; }
+x11vnc -display :0 -passwdfile rm:/tmp/conn-vnc/pw -localhost -rfbport 5900 \
   -shared -forever -noxdamage -quiet >/tmp/x11vnc.log 2>&1 &
 
 websockify 0.0.0.0:6080 localhost:5900 >/tmp/websockify.log 2>&1 &

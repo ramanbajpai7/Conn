@@ -7,21 +7,25 @@
    its own array entry. No shell ever reads a command line built here, so a
    folder or a URL with quotes or semicolons in it is only ever a string.
 
-   One container per teammate, conn-computer-<id>, and one named volume for its
+   One container per teammate, conn-computer-<id>, one named volume for its
    home, conn-home-<id>, so files and the browser profile outlive a sleep, a
-   restart and an image rebuild. Both carry app=conn and conn.teammate=<id>,
-   which is how this finds its own and leaves every other container alone.
+   restart and an image rebuild, and one network of its own, conn-net-<id>.
+   All carry app=conn and conn.teammate=<id>, and conn.owner names the Conn
+   (by its settings folder) that made them, which is how this finds its own
+   and leaves every other container alone, another Conn's included.
 
    A container is never restarted, only run again: the VNC password is new on
-   every start and lives in main only, and a container keeps the environment
-   it was created with. Sleep is `docker stop` and then `docker rm`; the volume
-   stays, which is what makes it sleep rather than delete.
+   every start and lives in main only. It goes in over `docker exec` stdin
+   after the start, never in the container's environment. Sleep is `docker
+   stop` and then `docker rm`; the volume stays, which is what makes it sleep
+   rather than delete.
 
    The lock-down, and why each flag is there, is in runArgs below. */
 const { execFile, spawn } = require('child_process');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const IMAGE_DIR = path.join(__dirname, '..', '..', 'computer')
@@ -35,16 +39,26 @@ const EXEC = { default: 60, max: 300 };
 // that prints a whole log costs a page, not a context window.
 const OUTPUT_CHARS = 10000;
 const CONTROL_REFUSAL = 'The person has control of the computer right now. Wait, or ask them to hand it back.';
+const CONTROL_STOPPED = 'The person took control of the computer, so this was stopped part way. Wait, or ask them to hand it back.';
 
 const STATES = ['unavailable', 'absent', 'building', 'starting', 'running', 'sleeping', 'error'];
 const ID = /^tm_[a-z0-9]{6,32}$/;
 const containerOf = (id) => `conn-computer-${id}`;
 const volumeOf = (id) => `conn-home-${id}`;
+const networkOf = (id) => `conn-net-${id}`;
+const validId = (id) => {
+  if (!ID.test(String(id))) throw new Error('not a teammate id');
+  return id;
+};
+
+// A start or a build that was told to stop part way: Conn is quitting, or
+// the computer was switched off or its teammate deleted meanwhile.
+class Halted extends Error {}
 
 /* What the docker CLI is started with: enough to find the daemon (a context,
    a socket, a rootless runtime dir) and nothing else of Conn's. The container
    itself is handed none of it: docker passes a variable on only when `-e`
-   names it, and only the VNC password is ever named. */
+   names it. */
 const DOCKER_ENV = ['PATH', 'HOME', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_CERT_PATH', 'DOCKER_TLS_VERIFY',
   'XDG_RUNTIME_DIR', 'SystemRoot', 'ProgramFiles', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE'];
 function dockerEnv(extra = {}) {
@@ -55,7 +69,8 @@ function dockerEnv(extra = {}) {
 
 /* What is wrong, in plain words, and the one thing to do about it. Read off
    the CLI's own error: a missing binary, a daemon that is not up, a socket the
-   person may not open. */
+   person may not open. `daemon` marks the three that mean Docker as a whole
+   is out of reach, rather than one call going wrong. */
 function unavailableReason(err, platform = process.platform) {
   const text = `${err?.stderr || ''}\n${err?.message || ''}`;
   if (err?.code === 'ENOENT') {
@@ -63,17 +78,20 @@ function unavailableReason(err, platform = process.platform) {
       ? { reason: 'Docker is not installed.', fix: 'Install Docker Engine, then reopen Conn.' }
       : { reason: 'Docker Desktop is needed.', fix: 'Install Docker Desktop and start it.' };
   }
-  if (/permission denied/i.test(text)) {
+  if (/permission denied.*docker|docker.*permission denied|permission denied while trying to connect/i.test(text)) {
     return { reason: 'Conn may not talk to Docker.', fix: 'Add your user to the docker group, then sign out and back in.' };
   }
-  if (/cannot connect to the docker daemon|is the docker daemon running|error during connect|no such file or directory.*docker\.sock|connection refused/i.test(text)) {
+  if (DAEMON_DOWN.test(text)) {
     return platform === 'linux'
       ? { reason: 'Docker is not running.', fix: 'Start Docker (sudo systemctl start docker).' }
       : { reason: 'Docker is not running.', fix: 'Start Docker Desktop.' };
   }
   const line = text.split('\n').map((l) => l.trim()).find(Boolean) || 'Docker did not answer.';
-  return { reason: line.slice(0, 200), fix: 'Check that `docker version` works in a terminal.' };
+  return { reason: line.slice(0, 200), fix: 'Run docker version in a terminal to see what is wrong.' };
 }
+const DAEMON_DOWN = /cannot connect to the docker daemon|is the docker daemon running|error during connect|no such file or directory.*docker\.sock|connection refused/i;
+const daemonGone = (err) => err?.code === 'ENOENT' || DAEMON_DOWN.test(`${err?.stderr || ''}\n${err?.message || ''}`)
+  || /permission denied while trying to connect/i.test(err?.stderr || '');
 
 /* The image is named by what it is built from, so an edit anywhere under
    computer/ is a new tag and the next start builds it. Paths and the
@@ -96,6 +114,34 @@ function imageHash(dir = IMAGE_DIR) {
   return h.digest('hex').slice(0, 12);
 }
 
+/* Whether a folder may be shared with a computer, read-write at /workspace,
+   and the real path to share. Anything the agent can reach there it can read,
+   change and send anywhere, so the folder has to be a project and not a place
+   that holds the person's keys or their whole machine: not /, not the home
+   folder or anything above it, not a system folder, and nothing inside (or
+   holding) the folders where credentials and Conn's own state live. Symlinks
+   are resolved first, so a link to ~/.ssh is judged as ~/.ssh. */
+const SYSTEM_TREES = ['/bin', '/boot', '/dev', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/proc', '/root', '/run', '/sbin',
+  '/sys', '/usr', '/var/run', '/var/lib', '/var/log', '/snap', '/System', '/Library', '/private/etc', '/private/var'];
+const SYSTEM_ROOTS = ['/home', '/Users', '/tmp', '/var', '/opt', '/srv', '/mnt', '/media', '/Volumes', '/private', '/Applications'];
+const SECRET_DIRS = ['.ssh', '.gnupg', '.aws', '.docker', '.conn', '.claude', '.config', '.kube', '.azure', '.gcloud'];
+function mountProblem(dir, { home = os.homedir(), realpath = fs.realpathSync.native } = {}) {
+  let real;
+  try { real = realpath(String(dir || '')); } catch { return { problem: 'That folder does not exist.' }; }
+  let realHome = home;
+  try { realHome = realpath(home); } catch {}
+  const within = (p, root) => p === root || p.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`);
+  const share = { problem: null, dir: real };
+  if (real === path.parse(real).root) return { problem: 'A computer cannot share the whole disk. Pick a project folder.' };
+  if (within(realHome, real)) return { problem: 'A computer cannot share your home folder or anything above it. Pick a project folder inside it.' };
+  if (SYSTEM_ROOTS.includes(real) || SYSTEM_TREES.some((t) => within(real, t))) return { problem: 'A computer cannot share a system folder. Pick a project folder.' };
+  for (const name of SECRET_DIRS) {
+    const secret = path.join(realHome, name);
+    if (within(real, secret) || within(secret, real)) return { problem: `A computer cannot share ${path.join('~', name)} or a folder that holds it.` };
+  }
+  return share;
+}
+
 // A --mount value is CSV, so a folder with a comma or a quote in its name is
 // quoted the way CSV quotes it rather than split into two fields.
 const csv = (field) => (/[",\n]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field);
@@ -116,17 +162,22 @@ const csv = (field) => (/[",\n]/.test(field) ? `"${field.replace(/"/g, '""')}"` 
    cap ends a fork bomb at the container. --shm-size gives Chromium the shared
    memory it renders through; Docker's 64 MB default crashes tabs.
 
+   The network is the computer's own, made with inter-container traffic off,
+   so no other container on this machine can reach its websockify.
+
    6080 is published on 127.0.0.1 only, on a port the host picks, so nothing
-   off this machine can reach the screen and two computers never collide. The
-   password rides in the docker CLI's own environment, named by -e without a
-   value, so it is not on any command line `ps` can read. */
-function runArgs({ id, dir, image, limits = LIMITS }) {
+   off this machine can reach the screen and two computers never collide.
+
+   No password is passed here: it would sit in the container's environment,
+   where docker inspect and every command run inside could read it. */
+function runArgs({ id, dir, image, owner = '', limits = LIMITS }) {
   return [
     'run', '--detach', '--init',
     '--name', containerOf(id),
     '--hostname', 'computer',
     '--label', 'app=conn',
     '--label', `conn.teammate=${id}`,
+    ...(owner ? ['--label', `conn.owner=${owner}`] : []),
     '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges',
     '--read-only',
@@ -136,12 +187,12 @@ function runArgs({ id, dir, image, limits = LIMITS }) {
     '--memory-swap', limits.memory,
     '--cpus', String(limits.cpus),
     '--shm-size', limits.shm,
+    '--network', networkOf(id),
     '--publish', '127.0.0.1::6080',
     '--mount', `type=volume,src=${volumeOf(id)},dst=/home/conn`,
     '--mount', `type=bind,${csv(`src=${dir}`)},dst=/workspace`,
     '--workdir', '/workspace',
     '--user', '1000:1000',
-    '--env', 'CONN_VNC_PASSWORD',
     '--env', `CONN_SCREEN=${SCREEN.width}x${SCREEN.height}`,
     image,
   ];
@@ -179,16 +230,26 @@ function probeVnc(port, timeoutMs = 2000) {
   });
 }
 
+// What a failed docker call says to the agent: Docker's own words, without
+// the argv execFile puts in front of them.
+function plainError(e) {
+  if (!e?.cmd) return e?.message || String(e);
+  const line = String(e.stderr || '').split('\n').map((l) => l.replace(/^Error response from daemon:\s*/i, '').trim()).find(Boolean);
+  return line ? line.slice(0, 300) : 'The computer did not answer.';
+}
+const CONTAINER_GONE = /no such container|is not running|container .* is restarting/i;
+
 class Computers extends EventEmitter {
   /**
    * `teammate(id)` answers the teammate or null; only a teammate that exists
    * gets a computer, and its folder is read at every start. `shrink(png, file)`
    * makes the copy of a screenshot the model is sent, which main does with
-   * nativeImage; without one the model gets the full picture. `ready` and
-   * `docker` are for the checks.
+   * nativeImage; without one the model gets the full picture. `owner` labels
+   * what this Conn makes, so its sweep never touches another's. `ready`,
+   * `docker` and `home` are for the checks.
    */
-  constructor({ teammate, shotDir, shrink = null, docker = 'docker', imageDir = IMAGE_DIR, idleMs = IDLE_MS,
-    platform = process.platform, ready = probeVnc, readyMs = READY_MS, now = Date.now } = {}) {
+  constructor({ teammate, shotDir, shrink = null, docker = 'docker', imageDir = IMAGE_DIR, idleMs = IDLE_MS, owner = '',
+    platform = process.platform, ready = probeVnc, readyMs = READY_MS, now = Date.now, home = os.homedir() } = {}) {
     super();
     this.teammate = teammate || (() => null);
     this.shotDir = shotDir;
@@ -196,19 +257,22 @@ class Computers extends EventEmitter {
     this.docker = docker;
     this.imageDir = imageDir;
     this.idleMs = idleMs;
+    this.owner = owner;
     this.platform = platform;
     this.ready = ready;
     this.readyMs = readyMs;
     this.now = now;
+    this.home = home;
     this.states = new Map();     // id -> status
     this.secrets = new Map();    // id -> { password, port }
-    this.viewers = new Map();    // id -> number of Screen tabs showing it
+    this.viewers = new Map();    // id -> Map(holder -> count): Screen tabs per window, open terminals
     this.lastUse = new Map();    // id -> ms
     this.control = new Set();    // ids the person has taken
     this.ops = new Map();        // id -> the start or stop in flight
+    this.halted = new Set();     // ids whose start was told to stop
+    this.calls = new Map();      // id -> Set of docker processes working for it
     this.available = null;       // { ok, reason, fix, at }
     this.build = null;           // the image build in flight, shared
-    this.builder = null;         // its docker process
     this.closing = false;        // set by stopAll: nothing new starts after it
     this.timer = null;
   }
@@ -216,11 +280,14 @@ class Computers extends EventEmitter {
   // ------------------------------------------------------------- docker
 
   /* One docker call. Rejects with the CLI's stderr on the error so a caller
-     can say what went wrong; `buffer` keeps stdout as bytes for screenshots. */
-  run(args, { env, timeout = 60000, buffer = false, maxBuffer = 16 * 1024 * 1024 } = {}) {
+     can say what went wrong; `buffer` keeps stdout as bytes for screenshots,
+     `input` is written to its stdin, and `id` files the process under that
+     computer so a quit or a cancel can end it. */
+  run(args, { env, timeout = 60000, buffer = false, maxBuffer = 16 * 1024 * 1024, input, id } = {}) {
     return new Promise((resolve, reject) => {
-      execFile(this.docker, args, { env: dockerEnv(env), timeout, maxBuffer, encoding: buffer ? 'buffer' : 'utf8', windowsHide: true },
+      const child = execFile(this.docker, args, { env: dockerEnv(env), timeout, maxBuffer, encoding: buffer ? 'buffer' : 'utf8', windowsHide: true },
         (err, stdout, stderr) => {
+          if (id) this.calls.get(id)?.delete(child);
           if (err) {
             err.stderr = String(stderr || '');
             err.stdout = stdout;
@@ -228,17 +295,28 @@ class Computers extends EventEmitter {
           }
           resolve(buffer ? stdout : String(stdout));
         });
+      if (id) {
+        if (!this.calls.has(id)) this.calls.set(id, new Set());
+        this.calls.get(id).add(child);
+      }
+      if (input !== undefined) child.stdin?.end(input);
     });
+  }
+
+  #endCalls(id) {
+    for (const child of this.calls.get(id) || []) { try { child.kill('SIGKILL'); } catch {} }
   }
 
   // ------------------------------------------------------------- status
 
   status(id) {
-    return this.states.get(id) || { id, state: this.available && !this.available.ok ? 'unavailable' : 'absent',
+    const s = this.states.get(id);
+    if (s) return { ...s, control: this.control.has(id) };
+    return { id, state: this.available && !this.available.ok ? 'unavailable' : 'absent', control: false,
       ...(this.available && !this.available.ok ? { reason: this.available.reason, fix: this.available.fix } : {}) };
   }
 
-  all() { return [...this.states.values()]; }
+  all() { return [...this.states.keys()].map((id) => this.status(id)); }
 
   #set(id, state, extra = {}) {
     if (!STATES.includes(state)) throw new Error(`no computer state ${state}`);
@@ -248,8 +326,20 @@ class Computers extends EventEmitter {
       this.secrets.delete(id);
       this.control.delete(id);
     }
-    this.emit('status', next);
-    return next;
+    const out = this.status(id);
+    this.emit('status', out);
+    return out;
+  }
+
+  /* Docker went away under a computer: the daemon stopped, or the socket
+     closed to this user. Every computer is unavailable, none hands out an
+     address, and the reason is the one the Screen tab shows. */
+  #lost(e) {
+    this.available = { ok: false, ...unavailableReason(e, this.platform), at: this.now() };
+    for (const id of [...this.states.keys()]) {
+      if (this.states.get(id).state !== 'unavailable') this.#set(id, 'unavailable', { reason: this.available.reason, fix: this.available.fix });
+    }
+    return `${this.available.reason} ${this.available.fix}`;
   }
 
   /* Whether Docker can be used at all, asked again after a minute so a
@@ -270,17 +360,22 @@ class Computers extends EventEmitter {
      running by a Conn that did not quit cleanly has a password nobody here
      knows, so it is put to sleep rather than shown. */
   async refresh(id) {
-    if (!ID.test(String(id))) throw new Error('not a teammate id');
+    validId(id);
     if (this.ops.has(id)) return this.status(id);
     const avail = await this.availability();
     if (!avail.ok) return this.#set(id, 'unavailable', { reason: avail.reason, fix: avail.fix });
     const known = this.states.get(id);
-    if (known?.state === 'running' && this.secrets.has(id)) return known;
-    if (known?.state === 'error') return known;
-    const running = await this.#running(id);
-    if (running) await this.#discard(id);
-    const volume = await this.#hasVolume(id);
-    return this.#set(id, volume ? 'sleeping' : 'absent');
+    if (known?.state === 'running' && this.secrets.has(id)) {
+      if (await this.#running(id)) return this.status(id);
+    } else if (known?.state === 'error') return this.status(id);
+    try {
+      if (await this.#running(id)) await this.#discard(id);
+      const volume = await this.#hasVolume(id, { strict: true });
+      return this.#set(id, volume ? 'sleeping' : 'absent');
+    } catch (e) {
+      if (daemonGone(e)) { this.#lost(e); return this.status(id); }
+      throw e;
+    }
   }
 
   async #running(id) {
@@ -289,14 +384,26 @@ class Computers extends EventEmitter {
     } catch { return false; }
   }
 
-  async #hasVolume(id) {
-    try { await this.run(['volume', 'inspect', '--format', '{{.Name}}', volumeOf(id)]); return true; } catch { return false; }
+  async #hasVolume(id, { strict = false } = {}) {
+    try { await this.run(['volume', 'inspect', '--format', '{{.Name}}', volumeOf(id)]); return true; } catch (e) {
+      if (strict && daemonGone(e)) throw e;
+      return false;
+    }
   }
 
-  // Stops and removes the container, whatever state it is in. Never the volume.
-  async #discard(id) {
-    try { await this.run(['stop', '--time', '5', containerOf(id)], { timeout: 30000 }); } catch {}
+  // Stops and removes the container and its network, whatever state they are
+  // in. Never the volume.
+  async #discard(id, { force = false } = {}) {
+    if (!force) { try { await this.run(['stop', '--time', '5', containerOf(id)], { timeout: 30000 }); } catch {} }
     try { await this.run(['rm', '--force', containerOf(id)], { timeout: 30000 }); } catch {}
+    try { await this.run(['network', 'rm', networkOf(id)], { timeout: 30000 }); } catch {}
+  }
+
+  async #network(id) {
+    try { await this.run(['network', 'inspect', '--format', '{{.Name}}', networkOf(id)]); return; } catch {}
+    await this.run(['network', 'create', '--driver', 'bridge', '--label', 'app=conn', '--label', `conn.teammate=${id}`,
+      ...(this.owner ? ['--label', `conn.owner=${this.owner}`] : []),
+      '--opt', 'com.docker.network.bridge.enable_icc=false', networkOf(id)], { id });
   }
 
   // ------------------------------------------------------------- image
@@ -304,59 +411,107 @@ class Computers extends EventEmitter {
   imageTag() { return `conn-computer:${imageHash(this.imageDir)}`; }
 
   async #hasImage(tag) {
-    try { await this.run(['image', 'inspect', '--format', '{{.Id}}', tag]); return true; } catch { return false; }
+    try { await this.run(['image', 'inspect', '--format', '{{.Id}}', tag]); return true; } catch (e) {
+      if (daemonGone(e)) throw e;
+      return false;
+    }
   }
 
   /* Built here, from the folder that ships with Conn, never pulled: there is
      no registry copy of this image to trust. One build at a time serves every
-     teammate waiting on it, and its output goes out a line at a time. */
+     teammate waiting on it, and its output goes out a line at a time. When
+     nobody is waiting any more, or Conn quits, the build is stopped and what
+     it left is removed by its own build name. Once a new image is built, the
+     ones it replaces go. */
   ensureImage(id) {
     const tag = this.imageTag();
     if (this.build?.tag === tag) {
       if (id) this.build.waiting.add(id);
       return this.build.done;
     }
+    const nonce = crypto.randomBytes(6).toString('hex');
     const waiting = new Set(id ? [id] : []);
-    const done = (async () => {
+    const build = { tag, nonce, waiting, child: null, done: null };
+    build.done = (async () => {
       if (await this.#hasImage(tag)) return tag;
+      if (this.closing) throw new Halted('Conn is closing.');
       const progress = (line, step, total) => {
         for (const w of waiting) this.#set(w, 'building', { progress: { line, step, total } });
       };
       progress('Preparing the image', 0, 0);
-      await new Promise((resolve, reject) => {
-        const child = spawn(this.docker, ['build', '--label', 'app=conn', '--label', `conn.image=${tag}`, '--tag', tag, this.imageDir],
-          { env: dockerEnv(), windowsHide: true });
-        this.builder = child;
-        let step = 0;
-        let total = 0;
-        let tail = '';
-        const read = (chunk) => {
-          const lines = (tail + chunk.toString('utf8')).split(/\r?\n/);
-          tail = lines.pop() || '';
-          for (const raw of lines) {
-            const line = raw.trim();
-            if (!line) continue;
-            // "Step 3/9 : RUN ..." from the classic builder, "#7 [3/9] RUN"
-            // from BuildKit's plain output.
-            const m = /^Step (\d+)\/(\d+) :/.exec(line) || /^#\d+ \[(?:[^\]]*?\s)?(\d+)\/(\d+)\]/.exec(line);
-            if (m) { step = Number(m[1]); total = Number(m[2]); }
-            progress(line.slice(0, 160), step, total);
-          }
-        };
-        let err = '';
-        child.stdout.on('data', read);
-        child.stderr.on('data', (d) => { err = (err + d).slice(-4000); read(d); });
-        child.on('error', reject);
-        child.on('close', (code) => {
-          if (this.builder === child) this.builder = null;
-          return code === 0 ? resolve() : reject(Object.assign(new Error(`docker build failed (exit ${code})`), { stderr: err }));
+      try {
+        await new Promise((resolve, reject) => {
+          // Its own process group, so a stop ends whatever the CLI started.
+          const child = spawn(this.docker, ['build', '--force-rm', '--label', 'app=conn', '--label', `conn.image=${tag}`,
+            '--build-arg', `CONN_BUILD=${nonce}`, '--tag', tag, this.imageDir],
+          { env: dockerEnv(), windowsHide: true, detached: process.platform !== 'win32' });
+          build.child = child;
+          let step = 0;
+          let total = 0;
+          let tail = '';
+          const read = (chunk) => {
+            const lines = (tail + chunk.toString('utf8')).split(/\r?\n/);
+            tail = lines.pop() || '';
+            for (const raw of lines) {
+              const line = raw.trim();
+              if (!line) continue;
+              // "Step 3/9 : RUN ..." from the classic builder, "#7 [3/9] RUN"
+              // from BuildKit's plain output.
+              const m = /^Step (\d+)\/(\d+) :/.exec(line) || /^#\d+ \[(?:[^\]]*?\s)?(\d+)\/(\d+)\]/.exec(line);
+              if (m) { step = Number(m[1]); total = Number(m[2]); }
+              progress(line.slice(0, 160), step, total);
+            }
+          };
+          let err = '';
+          child.stdout.on('data', read);
+          child.stderr.on('data', (d) => { err = (err + d).slice(-4000); read(d); });
+          child.on('error', reject);
+          child.on('close', (code) => {
+            build.child = null;
+            if (build.stopped) return reject(new Halted('The build was stopped.'));
+            return code === 0 ? resolve() : reject(Object.assign(new Error(`docker build failed (exit ${code})`), { stderr: err }));
+          });
         });
-      });
+      } catch (e) {
+        await this.#buildLeftovers(nonce);
+        throw e;
+      }
+      await this.#oldImages(tag);
       return tag;
     })();
-    this.build = { tag, done, waiting };
-    done.then(() => { if (this.build?.done === done) this.build = null; }, () => { if (this.build?.done === done) this.build = null; });
-    return done;
+    this.build = build;
+    const clear = () => { if (this.build === build) this.build = null; };
+    build.done.then(clear, clear);
+    return build.done;
+  }
+
+  #stopBuild() {
+    const b = this.build;
+    if (!b?.child) return;
+    b.stopped = true;
+    try { process.kill(-b.child.pid, 'SIGTERM'); } catch { try { b.child.kill('SIGTERM'); } catch {} }
+  }
+
+  // A stopped or failed build's containers and images, by its own name only.
+  async #buildLeftovers(nonce) {
+    const ids = async (args) => (await this.run(args).catch(() => '')).split('\n').map((s) => s.trim()).filter(Boolean);
+    for (const c of await ids(['ps', '--all', '--quiet', '--filter', `label=conn.build=${nonce}`])) {
+      await this.run(['rm', '--force', c]).catch(() => {});
+    }
+    // Each layer can only go once the one built on it has.
+    for (let pass = 0; pass < 3; pass++) {
+      const left = await ids(['images', '--all', '--quiet', '--filter', `label=conn.build=${nonce}`]);
+      if (!left.length) break;
+      for (const i of left) await this.run(['rmi', i]).catch(() => {});
+    }
+  }
+
+  // Images an older Conn built, which no computer starts from any more.
+  async #oldImages(current) {
+    const out = await this.run(['images', '--filter', 'label=app=conn', '--format', '{{.Repository}}:{{.Tag}}']).catch(() => '');
+    for (const tag of new Set(out.split('\n').map((s) => s.trim()))) {
+      if (/^conn-computer:[0-9a-f]{12}$/.test(tag) && tag !== current) await this.run(['rmi', tag]).catch(() => {});
+    }
   }
 
   // ------------------------------------------------------------- lifecycle
@@ -364,8 +519,9 @@ class Computers extends EventEmitter {
   /* Wake on demand: a viewer opening the Screen tab, or a tool call. A start
      already under way is the one answer for everyone who asks meanwhile. */
   start(id) {
+    validId(id);
     if (this.ops.has(id)) return this.ops.get(id);
-    const op = this.#start(id).finally(() => this.ops.delete(id));
+    const op = this.#start(id).finally(() => { if (this.ops.get(id) === op) this.ops.delete(id); });
     this.ops.set(id, op);
     return op;
   }
@@ -374,31 +530,49 @@ class Computers extends EventEmitter {
     const t = this.teammate(id);
     if (!t) throw new Error('That teammate is no longer on your team.');
     if (!t.computer) throw new Error(`${t.name} has no computer. Turn it on in the teammate's settings.`);
+    this.halted.delete(id);
+    if (this.closing) return this.status(id);
     const avail = await this.availability({ fresh: true });
     if (!avail.ok) return this.#set(id, 'unavailable', { reason: avail.reason, fix: avail.fix });
-    if (this.states.get(id)?.state === 'running' && this.secrets.has(id) && await this.#running(id)) return this.states.get(id);
+    if (this.states.get(id)?.state === 'running' && this.secrets.has(id) && await this.#running(id)) return this.status(id);
+    // Asked after every wait: Conn may be quitting, or the computer switched
+    // off, and then nothing more is made and what was made goes.
+    const go = () => {
+      if (this.closing) throw new Halted('Conn is closing.');
+      if (this.halted.has(id)) throw new Halted('The start was stopped.');
+    };
     try {
-      if (!fs.existsSync(t.dir)) throw new Error(`${t.name}'s folder is gone: ${t.dir}`);
+      // The folder is judged again here, right before it is shared: the
+      // teammate file can be edited by hand, and a link can move.
+      const mount = mountProblem(t.dir, { home: this.home });
+      if (mount.problem) throw new Error(mount.problem);
       const image = await this.ensureImage(id);
-      if (this.closing) throw new Error('Conn is closing.');
+      go();
       this.#set(id, 'starting');
       // Anything left from an earlier run goes first; its password is not ours.
       await this.#discard(id);
       if (!await this.#hasVolume(id)) {
-        await this.run(['volume', 'create', '--label', 'app=conn', '--label', `conn.teammate=${id}`, volumeOf(id)]);
+        await this.run(['volume', 'create', '--label', 'app=conn', '--label', `conn.teammate=${id}`,
+          ...(this.owner ? ['--label', `conn.owner=${this.owner}`] : []), volumeOf(id)], { id });
       }
-      const password = newPassword();
-      await this.run(runArgs({ id, dir: t.dir, image }), { env: { CONN_VNC_PASSWORD: password }, timeout: 60000 });
+      await this.#network(id);
+      go();
+      await this.run(runArgs({ id, dir: mount.dir, image, owner: this.owner }), { timeout: 60000, id });
+      go();
       const port = await this.#port(id);
+      const password = newPassword();
+      await this.run(['exec', '--interactive', '--user', 'conn', containerOf(id), 'conn-vnc-password'], { input: `${password}\n`, timeout: 20000, id });
       const end = this.now() + this.readyMs;
       let up = false;
       while (!up && this.now() < end) {
+        go();
         up = await this.ready(port);
         if (!up) {
           if (!await this.#running(id)) break;
           await new Promise((r) => setTimeout(r, 300));
         }
       }
+      go();
       if (!up) {
         const logs = await this.run(['logs', '--tail', '15', containerOf(id)]).catch(() => '');
         await this.#discard(id);
@@ -409,6 +583,11 @@ class Computers extends EventEmitter {
       this.#arm();
       return this.#set(id, 'running', { port });
     } catch (e) {
+      if (e instanceof Halted || this.closing || this.halted.has(id)) {
+        await this.#discard(id, { force: true });
+        return this.#set(id, (await this.#hasVolume(id)) ? 'sleeping' : 'absent');
+      }
+      if (daemonGone(e)) { this.#lost(e); return this.status(id); }
       return this.#set(id, 'error', { reason: (e.stderr || e.message || String(e)).trim().split('\n').slice(0, 6).join('\n').slice(0, 600) });
     }
   }
@@ -421,8 +600,14 @@ class Computers extends EventEmitter {
     return Number(m[1]);
   }
 
-  // Sleep: the container goes, the home stays.
+  /* Sleep: the container goes, the home stays. A build or a start under way
+     for this computer is stopped first rather than waited out: this is also
+     what switching Computer off and deleting the teammate do. */
   stop(id, { reason } = {}) {
+    validId(id);
+    this.halted.add(id);
+    this.#endCalls(id);
+    if (this.build?.waiting.delete(id) && !this.build.waiting.size) this.#stopBuild();
     const prior = this.ops.get(id) || Promise.resolve();
     const op = prior.catch(() => {}).then(async () => {
       await this.#discard(id);
@@ -437,10 +622,10 @@ class Computers extends EventEmitter {
     return this.start(id);
   }
 
-  // The computer and, when asked, its home. Only ever these two names.
+  // The computer and, when asked, its home. Only ever these names.
   async remove(id, { volume = false } = {}) {
-    await this.ops.get(id)?.catch(() => {});
-    await this.#discard(id);
+    validId(id);
+    await this.stop(id).catch(() => {});
     if (volume) {
       try { await this.run(['volume', 'rm', volumeOf(id)]); } catch (e) {
         if (!/no such volume/i.test(e.stderr || '')) throw e;
@@ -450,14 +635,15 @@ class Computers extends EventEmitter {
     this.lastUse.delete(id);
     if (volume) {
       this.states.delete(id);
-      this.emit('status', { id, state: 'absent', since: this.now() });
-      return { id, state: 'absent' };
+      this.emit('status', { id, state: 'absent', control: false, since: this.now() });
+      return { id, state: 'absent', control: false };
     }
-    return this.#set(id, (await this.#hasVolume(id)) ? 'sleeping' : 'absent');
+    return this.status(id);
   }
 
   // How much the home volume holds, in bytes, or null when Docker will not say.
   async volumeSize(id) {
+    validId(id);
     try {
       const out = await this.run(['system', 'df', '--verbose', '--format', '{{json .Volumes}}'], { timeout: 30000 });
       const list = JSON.parse(out.trim().split('\n').pop() || '[]');
@@ -467,18 +653,49 @@ class Computers extends EventEmitter {
     } catch { return null; }
   }
 
-  /* On quit. A build is stopped where it is, and a start still on its way
-     is let finish its docker run before everything up is removed, so no
-     container outlives Conn. */
+  /* On quit, inside the few seconds main gives it. Nothing is waited out: a
+     build is stopped and its leftovers removed, every docker call in flight is
+     ended, and every computer that is up or on its way is removed with
+     `rm --force`. A `docker run` ended part way may still land a moment
+     later, so those are removed once more after a short wait. */
   async stopAll() {
     this.closing = true;
-    this.builder?.kill();
-    await Promise.allSettled([...this.ops.values()]);
-    const ids = [...this.states.values()].filter((s) => ['running', 'starting', 'building'].includes(s.state)).map((s) => s.id);
-    await Promise.all(ids.map((id) => this.#discard(id)));
+    this.#stopBuild();
+    const busy = new Set([...this.ops.keys()]);
+    for (const id of this.calls.keys()) { if (this.calls.get(id).size) busy.add(id); this.#endCalls(id); }
+    const ids = new Set([...busy, ...[...this.states.values()].filter((s) => ['running', 'starting', 'building'].includes(s.state)).map((s) => s.id)]);
+    await Promise.all([...ids].map((id) => this.#discard(id, { force: true })));
+    if (busy.size) {
+      await new Promise((r) => setTimeout(r, 1500));
+      await Promise.all([...busy].map((id) => this.#discard(id, { force: true })));
+    }
+    if (this.build) await this.#buildLeftovers(this.build.nonce);
     clearInterval(this.timer);
     this.timer = null;
-    return ids;
+    return [...ids];
+  }
+
+  /* Containers this Conn made that no computer here is using: left by a Conn
+     that was killed, or whose teammate was deleted or switched off meanwhile.
+     Run at startup, when none is in use yet, and with the idle sweep. Only
+     containers and networks labelled with this Conn's owner are looked at. */
+  async sweepOrphans() {
+    if (!this.owner) return [];
+    const live = (id) => this.ops.has(id) || ['running', 'starting', 'building'].includes(this.states.get(id)?.state);
+    const list = async (kind) => (await this.run([...kind, '--filter', 'label=app=conn', '--filter', `label=conn.owner=${this.owner}`,
+      '--format', '{{.Name}}\t{{.Label "conn.teammate"}}']).catch(() => ''))
+      .split('\n').map((l) => l.split('\t')).filter(([n, id]) => n && ID.test(id || ''));
+    const gone = [];
+    for (const [name, id] of await list(['ps', '--all'])) {
+      if (name !== containerOf(id) || live(id)) continue;
+      gone.push(name);
+      await this.run(['rm', '--force', name]).catch(() => {});
+    }
+    for (const [name, id] of await list(['network', 'ls'])) {
+      if (name !== networkOf(id) || live(id)) continue;
+      await this.run(['network', 'rm', name]).catch(() => {});
+    }
+    return gone;
   }
 
   /* What the Screen tab connects with: only for a running computer of a
@@ -487,20 +704,36 @@ class Computers extends EventEmitter {
     const s = this.states.get(id);
     const secret = this.secrets.get(id);
     if (!this.teammate(id) || s?.state !== 'running' || !secret) return null;
+    if (this.available && !this.available.ok) return null;
     return { url: `ws://127.0.0.1:${secret.port}/`, password: secret.password };
   }
 
   // ------------------------------------------------------------- idle
 
   /* A computer nobody is watching and no agent has touched for idleMs goes to
-     sleep. A viewer counts as use for as long as the tab is on screen. */
-  viewer(id, on) {
-    const n = Math.max(0, (this.viewers.get(id) || 0) + (on ? 1 : -1));
-    if (n) this.viewers.set(id, n);
+     sleep. A Screen tab on screen counts as use, and so does an open terminal
+     on the computer. Each is counted under its holder (a window, a terminal),
+     so a window that reloads or closes takes its count with it. */
+  viewer(id, on, holder = '') {
+    const by = this.viewers.get(id) || new Map();
+    const n = Math.max(0, (by.get(holder) || 0) + (on ? 1 : -1));
+    if (n) by.set(holder, n);
+    else by.delete(holder);
+    if (by.size) this.viewers.set(id, by);
     else this.viewers.delete(id);
     this.touch(id);
-    return n;
+    return this.#watchers(id);
   }
+
+  dropHolder(holder) {
+    for (const [id, by] of [...this.viewers]) {
+      if (!by.delete(holder)) continue;
+      if (!by.size) this.viewers.delete(id);
+      this.touch(id);
+    }
+  }
+
+  #watchers(id) { return [...(this.viewers.get(id)?.values() || [])].reduce((a, b) => a + b, 0); }
 
   touch(id) { this.lastUse.set(id, this.now()); }
 
@@ -510,14 +743,14 @@ class Computers extends EventEmitter {
 
   #arm() {
     if (this.timer) return;
-    this.timer = setInterval(() => this.sweep(), 60000);
+    this.timer = setInterval(() => { this.sweep().catch(() => {}); this.sweepOrphans().catch(() => {}); }, 60000);
     this.timer.unref?.();
   }
 
   async sweep() {
     const slept = [];
-    for (const s of this.states.values()) {
-      if (s.state !== 'running' || this.ops.has(s.id) || this.viewers.get(s.id)) continue;
+    for (const s of [...this.states.values()]) {
+      if (s.state !== 'running' || this.ops.has(s.id) || this.#watchers(s.id)) continue;
       if (this.now() - (this.lastUse.get(s.id) || 0) < this.idleMs) continue;
       slept.push(s.id);
       await this.stop(s.id, { reason: 'idle' });
@@ -527,13 +760,18 @@ class Computers extends EventEmitter {
 
   // ------------------------------------------------------------- control
 
-  setControl(id, on) {
+  /* Take control and Hand back. Taking it also ends whatever the agent has
+     under way in there (typing, a drag, a command), so nothing goes on moving
+     under the person's hands. */
+  async setControl(id, on) {
+    validId(id);
     if (on && this.states.get(id)?.state !== 'running') return false;
     if (on) this.control.add(id);
     else this.control.delete(id);
     this.touch(id);
     const s = this.states.get(id);
-    if (s) this.emit('status', { ...s, control: this.control.has(id) });
+    if (s) this.emit('status', this.status(id));
+    if (on) await this.inside(id, ['conn-stop-jobs'], { timeout: 15000 }).catch(() => {});
     return this.control.has(id);
   }
 
@@ -544,23 +782,37 @@ class Computers extends EventEmitter {
   /* A computer_* call. The computer is woken if it is asleep, since the agent
      calling is as good a reason to be up as the person looking. Input and
      commands are refused, without touching anything, while the person has
-     control. Permission is the caller's: this never asks. */
+     control, and one under way when they take it is ended. Permission is the
+     caller's: this never asks. What goes wrong comes back in plain words. */
   async tool(id, name, args = {}) {
     const t = this.teammate(id);
     if (!t?.computer) throw new Error('This chat has no computer.');
-    if (name !== 'computer_screenshot' && this.control.has(id)) return CONTROL_REFUSAL;
+    const run = TOOLS[name];
+    if (!run) throw new Error(`no computer tool ${name}`);
+    const input = name !== 'computer_screenshot';
+    if (input && this.control.has(id)) return CONTROL_REFUSAL;
     let s = this.states.get(id);
     if (s?.state !== 'running') s = await this.start(id);
     if (s?.state !== 'running') {
       throw new Error(s?.state === 'unavailable' ? `${s.reason} ${s.fix}` : `The computer could not start: ${s?.reason || s?.state}`);
     }
     // A start can take long enough for the person to have taken over.
-    if (name !== 'computer_screenshot' && this.control.has(id)) return CONTROL_REFUSAL;
+    if (input && this.control.has(id)) return CONTROL_REFUSAL;
     this.touch(id);
-    const run = TOOLS[name];
-    if (!run) throw new Error(`no computer tool ${name}`);
-    const out = await run.call(this, id, args || {});
+    let out;
+    try {
+      out = await run.call(this, id, args || {});
+    } catch (e) {
+      if (input && this.control.has(id)) return CONTROL_STOPPED;
+      if (daemonGone(e)) throw new Error(this.#lost(e));
+      if (CONTAINER_GONE.test(e?.stderr || '')) {
+        await this.refresh(id).catch(() => {});
+        throw new Error('The computer stopped. It starts again on the next computer call.');
+      }
+      throw new Error(plainError(e));
+    }
     this.touch(id);
+    if (input && this.control.has(id)) return typeof out === 'string' ? `${CONTROL_STOPPED}\n${out}` : CONTROL_STOPPED;
     return out;
   }
 
@@ -569,7 +821,11 @@ class Computers extends EventEmitter {
     return this.run(['exec', '--user', 'conn', '--env', 'DISPLAY=:0', containerOf(id), ...argv], opts);
   }
 
-  xdo(id, ...argv) { return this.inside(id, ['xdotool', ...argv.map(String)], { timeout: 30000 }); }
+  /* The agent's input and commands run under conn-job, in a session of their
+     own that Take control can end (conn-stop-jobs). */
+  job(id, argv, opts = {}) { return this.inside(id, ['conn-job', ...argv.map(String)], opts); }
+
+  xdo(id, ...argv) { return this.job(id, ['xdotool', ...argv], { timeout: 30000 }); }
 
   /* The command the Screen tab's Open terminal runs: a login shell as the
      computer's user, in the shared folder, through the same CLI. */
@@ -602,6 +858,28 @@ function point(x, y) {
 const BUTTONS = { left: 1, middle: 2, right: 3 };
 const WHEEL = { up: 4, down: 5, left: 6, right: 7 };
 
+/* Keys for computer_key: keysyms joined by +, "ctrl+l", "Return", "alt+F4".
+   xdotool reads its argument list as a chain of commands, so a word such as
+   `exec` among the keys would start one (`shift exec touch x` runs touch).
+   Only keysym-shaped words pass, and none that names an xdotool command. */
+const KEY_CHORD = /^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+)*$/;
+const XDO_COMMANDS = new Set(['exec', 'type', 'key', 'keydown', 'keyup', 'mousemove', 'mousemove_relative', 'click', 'mousedown',
+  'mouseup', 'getmouselocation', 'behave', 'behave_screen_edge', 'search', 'selectwindow', 'getactivewindow', 'getwindowfocus',
+  'getwindowname', 'getwindowclassname', 'getwindowpid', 'getwindowgeometry', 'windowsize', 'windowmove', 'windowfocus', 'windowmap',
+  'windowminimize', 'windowraise', 'windowreparent', 'windowkill', 'windowclose', 'windowquit', 'windowunmap', 'windowactivate',
+  'windowstate', 'set_window', 'set_num_desktops', 'get_num_desktops', 'set_desktop', 'get_desktop', 'set_desktop_for_window',
+  'get_desktop_for_window', 'get_desktop_viewport', 'set_desktop_viewport', 'sleep', 'getdisplaygeometry', 'help', 'version']);
+function keyChords(raw) {
+  const keys = String(raw ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!keys.length) throw new Error('keys is required, in xdotool syntax: "ctrl+l", "Return"');
+  for (const k of keys) {
+    if (!KEY_CHORD.test(k) || k.split('+').some((p) => XDO_COMMANDS.has(p.toLowerCase()))) {
+      throw new Error(`"${k.slice(0, 40)}" is not a key. Use key names joined by +, such as ctrl+l or Return, and computer_type for text.`);
+    }
+  }
+  return keys;
+}
+
 // A URL the computer's browser can open. A bare host gets https, as an
 // address bar would give it.
 function browserUrl(raw) {
@@ -614,7 +892,7 @@ function browserUrl(raw) {
 
 const TOOLS = {
   async computer_screenshot(id) {
-    const png = await this.run(['exec', '--user', 'conn', '--env', 'DISPLAY=:0', containerOf(id), 'conn-shot'], { buffer: true, timeout: 30000 });
+    const png = await this.inside(id, ['conn-shot'], { buffer: true, timeout: 30000 });
     const size = pngSize(png);
     if (!size) throw new Error('the computer did not hand back a picture');
     fs.mkdirSync(this.shotDir, { recursive: true });
@@ -644,13 +922,12 @@ const TOOLS = {
   async computer_type(id, a) {
     const text = String(a.text ?? '');
     if (!text) throw new Error('text is required');
-    await this.inside(id, ['xdotool', 'type', '--clearmodifiers', '--delay', '12', '--', text], { timeout: 120000 });
+    await this.job(id, ['xdotool', 'type', '--clearmodifiers', '--delay', '12', '--', text], { timeout: 120000 });
     return `typed ${Array.from(text).length} characters`;
   },
   async computer_key(id, a) {
-    const keys = String(a.keys ?? '').trim().split(/\s+/).filter(Boolean);
-    if (!keys.length) throw new Error('keys is required, in xdotool syntax: "ctrl+l", "Return"');
-    await this.inside(id, ['xdotool', 'key', '--clearmodifiers', '--', ...keys], { timeout: 30000 });
+    const keys = keyChords(a.keys);
+    await this.job(id, ['xdotool', 'key', '--clearmodifiers', '--', ...keys], { timeout: 30000 });
     return `pressed ${keys.join(' ')}`;
   },
   async computer_scroll(id, a) {
@@ -672,8 +949,10 @@ const TOOLS = {
       // timeout inside the container ends the command itself; the CLI's own
       // timeout is only the backstop for a container that stopped answering.
       stdout = await this.run(['exec', '--user', 'conn', '--workdir', '/workspace', '--env', 'DISPLAY=:0', containerOf(id),
-        'timeout', '--kill-after=5', String(secs), 'bash', '-lc', command], { timeout: (secs + 20) * 1000 });
+        'conn-job', 'timeout', '--kill-after=5', String(secs), 'bash', '-lc', command], { timeout: (secs + 20) * 1000 });
     } catch (e) {
+      // Docker itself failing is not the command's exit code.
+      if (daemonGone(e) || CONTAINER_GONE.test(e.stderr || '')) throw e;
       code = typeof e.code === 'number' ? e.code : 1;
       stdout = String(e.stdout || '');
       stderr = e.stderr || '';
@@ -692,6 +971,6 @@ const TOOLS = {
 };
 
 module.exports = {
-  Computers, runArgs, imageHash, unavailableReason, pngSize, parseSize, browserUrl, containerOf, volumeOf,
-  IMAGE_DIR, SCREEN, LIMITS, IDLE_MS, STATES, CONTROL_REFUSAL, OUTPUT_CHARS,
+  Computers, runArgs, imageHash, unavailableReason, pngSize, parseSize, browserUrl, containerOf, volumeOf, networkOf,
+  mountProblem, keyChords, plainError, IMAGE_DIR, SCREEN, LIMITS, IDLE_MS, STATES, CONTROL_REFUSAL, CONTROL_STOPPED, OUTPUT_CHARS,
 };

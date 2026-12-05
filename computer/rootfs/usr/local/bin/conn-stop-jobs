@@ -1,0 +1,9 @@
+#!/bin/bash
+# Ends every tool call conn-job is running: the person has taken the computer,
+# and typing, a click or a command still under way must not go on under them.
+# A polite TERM first, then KILL for whatever is left.
+shopt -s nullglob
+for f in /tmp/conn-jobs/*; do pkill -TERM -s "${f##*/}" 2>/dev/null || true; done
+sleep 0.3
+for f in /tmp/conn-jobs/*; do pkill -KILL -s "${f##*/}" 2>/dev/null || true; rm -f "$f"; done
+exit 0

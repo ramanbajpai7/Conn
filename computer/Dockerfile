@@ -15,6 +15,13 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 # Conn finds and cleans up what is its own by this label and nothing else.
 LABEL app=conn
 
+# Each build names itself, so the containers the classic builder runs for the
+# steps below carry the name too. A build Conn stops when it quits leaves no
+# such container behind: Conn removes exactly the ones with its own build's
+# name. It costs the build cache, which only a build of a new image uses.
+ARG CONN_BUILD=
+LABEL conn.build=${CONN_BUILD}
+
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
@@ -36,7 +43,8 @@ RUN apt-get update \
 RUN useradd --create-home --uid 1000 --shell /bin/bash conn
 
 COPY rootfs/ /
-RUN chmod 0755 /usr/local/bin/conn-entrypoint /usr/local/bin/conn-browser /usr/local/bin/conn-shot /usr/local/bin/fbsetbg
+RUN chmod 0755 /usr/local/bin/conn-entrypoint /usr/local/bin/conn-browser /usr/local/bin/conn-shot /usr/local/bin/fbsetbg \
+      /usr/local/bin/conn-vnc-password /usr/local/bin/conn-job /usr/local/bin/conn-stop-jobs
 
 USER conn
 WORKDIR /workspace
