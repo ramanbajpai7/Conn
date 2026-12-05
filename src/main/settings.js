@@ -27,9 +27,12 @@ const DEFAULTS = {
     fontFamily: '"JetBrainsMono Nerd Font Mono", "JetBrainsMono NFM", "FiraCode Nerd Font Mono", ui-monospace, "Cascadia Code", monospace',
   },
   // The chat pane only: the transcript and the composer, not the rail, the
-  // toolbar or the terminal. 13 is what the window has always drawn it at.
+  // toolbar or the terminal. The size is what reply text is drawn at.
   chat: {
-    fontSize: 13,
+    fontSize: 15,
+    // Files written before replies were drawn at 15px have no marker, and their
+    // 13 was the old default rather than a choice. See normalize.
+    sizeFrom: 15,
     fontFamily: '"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif',
   },
   agent: {
@@ -183,6 +186,7 @@ function normalize(raw) {
   if (typeof given?.stop === 'string' && given.stop && given.stopTurn === undefined) out.keybindings.stopTurn = given.stop;
   if (!ACCENTS.some((a) => a.id === out.appearance.accent)) out.appearance.accent = DEFAULT_ACCENT;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;
+  if (raw.chat && raw.chat.sizeFrom === undefined && out.chat.fontSize === 13) out.chat.fontSize = DEFAULTS.chat.fontSize;
   const shown = out.opencode.shown;
   out.opencode.shown = Array.isArray(shown) ? shown.filter((v) => typeof v === 'string' && v) : null;
   return out;
