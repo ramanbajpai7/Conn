@@ -277,6 +277,10 @@ function applyTerminalFont() {
 // for you: the line is visible, and an interactive flow like `claude mcp login`
 // needs a real terminal anyway.
 const typeOnStart = new Map();
+// Terminal tabs that are a shell on a teammate's computer, by tab id ->
+// { id, name } of the teammate. Main builds the docker command from the id;
+// see term:create.
+const onComputer = new Map();
 
 function spawnShell(dir, tabId) {
   const box = $('#terms');
@@ -325,12 +329,18 @@ function spawnShell(dir, tabId) {
 
 function start(shell) {
   const { tabId, dir, term } = shell;
-  window.conn.term.create({ cols: term.cols, rows: term.rows, project: dir }).then(({ id, shell: name }) => {
+  const computer = onComputer.get(tabId) || null;
+  window.conn.term.create({ cols: term.cols, rows: term.rows, project: dir, computer: computer?.id }).then(({ id, shell: name, error }) => {
+    if (error) {
+      term.write(`\x1b[90m${error}\x1b[0m\r\n`);
+      setTabTitle(dir, tabId, 'exited');
+      return undefined;
+    }
     // The tab can be closed, or its folder, while main is still spawning. The
     // pty is real by then, so it has to be killed rather than forgotten.
     if (shells.get(tabId) !== shell) return window.conn.term.kill(id);
     shell.id = id;
-    if (name) setTabTitle(dir, tabId, name);
+    if (name) setTabTitle(dir, tabId, computer ? `${computer.name}'s computer` : name);
     term.onData((d) => window.conn.term.input(id, d));
     term.onResize(({ cols, rows }) => window.conn.term.resize(id, cols, rows));
     // A fit while main was spawning resized the grid with no pty to tell.
@@ -345,6 +355,7 @@ function start(shell) {
 function disposeShell(shell) {
   shells.delete(shell.tabId);
   typeOnStart.delete(shell.tabId);
+  onComputer.delete(shell.tabId);
   if (shell.id) window.conn.term.kill(shell.id);
   shell.term.dispose();
   shell.host.remove();
@@ -386,13 +397,15 @@ function paintShells() {
   return arrived;
 }
 
-function newTerminalTab(command) {
+function newTerminalTab(command, { computer } = {}) {
   const dir = state.focused;
   // Opening the tab is what spawns the shell: the store says a terminal is
   // wanted and reconcileShells answers it. The command is read once the pty is
-  // up, which is always after this returns.
+  // up, which is always after this returns, and so is the computer: the pty
+  // is asked for a frame later (spawnShell), by which time it is set.
   const tab = openTab(dir, 'terminal');
   if (command) typeOnStart.set(tab.id, command);
+  if (computer) onComputer.set(tab.id, computer);
   syncRight();
   requestAnimationFrame(() => { syncBounds(); resizeActive(); });
 }
@@ -746,6 +759,7 @@ const toggleChanges = () => toggleRight('changes');
 const toggleAgents = () => toggleRight('agents');
 const toggleCanvas = () => toggleRight('canvas');
 const toggleWorktrees = () => toggleRight('worktrees');
+const toggleScreen = () => toggleRight('computer');
 
 // The right column at full width: the chat collapses to nothing and whichever
 // tab is showing takes the whole content column. The rail is deliberately left
@@ -839,6 +853,13 @@ export function runCommand(name, arg) {
       if (arg === true) return showRight('worktrees');
       if (arg === false) return hideRight();
       return toggleWorktrees();
+    case 'screen':
+      if (arg === true) return showRight('computer');
+      if (arg === false) return hideRight();
+      return toggleScreen();
+    // A shell on the teammate's computer, from the Screen tab's menu. `arg`
+    // is the teammate.
+    case 'computerTerminal': return arg?.id ? newTerminalTab(null, { computer: { id: String(arg.id), name: String(arg.name || 'Teammate') } }) : undefined;
     case 'openFile':
       if (!arg) return undefined;
       showRight('files');

@@ -212,6 +212,10 @@ function summarise(items) {
     const n = counts.get('browser');
     parts.push(`${lead('used')} the browser ${n === 1 ? 'once' : `${n} times`}`);
   }
+  if (counts.has('computer')) {
+    const n = counts.get('computer');
+    parts.push(`${lead('used')} the computer ${n === 1 ? 'once' : `${n} times`}`);
+  }
   if (counts.has('skill')) parts.push(`${lead('loaded')} ${say('skill')}`);
   if (counts.has('step')) parts.push(say('step'));
   return parts.join(', ');

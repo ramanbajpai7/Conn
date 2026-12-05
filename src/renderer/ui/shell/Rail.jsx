@@ -60,9 +60,12 @@ import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
 import { useUpdates } from '../useSettings';
 import { TeammateAvatar } from '@/components/teammate-avatar';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import {
   getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammatesState,
 } from './teammates-store.js';
+import { computerOf, getComputersVersion, isRunning, loadComputer, subscribeComputers } from './computers-store.js';
 
 /* The box is a contenteditable, not the textarea this used to reach for, so
    focusing it was quietly doing nothing. A new chat you have to click into is
@@ -138,6 +141,7 @@ function teammateState(chats) {
 }
 
 function TeammateRow({ teammate, current, onDelete }) {
+  useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
   const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open, so
   // the row still says when it last spoke and what it said.
@@ -176,7 +180,7 @@ function TeammateRow({ teammate, current, onDelete }) {
             data-activity={state}
             className="h-[52px] gap-2.5 px-2 text-[13px]"
             onClick={open}>
-            <TeammateAvatar teammate={teammate} size={32} state={state} />
+            <TeammateAvatar teammate={teammate} size={32} state={state} computer={isRunning(teammate.id)} />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate font-medium">{teammate.name}</span>
@@ -221,6 +225,12 @@ function Teammates({ onDelete }) {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const { list, active } = teammatesState();
   const open = projectOpen(TEAM_FOLD);
+  // Whose computer is running, for the mark on the face. Asked once per
+  // teammate with one; main pushes every change after that.
+  const withComputer = list.filter((t) => t.computer).map((t) => t.id).join(',');
+  useEffect(() => {
+    for (const id of withComputer.split(',').filter(Boolean)) if (!computerOf(id)) loadComputer(id);
+  }, [withComputer]);
 
   return (
     <Collapsible asChild open={open} onOpenChange={(next) => setProjectOpen(TEAM_FOLD, next)}>
@@ -259,10 +269,39 @@ function Teammates({ onDelete }) {
   );
 }
 
+// "312 MB": a disk size the way a file manager says it.
+function bytes(n) {
+  if (!(n >= 0)) return '';
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = n;
+  while (v >= 1000 && i < units.length - 1) { v /= 1000; i += 1; }
+  return `${i ? v.toFixed(v < 10 ? 1 : 0) : v} ${units[i]}`;
+}
+
 /* Removing a teammate. Its chats are not touched: they go back under the
-   folders they ran in, as plain chats, so the question says that. */
+   folders they ran in, as plain chats, so the question says that. A teammate
+   with a computer is asked about that too, with what its home holds; the
+   default keeps it, because a home is files nobody can get back. */
 function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
   const [working, setWorking] = useState(false);
+  const [home, setHome] = useState(null);
+  const [dropHome, setDropHome] = useState(false);
+
+  useEffect(() => {
+    setHome(null);
+    setDropHome(false);
+    if (!teammate) return undefined;
+    let live = true;
+    (async () => {
+      const st = await loadComputer(teammate.id);
+      if (!live || !st || !['running', 'sleeping', 'starting', 'error'].includes(st.state)) return;
+      setHome({ size: null });
+      const size = await window.conn.computers.size(teammate.id).catch(() => null);
+      if (live) setHome({ size });
+    })();
+    return () => { live = false; };
+  }, [teammate?.id]);
 
   return (
     <Dialog open={!!teammate} onOpenChange={(next) => { if (!next && !working) onCancel(); }}>
@@ -273,12 +312,23 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
             Its chats are kept. They move back under the folders they ran in, as plain chats.
           </DialogDescription>
         </DialogHeader>
+        {home && (
+          <div className="flex items-start gap-2.5 rounded-md border px-3 py-2.5">
+            <Checkbox id="drop-computer" checked={dropHome} onCheckedChange={(v) => setDropHome(v === true)} className="mt-0.5" />
+            <Label htmlFor="drop-computer" className="flex flex-col items-start gap-0.5 font-normal">
+              <span className="text-[13px]">Also delete its computer</span>
+              <span className="text-muted-foreground text-xs">
+                Its home{home.size != null ? ` (${bytes(home.size)})` : ''} goes too: the browser profile, downloads and settings. Your folder is not touched.
+              </span>
+            </Label>
+          </div>
+        )}
         <DialogFooter>
           <Button variant="ghost" disabled={working} onClick={onCancel}>Cancel</Button>
           <Button
             variant="destructive"
             disabled={working}
-            onClick={async () => { setWorking(true); await onConfirm(teammate); setWorking(false); }}>
+            onClick={async () => { setWorking(true); await onConfirm(teammate, { computer: !!home && dropHome }); setWorking(false); }}>
             Delete
           </Button>
         </DialogFooter>
@@ -947,7 +997,11 @@ export default function Rail() {
     if (res?.error) toast('Could not rename that chat', res.error, [{ label: 'OK' }]);
   };
 
-  const removeTeammate = async (teammate) => {
+  const removeTeammate = async (teammate, { computer = false } = {}) => {
+    if (computer) {
+      const gone = await window.conn.computers.remove(teammate.id, { volume: true }).catch((e) => ({ error: e.message }));
+      if (gone?.error) toast(`Could not delete ${teammate.name}'s computer`, gone.error, [{ label: 'OK' }]);
+    }
     const res = await window.conn.teammates.remove(teammate.id).catch((e) => ({ error: e.message }));
     setParting(null);
     if (res?.error) toast(`Could not delete ${teammate.name}`, res.error, [{ label: 'OK' }]);

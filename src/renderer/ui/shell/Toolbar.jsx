@@ -46,8 +46,8 @@ import {
 import { layout } from './layout-store';
 import { warmPane } from './pane-cover';
 import Rail from './Rail';
-import { useFocusedDir, useLayout, usePaneCover, VIEW_KINDS } from './Shell';
-import { activeTab, getTabsVersion, KINDS, subscribeTabs } from './tabs-store';
+import { useFocusedDir, useKinds, useLayout, usePaneCover, VIEW_KINDS } from './Shell';
+import { activeTab, getTabsVersion, subscribeTabs } from './tabs-store';
 import { formatChord, keyOf } from '@/lib/keys';
 import { useSettings } from '../useSettings';
 
@@ -180,10 +180,11 @@ function Driver() {
 function ViewStrip() {
   const { changesCount } = useLayout();
   const { settings } = useSettings();
+  const kinds = useKinds();
 
   return (
     <div className="flex items-center gap-0.5">
-      {KINDS.map((kind) => {
+      {kinds.map((kind) => {
         const { icon: Icon, command, bind, title: name } = VIEW_KINDS[kind];
         const shortcut = bind ? formatChord(keyOf(settings?.keybindings, bind)) : '';
         const title = shortcut ? `${name} (${shortcut})` : name;

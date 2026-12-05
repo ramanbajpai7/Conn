@@ -21,6 +21,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
@@ -31,6 +32,7 @@ import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
+import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../shell/computers-store.js';
 
 // Radix will not take an empty string as an item's value, and empty is what
 // "whatever the CLI picks" is stored as.
@@ -49,6 +51,8 @@ function blank() {
     effort: '',
     dir: project.focused || project.dir || '',
     instructions: '',
+    // Settled once Docker has answered: on where it can run, off where not.
+    computer: null,
   };
 }
 
@@ -71,6 +75,16 @@ function EditorDialog({ editing }) {
   useEffect(() => {
     window.conn.agent.models().then((d) => setCatalog({ providers: d?.providers || [], models: d?.models || [] })).catch(() => {});
   }, []);
+
+  // Whether Docker can run a computer here, asked fresh each time the editor
+  // opens so one started meanwhile is seen. A new teammate gets one by
+  // default when it can.
+  useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
+  const docker = dockerAvailable();
+  useEffect(() => {
+    checkDocker().then((a) => setForm((f) => (f.computer === null ? { ...f, computer: !!a?.ok } : f)));
+  }, []);
+  const computerOn = docker?.ok === false ? false : !!form.computer;
 
   const others = teammatesState().list.filter((t) => t.id !== editing?.id);
   const local = tried ? problems(form, others) : null;
@@ -101,6 +115,9 @@ function EditorDialog({ editing }) {
     const body = {
       name: form.name, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions,
+      // Docker being away today does not take the computer off a teammate
+      // that had one; only the switch does.
+      computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
       ...(form.color && { color: form.color }),
     };
     const res = editing
@@ -245,6 +262,24 @@ function EditorDialog({ editing }) {
               placeholder="What this teammate should always know: its role, how terse to be, what to check before it says done."
               className="max-h-60 resize-none text-[13px]"
               onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
+          </Field>
+
+          <Field orientation="horizontal" data-disabled={docker?.ok === false || undefined} className="items-start gap-3">
+            <Switch
+              id="teammate-computer"
+              data-slot="teammate-computer-switch"
+              checked={computerOn}
+              disabled={!docker || docker.ok === false}
+              onCheckedChange={(v) => set('computer')(v === true)}
+              className="mt-0.5" />
+            <div className="flex flex-col gap-0.5">
+              <FieldLabel htmlFor="teammate-computer">Computer</FieldLabel>
+              <p className="text-muted-foreground text-[12px]">
+                {docker?.ok === false
+                  ? `${docker.reason} ${docker.fix}`
+                  : 'A Linux desktop of its own in Docker, with a browser and your folder, that you can watch and take over.'}
+              </p>
+            </div>
           </Field>
 
           {errors.form && <FieldError data-slot="teammate-save-error" className="text-[12px]">{errors.form}</FieldError>}

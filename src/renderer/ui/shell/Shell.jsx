@@ -16,7 +16,7 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { BotIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -40,6 +40,7 @@ import WorktreesView from './WorktreesView';
 import BrowserView from './BrowserView';
 import CanvasView from './CanvasView';
 import ChangesView from './ChangesView';
+import ComputerView from './ComputerView';
 import FilesView from './FilesView';
 import Palette from './Palette';
 import Rail from './Rail';
@@ -105,6 +106,9 @@ const paneFloorFor = (width) => Math.min(PANE_FLOOR, Math.floor((width - 2 * HAN
    still do the work and this only says which one. `bind` is the shortcut the
    toolbar names, which is the one the keyboard page can change. */
 export const VIEW_KINDS = {
+  // A teammate's own desktop. Only offered where the chat on screen is with a
+  // teammate whose Computer is on; see useKinds.
+  computer: { icon: MonitorIcon, label: 'Screen', command: 'screen', title: "Teammate's computer" },
   // `adds` is what the strip's plus runs when the kind can be opened more than
   // once. Only a preview can.
   browser: { icon: GlobeIcon, label: 'Browser', command: 'preview', adds: 'newPreview', bind: 'preview', title: 'Preview browser' },
@@ -115,6 +119,15 @@ export const VIEW_KINDS = {
   canvas: { icon: PaletteIcon, label: 'Canvas', command: 'canvas', bind: 'canvas', title: 'Design canvas' },
   worktrees: { icon: GitForkIcon, label: 'Worktrees', command: 'worktrees', title: "This repository's worktrees" },
 };
+
+/* The kinds a chat can open: every one, less the Screen when the chat on
+   screen is not with a teammate that has a computer. The strip's plus and the
+   toolbar both read this, so neither offers a Screen with nothing behind it. */
+export function useKinds() {
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const mate = teammateById(teammatesState().active);
+  return mate?.computer ? KINDS : KINDS.filter((k) => k !== 'computer');
+}
 
 // A preview whose page has not said what it is yet, or has not loaded anything
 // at all. Every browser calls that tab the same thing, so this one does too.
@@ -130,6 +143,7 @@ const labelOf = (tab) => {
 function AddTab() {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
+  const kinds = useKinds();
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -146,7 +160,7 @@ function AddTab() {
           The shell that just came up cannot take it for itself: the menu holds
           focus until it has finished closing, and this is that moment. */}
       <DropdownMenuContent align="start" onCloseAutoFocus={(e) => { e.preventDefault(); focusShell(); }}>
-        {KINDS.map((kind) => {
+        {kinds.map((kind) => {
           const { icon: Icon, label, command, adds } = VIEW_KINDS[kind];
           // The plus asks for another tab. For the tree and the diff there is
           // only ever the one, so it lands you on it; for a preview or a shell
@@ -371,6 +385,7 @@ export default function Shell() {
                 <TabStrip />
                 <BrowserView />
                 <FilesView />
+                <ComputerView />
                 <ChangesView />
                 <AgentsView />
                 <CanvasView />

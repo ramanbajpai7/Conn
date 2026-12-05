@@ -31,7 +31,7 @@ export function foldable(item) {
   return true;
 }
 
-const ORDER = ['file', 'search', 'fetch', 'browser', 'edit', 'command', 'skill', 'agent', 'step'];
+const ORDER = ['file', 'search', 'fetch', 'browser', 'computer', 'edit', 'command', 'skill', 'agent', 'step'];
 
 const PHRASE = {
   file: (n) => `read ${n} ${n === 1 ? 'file' : 'files'}`,
@@ -40,6 +40,7 @@ const PHRASE = {
   edit: (n) => `edited ${n} ${n === 1 ? 'file' : 'files'}`,
   command: (n) => `ran ${n} ${n === 1 ? 'command' : 'commands'}`,
   browser: (n) => `${n} browser ${n === 1 ? 'step' : 'steps'}`,
+  computer: (n) => `${n} computer ${n === 1 ? 'step' : 'steps'}`,
   skill: (n) => `loaded ${n} ${n === 1 ? 'skill' : 'skills'}`,
   agent: (n) => `${n} ${n === 1 ? 'subagent' : 'subagents'}`,
   step: (n) => `${n} other ${n === 1 ? 'step' : 'steps'}`,

@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+  <!-- connect-src: the Screen tab's noVNC reaches a teammate's computer
+       through websockify, which Docker publishes on 127.0.0.1 only, on a port
+       picked at each start. Nothing else in this window opens a socket. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
   <title>Conn</title>
 </head>
 <body>

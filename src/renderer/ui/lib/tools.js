@@ -26,7 +26,7 @@ const BUCKET = {
 export function bucketOf(item) {
   if (item.kind === 'agent') return 'agent';
   const label = toolLabel(item.name);
-  return BUCKET[label] || (label.startsWith('browser_') ? 'browser' : 'step');
+  return BUCKET[label] || (label.startsWith('browser_') ? 'browser' : label.startsWith('computer_') ? 'computer' : 'step');
 }
 
 // Present tense for a call in flight and for a subagent's newest step, past
@@ -112,7 +112,7 @@ export function threadReadTitle(state, output) {
 // a verb, so they never take one. A failed call keeps its name too: "Ran" or
 // "Edited" in red would claim the work happened.
 export function toolTitle(label, state) {
-  if (label.startsWith('browser_') || state === 'output-error') return toolName(label);
+  if (label.startsWith('browser_') || label.startsWith('computer_') || state === 'output-error') return toolName(label);
   return (IN_FLIGHT.has(state) ? DOING : DONE)[label] || toolName(label);
 }
 
