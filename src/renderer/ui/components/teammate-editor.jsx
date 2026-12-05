@@ -64,6 +64,8 @@ function blank() {
     // Memory and Learn from chats (phase 5), both on by default on every agent.
     memory: true,
     review: true,
+    // Keep history (phase 5b): Conn's own copy of its chats, on by default.
+    history: true,
   };
 }
 
@@ -155,7 +157,7 @@ function EditorDialog({ editing }) {
     const body = {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead,
-      memory: form.memory !== false, review: form.review !== false,
+      memory: form.memory !== false, review: form.review !== false, history: form.history !== false,
       // Docker being away today does not take the computer off a teammate
       // that had one; only the switch does.
       computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
@@ -433,8 +435,8 @@ function EditorDialog({ editing }) {
    whether the agent keeps that short session anywhere. */
 function reviewWords(provider) {
   const name = providerLabel(provider);
-  if (provider === 'claude') return 'Every few turns, Conn asks Claude\'s smallest model (Haiku) what is worth remembering from the chat. Nothing is added to Claude\'s history.';
-  if (provider === 'codex') return 'Every few turns, Conn asks Codex\'s smallest model what is worth remembering from the chat, on a thread Codex does not keep.';
+  if (provider === 'claude') return 'Every few turns, Conn asks Claude\'s smallest model (Haiku, at its lowest effort) what is worth remembering from the chat. If your account refuses Haiku, it uses the chat\'s own model instead. Nothing is added to Claude\'s history.';
+  if (provider === 'codex') return 'Every few turns, Conn asks Codex\'s smallest model, at its lowest effort, what is worth remembering from the chat, on a thread Codex does not keep.';
   return `Every few turns, Conn asks ${name}, on the same model as the chat, what is worth remembering. ${name} may keep that short session in its own history; Conn's lists leave it out.`;
 }
 
@@ -484,6 +486,19 @@ function MemoryRow({ form, set, editing }) {
         <div className="flex flex-col gap-0.5">
           <FieldLabel htmlFor="teammate-review">Learn from chats</FieldLabel>
           <p className="text-muted-foreground text-[12px]">{reviewWords(form.provider)}</p>
+        </div>
+      </Field>
+      <Field orientation="horizontal" className="items-start gap-3">
+        <Switch
+          id="teammate-history"
+          checked={form.history !== false}
+          onCheckedChange={(v) => set('history')(v === true)}
+          className="mt-0.5" />
+        <div className="flex flex-col gap-0.5">
+          <FieldLabel htmlFor="teammate-history">Keep history</FieldLabel>
+          <p className="text-muted-foreground text-[12px]">
+            Conn keeps its own copy of every chat, so it can be searched and nothing is lost when an agent cleans up. Off stops new copies; what is kept stays until you delete it.
+          </p>
         </div>
       </Field>
     </div>

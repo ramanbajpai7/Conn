@@ -164,16 +164,19 @@ await check('review-reads-only-words', () => {
 });
 
 await check('parse-review-answers', () => {
-  assert.deepEqual(M.parseReview('{"add":["A fact."],"replace":[]}'), { add: ['A fact.'], replace: [] });
+  // Version 2 (phase 5b) answers objects; phase 5's strings are still read.
+  const fact = (text) => ({ text, essential: false, until: null });
+  const none = { end: [], work: { add: [], done: [] } };
+  assert.deepEqual(M.parseReview('{"add":["A fact."],"replace":[]}'), { add: [fact('A fact.')], replace: [], ...none });
   assert.deepEqual(M.parseReview('Sure! Here you go:\n```json\n{"add": ["One {braced} fact."], "replace": [{"id": "mem_000000000001", "text": "New."}]}\n```\nHope that helps.'),
-    { add: ['One {braced} fact.'], replace: [{ id: 'mem_000000000001', text: 'New.' }] });
+    { add: [fact('One {braced} fact.')], replace: [{ id: 'mem_000000000001', text: 'New.' }], ...none });
   assert.equal(M.parseReview('Nothing to add.'), null);
   assert.equal(M.parseReview('{not json'), null);
   assert.equal(M.parseReview('[1,2]'), null);
-  const capped = M.parseReview(JSON.stringify({ add: ['a1 one', 'a2 two', 'a3 three', 'a4 four'], replace: [{ id: 'mem_000000000001', text: 'r' }] }));
-  assert.equal(capped.add.length, 3);
+  const capped = M.parseReview(JSON.stringify({ add: ['a1 one', 'a2 two', 'a3 three', 'a4 four', 'a5 five', 'a6 six'], replace: [{ id: 'mem_000000000001', text: 'r' }] }));
+  assert.equal(capped.add.length, 5, 'five entries a call in version 2');
   assert.equal(capped.replace.length, 0);
-  assert.deepEqual(M.parseReview('{"add":[42,"",null," ok fact "],"replace":[{"id":1}]}'), { add: ['ok fact'], replace: [] });
+  assert.deepEqual(M.parseReview('{"add":[42,"",null," ok fact "],"replace":[{"id":1}]}'), { add: [fact('ok fact')], replace: [], ...none });
 });
 
 // ------------------------------------------------------------ merge
@@ -314,17 +317,22 @@ await check('store-two-windows-merge', () => {
 });
 
 await check('store-cap-and-forget-all', () => {
-  const before = store.list(ada.id).length;
-  for (let i = before; i < M.LIMITS.count; i++) {
-    const r = store.add({ teammate: ada.id, text: `Fact ${i}: ${['alpha', 'beta', 'gamma', 'delta'][i % 4]} ${i * 7919} zeta.`, source: { kind: 'tool' } });
-    assert.ok(r.memory, r.error);
+  // The cap counts searchable notes (2,000 since phase 5b); the file is
+  // written in one go to fill it, as adding 2,000 one by one is slow.
+  const searchable = () => store.list(ada.id).filter((m) => m.tier === 'searchable' && !m.archived).length;
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (let i = searchable(); i < M.LIMITS.count; i++) {
+    raw.memories.push({ id: `mem_9${String(i).padStart(11, '0')}`, teammate: ada.id, text: `Fact ${i}: ${['alpha', 'beta', 'gamma', 'delta'][i % 4]} ${i * 7919} zeta.`, tier: 'searchable', source: { kind: 'tool' }, createdAt: clock, updatedAt: clock });
   }
+  fs.writeFileSync(file, JSON.stringify(raw));
+  assert.equal(searchable(), M.LIMITS.count);
   const full = store.add({ teammate: ada.id, text: 'One too many notes here.', source: { kind: 'tool' } });
   assert.equal(full.code, 'full');
-  assert.match(full.error, /100 notes, the most you can keep/);
+  assert.match(full.error, /2000 searchable notes, the most you can keep/);
   store.add({ teammate: milo.id, text: 'Milo likes short replies.', source: { kind: 'tool' } });
   const ids = store.list(ada.id).slice(0, 3).map((m) => m.id);
-  assert.equal(store.forgetAll(ada.id).forgotten, M.LIMITS.count);
+  const all = store.list(ada.id).length;
+  assert.equal(store.forgetAll(ada.id).forgotten, all);
   assert.equal(store.list(ada.id).length, 0);
   assert.equal(store.list(milo.id).length, 1, 'another teammate is untouched');
   assert.equal(store.undo(ids).undone.length, 0, 'Forget everything cannot be undone');
@@ -351,7 +359,7 @@ await check('tools-remember-update-list', () => {
   store.forgetAll(ada.id);
   const r = store.tool({ name: 'mcp__preview__remember', args: { text: 'The person deploys from the release branch, never main.' }, ctx: ctx() });
   assert.ok(!r.isError, r.text);
-  assert.match(r.text, /^Remembered: "The person deploys from the release branch, never main\." \[mem_[0-9a-f]{12}\] \(1 of 100\)$/);
+  assert.match(r.text, /^Remembered \(searchable\): "The person deploys from the release branch, never main\." \[mem_[0-9a-f]{12}\] \(1 note; essential 0 of 6,000 characters\)$/);
   const id = T.idsOf(r.text)[0];
   assert.equal(store.list(ada.id)[0].source.item, 'row-toolu_1');
   assert.equal(store.list(ada.id)[0].source.origin, 'person');
@@ -361,7 +369,7 @@ await check('tools-remember-update-list', () => {
   const secret = store.tool({ name: 'remember', args: { text: 'Our key is sk-ant-api03-AAAABBBBCCCCDDDDEEEEFFFF1234567890' }, ctx: ctx() });
   assert.match(secret.text, /^Not saved: that looks like a secret \(an API key\)/);
   const up = store.tool({ name: 'update_memory', args: { id, text: 'The person deploys from release only.' }, ctx: ctx() });
-  assert.equal(up.text, `Updated ${id}: "The person deploys from release only."`);
+  assert.equal(up.text, `Updated ${id}: "The person deploys from release only." (searchable)`);
   assert.deepEqual(T.idsOf(up.text), [id]);
   assert.match(store.tool({ name: 'update_memory', args: { id: 'mem_000000000000', text: 'x y z' }, ctx: ctx() }).text, /no note with id mem_000000000000/);
   assert.match(store.tool({ name: 'list_memories', args: {}, ctx: ctx() }).text, new RegExp(`^${id} · `));
@@ -418,6 +426,11 @@ await check('skills-save-read-refuse', () => {
 });
 
 await check('note-holds-memory-skills-and-block', () => {
+  // Only essential notes ride every session (phase 5b).
+  for (const id of [ada.id, milo.id]) {
+    const m = store.list(id)[0];
+    if (m) store.setTier(m.id, 'essential');
+  }
   const note = store.note(ada.id, { prefix: 'mcp__conn__' });
   assert.match(note, /^You keep notes across chats with the person\./);
   assert.match(note, /mcp__conn__remember/);
@@ -446,31 +459,35 @@ function fakeTimers() {
 }
 
 await check('reviewer-counts-waits-and-checks', async () => {
+  // Version 2 (phase 5b): the reviewer reads Conn's mirror by a cursor per
+  // chat and counts turns per teammate. The pass itself is held in detail by
+  // scripts/recall-check.mjs; this keeps phase 5's rules.
   store.forgetAll(ada.id);
   clock += 2 * DAY;
-  const pinned = store.add({ teammate: ada.id, text: 'The shop sells loose-leaf tea.', source: { kind: 'person' }, pinned: true }).memory;
+  const locked = store.add({ teammate: ada.id, text: 'The shop sells loose-leaf tea.', source: { kind: 'person' }, pinned: true }).memory;
   const timers = fakeTimers();
-  let thread = [
-    { id: 'u1', role: 'user', kind: 'message', body: 'Sana reviews anything that touches checkout.' },
-    { id: 'a1', role: 'assistant', kind: 'message', body: 'Noted.' },
+  let recs = [
+    { v: 1, role: 'person', text: 'Sana reviews anything that touches checkout.', turn: 1, seq: 0, id: '1.0', at: 1 },
+    { v: 1, role: 'assistant', text: 'Noted.', turn: 1, seq: 1, id: '1.1', at: 2 },
   ];
+  const mirror = { chats: () => [{ head: 'h1', pre: 0 }], records: () => recs, list: () => ({ chats: { h1: { title: 'Checkout' } } }) };
   const asked = [];
   let answer = '{"add":["Sana reviews anything that touches checkout."],"replace":[]}';
   const reviewer = createReviewer({
     memory: store,
+    mirror,
     chatInfo: (chat) => (chat === 'c1' ? { mate: teammates.get(ada.id), provider: 'claude', model: 'opus', session: 's1' } : null),
-    readThread: async () => thread,
+    mateInfo: (id) => ({ mate: teammates.get(id), provider: 'claude' }),
     runners: { claude: async (_p, opts) => { asked.push(opts); return answer; } },
     setTimer: timers.set,
     clearTimer: timers.clear,
   });
   memorySettings = { on: true, every: 3 };
   reviewer.turnEnded({ chat: 'c1' });
+  assert.equal(timers.pending(), 0, 'nothing due after one turn');
   reviewer.turnEnded({ chat: 'c1' });
-  assert.equal(timers.pending(), 0, 'nothing due after two turns');
   reviewer.turnEnded({ chat: 'c1' });
   assert.equal(timers.pending(), 1, 'due after the third, waiting for idle');
-  assert.equal(timers.list?.[0]?.ms ?? M.LIMITS.idleMs, M.LIMITS.idleMs);
   reviewer.busy('c1');
   assert.equal(timers.pending(), 0, 'a turn starting puts it off');
   reviewer.turnEnded({ chat: 'c1' });
@@ -481,20 +498,20 @@ await check('reviewer-counts-waits-and-checks', async () => {
   assert.ok(fs.existsSync(asked[0].cwd) === false, 'the temp dir is removed after');
   const saved = store.list(ada.id).find((m) => m.text.startsWith('Sana'));
   assert.equal(saved.source.kind, 'review');
-  assert.equal(saved.source.item, 'a1');
-  assert.equal(store.reviewMark('s1').item, 'a1');
+  assert.equal(saved.source.item, 'h1/1.1');
+  assert.equal(store.cursors(ada.id).h1.rec, '1.1');
 
-  // Junk: a secret, a duplicate, an unknown id and a pinned note are dropped.
-  thread = [...thread, { id: 'u2', role: 'user', kind: 'message', body: 'ok' }, { id: 'a2', role: 'assistant', kind: 'message', body: 'ok' }];
-  answer = JSON.stringify({ add: ['password: hunter2hunter2', 'The shop sells loose-leaf tea.'], replace: [{ id: 'mem_000000000000', text: 'x y z' }, { id: pinned.id, text: 'Changed pinned.' }] });
+  // Junk: a secret, a duplicate, an unknown id and a locked note are dropped.
+  recs = [...recs, { v: 1, role: 'person', text: 'ok', turn: 2, seq: 0, id: '2.0', at: 3 }, { v: 1, role: 'assistant', text: 'ok', turn: 2, seq: 1, id: '2.1', at: 4 }];
+  answer = JSON.stringify({ add: ['password: hunter2hunter2', 'The shop sells loose-leaf tea.'], replace: [{ id: 'mem_000000000000', text: 'x y z' }, { id: locked.id, text: 'Changed locked.' }] });
   const before = store.list(ada.id).length;
   const res = await reviewer.reviewNow('c1');
   assert.equal(res.saved, 0);
   assert.equal(store.list(ada.id).length, before);
-  assert.equal(store.list(ada.id).find((m) => m.id === pinned.id).text, 'The shop sells loose-leaf tea.');
-  assert.ok(!/Sana reviews/.test(asked[1].prompt.split('since the last review')[1]), 'the next review starts after the mark');
+  assert.equal(store.list(ada.id).find((m) => m.id === locked.id).text, 'The shop sells loose-leaf tea.');
+  assert.ok(!/Sana reviews/.test(asked[1].prompt.split('since the last review')[1]), 'the next review starts after the cursor');
 
-  // Nothing new since the mark: no call at all.
+  // Nothing new since the cursor: no call at all.
   const calls = asked.length;
   assert.equal((await reviewer.reviewNow('c1')).nothing, true);
   assert.equal(asked.length, calls);
@@ -564,7 +581,7 @@ await check('acp-runner-separate-hidden-session', async () => {
   };
   const run = acpRunner({ createSession: create, hide: (id) => hidden.push(id) });
   const text = await run('opencode', { cwd: '/tmp/y', model: 'openrouter/some-model', system: 'Conn memory review', prompt: 'the chat' });
-  assert.deepEqual(M.parseReview(text), { add: ['An ACP fact.'], replace: [] });
+  assert.deepEqual(M.parseReview(text).add, [{ text: 'An ACP fact.', essential: false, until: null }]);
   assert.equal(made[0].opts.mcp, null, 'no conn MCP server');
   assert.equal(made[0].opts.mode, 'plan');
   assert.equal(made[0].opts.model, 'openrouter/some-model', 'the teammate\'s own model');
