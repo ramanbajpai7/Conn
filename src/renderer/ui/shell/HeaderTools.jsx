@@ -1,6 +1,7 @@
-/* The app's own controls, hosted in the title bar: what the agent last did in
-   the preview, who is driving it, the views the right column can show, and
-   the theme switch.
+/* The small tools that used to sit in the title bar's toolbar and now live
+   where they are about: the list's peek button and the chat header's activity
+   pill, open-in-editor and side panel toggle; the preview's driver chip goes in
+   the browser's own strip.
 
    Every button here says what it does with `title` rather than a Tooltip. The
    preview is a native view the window paints on top of this document, so a
@@ -12,11 +13,10 @@ import {
   CodeXmlIcon,
   CopyIcon,
   FolderOpenIcon,
-  MoonIcon,
   MousePointer2Icon,
   PanelLeftIcon,
+  PanelRightIcon,
   RotateCwIcon,
-  SunIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,10 +30,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import { useTheme } from '@/hooks/use-theme';
-import { runCommand, toggleTheme } from '../../app.js';
+import { runCommand } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import {
   chosenEditor,
@@ -43,37 +41,32 @@ import {
   openEditor,
   subscribeEditors,
 } from './editors-store';
-import { layout } from './layout-store';
-import { warmPane } from './pane-cover';
+import { getVersion, layout, subscribe } from './layout-store';
+import { warmPane, syncPaneCover } from './pane-cover';
 import Rail from './Rail';
-import { useFocusedDir, useKinds, useLayout, usePaneCover, VIEW_KINDS } from './Shell';
-import { activeTab, getTabsVersion, subscribeTabs } from './tabs-store';
 import { formatChord, keyOf } from '@/lib/keys';
 import { useSettings } from '../useSettings';
 
-const ICON_BUTTON = 'size-[28px] rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-[16px]';
-
-// -------------------------------------------------------------------- theme
-
-function ThemeButton() {
-  const { pref, resolved } = useTheme();
-  const title = pref === 'system'
-    ? `Following the system (${resolved}). Click to pin the other one`
-    : resolved === 'dark' ? 'Switch to light' : 'Switch to dark';
-
-  return (
-    <Button variant="ghost" size="icon-xs" className={ICON_BUTTON} title={title} onClick={toggleTheme}>
-      {resolved === 'dark' ? <MoonIcon /> : <SunIcon />}
-    </Button>
-  );
+/* Shell.jsx has these too, but Shell imports App, which imports this. */
+const useLayout = () => {
+  useSyncExternalStore(subscribe, getVersion, getVersion);
+  return layout;
+};
+function usePaneCover(open) {
+  useEffect(() => {
+    const id = requestAnimationFrame(() => syncPaneCover());
+    return () => cancelAnimationFrame(id);
+  }, [open]);
 }
+
+const ICON_BUTTON = 'size-[28px] rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-[16px]';
 
 // ----------------------------------------------------------------- activity
 
 /* What the agent last did in the preview, for a couple of seconds. It is a
    statement of fact rather than something to click, so it fades rather than
    sitting there. */
-function Activity() {
+export function Activity() {
   const [text, setText] = useState('');
 
   useEffect(() => {
@@ -112,12 +105,8 @@ function Activity() {
 
    Once you have taken the page, from here or from the overlay over it, it is
    yours until you hand it back, and the chip is how you do that. */
-function Driver() {
+export function Driver({ tab }) {
   const [holder, setHolder] = useState(null);
-  useSyncExternalStore(subscribeTabs, getTabsVersion, getTabsVersion);
-  const dir = useFocusedDir();
-  const shown = activeTab(dir);
-  const tab = shown?.kind === 'browser' ? shown.id : null;
 
   useEffect(() => {
     setHolder(null);
@@ -162,57 +151,6 @@ function Driver() {
   );
 }
 
-// --------------------------------------------------------------- the views
-
-/* The preview, the files, the changes and the terminal. These were a toggle
-   group while the column held one view at a time: the pressed button was the
-   answer to what am I looking at, and pressing it again put the column away.
-
-   The column is a strip of tabs now and there is no single answer. A folder can
-   have three previews, two shells and a diff, so a pressed Browser would be a
-   fraction true, and nothing here can say which tab is in front as well as the
-   strip itself says it. They are plain buttons that each open a tab, and the
-   strip is left to do the reporting. Icons only: the title says the rest,
-   shortcut included.
-
-   They stay in the toolbar rather than moving into the strip's plus, because
-   the strip is not on screen when the column is shut. */
-function ViewStrip() {
-  const { changesCount } = useLayout();
-  const { settings } = useSettings();
-  const kinds = useKinds();
-
-  return (
-    <div className="flex items-center gap-0.5">
-      {kinds.map((kind) => {
-        const { icon: Icon, command, bind, title: name } = VIEW_KINDS[kind];
-        const shortcut = bind ? formatChord(keyOf(settings?.keybindings, bind)) : '';
-        const title = shortcut ? `${name} (${shortcut})` : name;
-        return (
-          <Button
-            key={kind}
-            variant="ghost"
-            size="icon-xs"
-            className={`${ICON_BUTTON} relative`}
-            title={title}
-            aria-label={title}
-            onClick={() => runCommand(command)}>
-            <Icon />
-            {/* A glance at the count says whether the agent has been writing. It
-                is only there once the view has read the folder at least once, so
-                a window that never opens this tab never runs git. */}
-            {kind === 'changes' && changesCount > 0 && (
-              <span className="-top-0.5 -right-0.5 absolute min-w-3.5 rounded-full bg-primary px-1 text-[9px] text-primary-foreground leading-3.5 tabular-nums">
-                {changesCount}
-              </span>
-            )}
-          </Button>
-        );
-      })}
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ open in
 
 function useEditors() {
@@ -225,7 +163,10 @@ function useEditors() {
    both end with the button not being there. Once an editor is picked the button
    wears that editor's own icon, which says what it does better than any label
    would fit. */
-function OpenIn({ folder }) {
+export function OpenIn({ folder = project }) {
+  // project.js tells its listeners when the folder changes.
+  const [, bump] = useState(0);
+  useEffect(() => onProject(() => bump((n) => n + 1)), []);
   const list = useEditors().list;
   const [open, setOpen] = useState(false);
   const pick = chosenEditor();
@@ -320,14 +261,12 @@ const within = (el, { x, y }) => {
   return !!r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 };
 
-// Where the docked rail would be: the left edge, from under the title bar down
-// to the status bar.
+// Where the docked list would be: the sheet's left edge, top to bottom.
 const RAIL_SLOT = {
   current: {
     getBoundingClientRect() {
-      const top = document.querySelector('#titlebar')?.getBoundingClientRect().bottom ?? 0;
-      const bottom = document.querySelector('#status')?.getBoundingClientRect().top ?? innerHeight;
-      return new DOMRect(0, top, 0, bottom - top);
+      const r = document.querySelector('#sheet')?.getBoundingClientRect();
+      return r ? new DOMRect(r.left, r.top, 0, r.height) : new DOMRect(0, 0, 0, innerHeight);
     },
   },
 };
@@ -472,21 +411,21 @@ export function SidebarButton() {
   );
 }
 
-export function ToolbarActions() {
-  const [, bump] = useState(0);
-  useEffect(() => onProject(() => bump((n) => n + 1)), []);
-
+/* Opens and shuts the side panel. Shut, it comes back on the tab it had, or a
+   preview when the chat has never opened one. */
+export function PanelToggle() {
+  const { rightOpen } = useLayout();
+  const title = rightOpen ? 'Hide the side panel' : 'Show the side panel';
   return (
-    <div className="flex shrink-0 items-center gap-1.5 pr-2">
-      <Activity />
-      <Driver />
-      {/* The app's own controls, gathered on one pill like the cards below. */}
-      <div className="flex items-center gap-0.5 rounded-full border bg-card p-0.5">
-        <ViewStrip />
-        <Separator orientation="vertical" className="mx-0.5 !h-4" />
-        <OpenIn folder={project} />
-        <ThemeButton />
-      </div>
-    </div>
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className={ICON_BUTTON}
+      title={title}
+      aria-label={title}
+      aria-pressed={rightOpen}
+      onClick={() => runCommand('sidePanel')}>
+      <PanelRightIcon />
+    </Button>
   );
 }

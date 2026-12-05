@@ -48,7 +48,6 @@
   --radius: 6px;
   --radius-row: 10px;
   --card-r: 14px;
-  --card-gap: 6px;
 
   /* A prompt holds three things that are not prose: the skill it starts with,
      a file it points at, and whatever was clipped to it. One hue each, kept
@@ -215,20 +214,38 @@ kbd {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
 
-/* ------------------------------------------------------------- title bar */
+/* ------------------------------------------------------- ground and sheet */
 
-/* One strip, the window frame we draw ourselves: the sidebar switch and the
-   menus on the left, the app's controls and the three window buttons on the
-   right, and everything between them a drag handle. */
-
-#titlebar {
-  display: flex; align-items: center; gap: 2px;
-  height: 40px; padding: 0 0 0 6px;
-  background: hsl(var(--ground));
-  -webkit-app-region: drag;
+/* The window is the ground. The spaces rail sits on it, and everything else
+   lives in one rounded sheet inset 8px from the top, right and bottom. The
+   ground is a drag handle; the sheet is not, except along its top edge, where
+   each header that lands there says so with [data-drag]. Anything you can
+   press inside a drag region is taken back out of it. */
+#shell { background: hsl(var(--ground)); -webkit-app-region: drag; }
+#shell :is(button, input, a, [role="button"], [role="tab"]) { -webkit-app-region: no-drag; }
+#sheet {
+  position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column;
+  margin: 8px 8px 8px 0;
+  background: hsl(var(--sheet));
+  border: 1px solid hsl(var(--line));
+  border-radius: 14px;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
 }
-#titlebar button, #titlebar input { -webkit-app-region: no-drag; }
+#sheet [data-drag] { -webkit-app-region: drag; }
+#sheet [data-drag] :is(button, input, textarea, select, a, [role="button"], [role="tab"], [role="combobox"], [contenteditable]) { -webkit-app-region: no-drag; }
 
+/* The window buttons float over the sheet's top right, so whichever header is
+   rightmost there leaves them room: the side panel's strip while it is open,
+   the chat's header (or a page's) while it is shut. */
+#sheet { --winctl: 104px; }
+
+/* Menus, dialogs and toasts portal to the end of <body>. A drag region under
+   one would still take its clicks, and a region marked no-drag later in the
+   document is what cuts it back out. */
+:is([data-slot$="-content"], [data-slot$="-overlay"], [data-radix-popper-content-wrapper], [data-sonner-toaster]) { -webkit-app-region: no-drag; }
+#sheet[data-right] section#right [data-head-right],
+#sheet:not([data-right]) section#agent [data-head-right] { padding-right: var(--winctl); }
 
 /* The preview's loading bar. A page load has no percentage worth reporting, so
    this says "something is happening" and nothing else: a short bar crossing the
@@ -263,39 +280,18 @@ kbd {
 
 /* ------------------------------------------------------------------ shell */
 
-/* The gutter between cards is the seam, so the handle draws nothing until it
-   is reached for, and then a short rounded bar rather than a full-height rule. */
-[data-slot="resizable-handle"] { background: transparent; }
+/* The seams inside the sheet are hairlines. A handle reached for brightens. */
+[data-slot="resizable-handle"] { background: hsl(var(--line)); }
 [data-slot="resizable-handle"]::before {
-  content: ""; position: absolute; inset: 30% 0; border-radius: 99px;
-  background: var(--accent); opacity: 0; transition: opacity .15s;
+  content: ""; position: absolute; inset: 0 -1px; border-radius: 99px;
+  background: hsl(var(--fg-3)); opacity: 0; transition: opacity .15s;
 }
 [data-slot="resizable-handle"]:hover::before,
 [data-slot="resizable-handle"][data-separator="active"]::before { opacity: .5; }
 
-/* The two cards. Each sits in its panel with the gutter as margin, so the
-   panel sizes the resizer works in are untouched and the card simply draws
-   inside them. Clipped, so a tab strip, a header or the terminal runs to the
-   rounded edge instead of over it. The panels around them carry the same ids,
-   so these name the sections. */
-section:is(#agent, #right) {
-  height: calc(100% - var(--card-gap));
-  margin: 0 var(--card-gap) var(--card-gap);
-  border: 1px solid hsl(var(--line));
-  border-radius: var(--card-r);
-  overflow: hidden;
-}
-
-/* The rail is the third card, on the list surface, which is also what the
-   sticky folder headers paint behind themselves. */
-#rail [data-slot="sidebar"] {
-  height: calc(100% - var(--card-gap));
-  margin: 0 0 var(--card-gap) var(--card-gap);
-  width: calc(100% - var(--card-gap));
-  border: 1px solid hsl(var(--line));
-  border-radius: var(--card-r);
-  overflow: hidden;
-}
+/* The list, the chat and the side panel fill their panels edge to edge. */
+section:is(#agent, #right) { height: 100%; overflow: hidden; }
+#rail [data-slot="sidebar"] { height: 100%; width: 100%; background: hsl(var(--list)); }
 
 /* Floating things are the only ones with a shadow. */
 :is(
@@ -326,7 +322,7 @@ section:is(#agent, #right) {
 
 /* The chat pane. React fills it, and the welcome state sits over it until a
    folder has been chosen, which is what the positioning is for. */
-section#agent { position: relative; display: flex; flex-direction: column; background: var(--bg); }
+section#agent { position: relative; display: flex; flex-direction: column; background: hsl(var(--sheet)); }
 /* The chat pane has its own type size, set apart from the shell's zoom and the
    terminal's font. Scaling rather than sizing: the transcript is a mix of
    inherited prose and Tailwind's own sizes, so a font-size here would grow the
@@ -346,7 +342,7 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
 
 /* --------------------------------------------------------- preview pane */
 
-section#right { display: flex; flex-direction: column; background: var(--bg-2); }
+section#right { display: flex; flex-direction: column; background: hsl(var(--sheet)); }
 
 /* The page is a separate web contents the window paints on top of this
    document, so this div is the hole it is flown into and stays empty. */

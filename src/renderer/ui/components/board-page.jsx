@@ -453,7 +453,7 @@ export function BoardPage({ chat = null }) {
 
   return (
     <div data-slot="board-page" className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <div className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
+      <div data-drag data-head-right className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
         <LayoutDashboardIcon className="size-4 text-muted-foreground" />
         <span className="font-medium">Board</span>
         {/* The actions sit by the title. Esc closes it too. */}

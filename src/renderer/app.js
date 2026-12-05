@@ -818,7 +818,7 @@ window.conn.agent.onActivity(({ reveal, project, tab, actor }) => {
 
 // ------------------------------------------------------------- commands
 
-// One place the menu bar, the native menu and the keyboard all go through.
+// One place the app menu, the native menu and the keyboard all go through.
 export function runCommand(name, arg) {
   switch (name) {
     case 'preview':
@@ -905,6 +905,11 @@ export function runCommand(name, arg) {
     }
     case 'newChat': return window.connRail?.newChat?.();
     case 'hideRight': return hideRight();
+    // The chat header's panel toggle: put the column away, or bring it back on
+    // the tab it had, a preview when it has never had one.
+    case 'sidePanel':
+      if (state.rightOpen) return hideRight();
+      return showRight(activeKind(state.focused) || 'browser');
     case 'newChatNoFolder': return window.conn.project.info().then((i) => window.connChat?.newChat(i.chats));
     case 'exportChat': return window.connChat?.exportChat?.();
     case 'copyLastReply': return window.connChat?.copyLastReply?.();

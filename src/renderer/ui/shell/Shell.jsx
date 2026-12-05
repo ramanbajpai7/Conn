@@ -1,6 +1,9 @@
-/* The window's layout. Two nested resizable groups: the rail beside the
-   content, and the chat beside the right column, which holds the previews,
-   the terminals, the file tree and the diff as tabs.
+/* The window's layout. The ground carries the spaces rail on the left and
+   one rounded sheet beside it. Inside the sheet, two nested resizable groups:
+   the conversation list (#rail) beside the content, and the chat beside the
+   right column, which holds the previews, the terminals, the file tree and the
+   diff as tabs. Hairlines separate them; the window buttons sit at the
+   sheet's top right, and the sheet's top edge is the drag region.
 
    The splitters used to be 1px divs with a mousemove handler that wrote inline
    widths. react-resizable-panels owns them now.
@@ -16,14 +19,17 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { BotIcon, CircleUserRoundIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { formatChord, keyOf } from '@/lib/keys';
+import { useSettings } from '../useSettings';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
@@ -34,7 +40,7 @@ import { TeammateAvatar } from '@/components/teammate-avatar';
 import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from './teammates-store.js';
 import { focusShell, runCommand } from '../../app.js';
 import { onProject, project } from '../../project.js';
-import TitleBar from './TitleBar';
+import SpacesRail from './SpacesRail';
 import AgentsView from './AgentsView';
 import WorktreesView from './WorktreesView';
 import BrowserView from './BrowserView';
@@ -46,7 +52,6 @@ import TeammatePanel from './TeammatePanel';
 import FilesView from './FilesView';
 import Palette from './Palette';
 import Rail from './Rail';
-import StatusBar from './StatusBar';
 import Welcome from './Welcome';
 import { previewOf, subscribeBrowser, getBrowserVersion } from './browser-store';
 import { getVersion, layout, relayoutNow, setLayout, subscribe } from './layout-store';
@@ -94,11 +99,15 @@ const RAIL_DEFAULT = 262;
 const RAIL_MAX = 420;
 const PANE_FLOOR = 300;
 const HANDLE = 1;
+// What the window spends outside the sheet: the spaces rail, the inset on the
+// right and the sheet's two border pixels.
+const SHEET_CHROME = 52 + 8 + 2;
 const WIDE_ENOUGH_FOR_RAIL_BESIDE_COLUMN = RAIL_MAX + HANDLE + PANE_FLOOR + HANDLE + PANE_FLOOR;
 
 // Zoomed in, a narrow window can have fewer CSS pixels than two full floors,
 // and the library keeps a column it cannot fit collapsed at 1 px.
 const paneFloorFor = (width) => Math.min(PANE_FLOOR, Math.floor((width - 2 * HANDLE) / 2));
+const sheetWidth = () => innerWidth - SHEET_CHROME;
 
 // ----------------------------------------------------------------- the tabs
 
@@ -144,13 +153,18 @@ const labelOf = (tab, teammate) => {
   return VIEW_KINDS[tab.kind].label;
 };
 
-/* Starting one. Files, Changes, Agents and Canvas may already be open in this folder,
+/* The side panel's "+": every view the column can show, which is also where
+   the title bar's row of view buttons went. Starting one. Files, Changes,
+   Agents and Canvas may already be open in this folder,
    in which case the store hands back the one that is there, so every kind is
    offered every time rather than the menu guessing which are spent. */
 function AddTab() {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
   const kinds = useKinds();
+  const { settings } = useSettings();
+  // How many files git has not been told about, once Changes has read them.
+  const { changesCount } = useLayout();
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -166,16 +180,22 @@ function AddTab() {
       {/* Focus goes to whatever the menu opened rather than back to the plus.
           The shell that just came up cannot take it for itself: the menu holds
           focus until it has finished closing, and this is that moment. */}
-      <DropdownMenuContent align="start" onCloseAutoFocus={(e) => { e.preventDefault(); focusShell(); }}>
+      <DropdownMenuContent align="start" className="min-w-52" onCloseAutoFocus={(e) => { e.preventDefault(); focusShell(); }}>
         {kinds.map((kind) => {
-          const { icon: Icon, label, command, adds } = VIEW_KINDS[kind];
+          const { icon: Icon, label, command, adds, bind, title } = VIEW_KINDS[kind];
+          // A kind the plus opens anew has no chord: the chord goes back to the one open.
+          const chord = bind && !adds ? formatChord(keyOf(settings?.keybindings, bind), { compact: true }) : '';
           // The plus asks for another tab. For the tree and the diff there is
           // only ever the one, so it lands you on it; for a preview or a shell
           // it means another, which is what the toolbar button cannot ask for.
           return (
-            <DropdownMenuItem key={kind} onSelect={() => runCommand(adds || command)}>
+            <DropdownMenuItem key={kind} title={title} onSelect={() => runCommand(adds || command)}>
               <Icon />
               {label}
+              {kind === 'changes' && changesCount > 0 && (
+                <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground leading-4 tabular-nums">{changesCount}</span>
+              )}
+              {chord && <DropdownMenuShortcut>{chord}</DropdownMenuShortcut>}
             </DropdownMenuItem>
           );
         })}
@@ -212,6 +232,8 @@ function TabStrip() {
       className="shrink-0 gap-0 border-b border-line">
       <TabsList
         variant="card"
+        data-drag
+        data-head-right
         className="h-auto w-full justify-start! gap-1 overflow-x-auto rounded-none p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {/* Whose this column is, when the chat on screen is a teammate's: the
             tabs are what it is looking at and working in. No taller than a
@@ -266,8 +288,9 @@ function TabStrip() {
             leaving a lone plus over a blank column. */}
         {!tabs.length && <span className="px-1 text-xs text-muted-foreground">Nothing open in this chat</span>}
 
-        {/* Puts the column away, as the toolbar's toggle does. Only with the
-            label, which is what makes the strip read as a window of its own. */}
+        {/* Puts the column away, as the chat header's toggle does. Only with
+            the label, which is what makes the strip read as a window of its
+            own. */}
         {teammate && (
           <Button
             variant="ghost"
@@ -295,6 +318,53 @@ function Terminals() {
 }
 
 // -------------------------------------------------------------------- window
+
+/* Minimise, maximise and close. The BrowserWindow is frameless, so they are
+   ours to draw: at the sheet's top right, over whichever header is there. That
+   header leaves them room (see [data-head-right] in styles.css). */
+function useMaximized() {
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    const apply = (s) => setMaximized(!!s?.maximized);
+    window.conn.win.onState(apply);
+    window.conn.win.state().then(apply).catch(() => {});
+  }, []);
+  return maximized;
+}
+
+const WINDOW_BUTTON = 'size-[28px] rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-foreground [&_svg]:size-[15px]';
+const win = (action) => () => window.conn.win.action(action);
+
+function WindowControls() {
+  const maximized = useMaximized();
+  return (
+    <div id="window-controls" data-drag className="absolute top-0 right-0 z-20 flex h-[38px] items-center gap-0.5 pr-2 pl-1">
+      <Button variant="ghost" size="icon-xs" className={WINDOW_BUTTON} title="Minimize" onClick={win('minimize')}>
+        <MinusIcon />
+      </Button>
+      <Button variant="ghost" size="icon-xs" className={WINDOW_BUTTON} title={maximized ? 'Restore' : 'Maximize'} onClick={win('maximize')}>
+        {maximized ? <CopyIcon /> : <SquareIcon />}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className={`${WINDOW_BUTTON} hover:bg-destructive hover:text-white`}
+        title="Close"
+        onClick={win('close')}>
+        <XIcon />
+      </Button>
+    </div>
+  );
+}
+
+/* Frameless windows do not get the double-click-to-maximise the desktop gives
+   every other window, so the drag regions offer it. */
+const INTERACTIVE = 'button, a, input, textarea, select, [role="button"], [role="tab"], [role="menuitem"], [contenteditable="true"]';
+function onDragDoubleClick(e) {
+  const t = e.target;
+  if (!(t instanceof Element) || !t.closest('[data-drag]') || t.closest(INTERACTIVE)) return;
+  window.conn.win.action('maximize');
+}
 
 export default function Shell() {
   const { railOpen, rightOpen } = useLayout();
@@ -335,11 +405,11 @@ export default function Shell() {
     relayoutNow();
   };
 
-  const [paneFloor, setPaneFloor] = useState(() => paneFloorFor(innerWidth));
+  const [paneFloor, setPaneFloor] = useState(() => paneFloorFor(sheetWidth()));
   useEffect(() => {
     const measure = () => {
-      setLayout({ tooNarrowForRail: innerWidth < WIDE_ENOUGH_FOR_RAIL_BESIDE_COLUMN });
-      setPaneFloor(paneFloorFor(innerWidth));
+      setLayout({ tooNarrowForRail: sheetWidth() < WIDE_ENOUGH_FOR_RAIL_BESIDE_COLUMN });
+      setPaneFloor(paneFloorFor(sheetWidth()));
     };
     measure();
     addEventListener('resize', measure);
@@ -356,10 +426,17 @@ export default function Shell() {
 
   useEffect(() => watchPaneOverlays(), []);
 
+  useEffect(() => {
+    document.addEventListener('dblclick', onDragDoubleClick);
+    return () => document.removeEventListener('dblclick', onDragDoubleClick);
+  }, []);
+
   return (
     <>
-      <TitleBar />
+      <div id="shell" className="flex min-h-0 flex-1">
+      <SpacesRail />
 
+      <div id="sheet" data-right={rightOpen || undefined}>
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" onLayoutChange={onLayoutChange}>
         <ResizablePanel id="rail" panelRef={rail} collapsible defaultSize={RAIL_DEFAULT} minSize={RAIL_FLOOR} maxSize={RAIL_MAX}>
             {/* The provider is here for the rail's context. The shortcut lives
@@ -408,8 +485,9 @@ export default function Shell() {
           </ResizablePanelGroup>
         </ResizablePanel>
       </ResizablePanelGroup>
-
-      <StatusBar />
+      <WindowControls />
+      </div>
+      </div>
 
       {/* A teammate's computer, large, over the chat and the column. Mounted
           once, opened from the panel's thumbnail. */}
@@ -424,8 +502,8 @@ export default function Shell() {
           chat header and the peek's second rail all open it. */}
       <TeammateEditor />
 
-      {/* Top right, clear of the title bar. The component owns the corner, so a
-          toast cannot be asked for somewhere else. */}
+      {/* Top right, under the window buttons. The component owns the corner,
+          so a toast cannot be asked for somewhere else. */}
       <Toaster />
     </>
   );

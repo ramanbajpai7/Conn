@@ -115,7 +115,7 @@ export function PipelinesPage() {
 
   return (
     <div data-slot="pipelines-page" className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <div className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
+      <div data-drag data-head-right className="flex h-[38px] flex-none items-center gap-2 border-b border-border/60 px-4 text-sm">
         <WorkflowIcon className="size-4 text-muted-foreground" />
         <span className="font-medium">Pipelines</span>
         <Button variant="outline" size="xs" title="Start a saved pipeline" onClick={openRunDialog}>

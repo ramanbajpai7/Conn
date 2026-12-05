@@ -114,6 +114,7 @@ import {
 import { warmPane } from './pane-cover';
 import { DEFAULT_ENGINE, SEARCH_ENGINES, displayUrl, engineLabel, searchUrl, inlineCompletion, matchPlaces, places, worthSuggesting } from './address-suggest';
 import { useLayout, usePaneCover } from './Shell';
+import { Driver } from './HeaderTools';
 import { useSettings } from '../useSettings';
 
 const VIEWPORT_ICON = {
@@ -1112,6 +1113,27 @@ function BookmarkBar({ tab, showing }) {
   );
 }
 
+/* Where the page got to, which the status bar used to say: a dot that pulses
+   while it loads and goes red on an error, and a word. The full address or the
+   page's status line is the title. */
+function LoadState({ tab, showing }) {
+  const s = useBrowser(tab);
+  if (!s.live && !s.loading && !s.error) return null;
+  const label = s.error ? 'Error' : s.loading ? 'Loading' : 'Loaded';
+  const tone = s.error ? 'bg-failed' : s.loading ? 'bg-needs motion-safe:animate-pulse' : 'bg-working';
+  return (
+    <span
+      role={showing ? 'status' : undefined}
+      aria-live={showing ? 'polite' : undefined}
+      aria-label={s.error ? 'Preview error' : s.loading ? 'Loading preview' : 'Preview loaded'}
+      title={s.error ? String(s.error) : s.status || s.url || label}
+      className="flex shrink-0 items-center gap-1.5 px-1.5 text-[11px] text-muted-foreground">
+      <span aria-hidden className={`size-1.5 rounded-full ${tone}`} />
+      <span className="hidden @[460px]/browser:inline">{label}</span>
+    </span>
+  );
+}
+
 function Toolbar({ tab, showing }) {
   const s = useBrowser(tab);
   const errors = consoleErrors(tab);
@@ -1122,7 +1144,7 @@ function Toolbar({ tab, showing }) {
   };
 
   return (
-    <div className="relative flex h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1.5" hidden={!showing || undefined}>
+    <div className="@container/browser relative flex h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1.5" hidden={!showing || undefined}>
       <div className="flex items-center" role="group" aria-label="Navigation">
         <Tip label="Back">
           <Button variant="ghost" size="icon" className={ICON_BUTTON} disabled={!s.canGoBack} onClick={() => go('back', tab)}>
@@ -1166,6 +1188,9 @@ function Toolbar({ tab, showing }) {
         </Tip>
       )}
 
+      <LoadState tab={tab} showing={showing} />
+      {/* Who drives this page, and the way to take it back. */}
+      <Driver tab={tab} />
       <PickButton tab={tab} />
       <ResponsiveButton tab={tab} />
       <PaneMenu tab={tab} />

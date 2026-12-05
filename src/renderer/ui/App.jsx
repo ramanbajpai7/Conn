@@ -64,6 +64,8 @@ import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
 import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
+import { setLayout } from './shell/layout-store.js';
+import { Activity, OpenIn, PanelToggle, SidebarButton } from './shell/HeaderTools';
 import { ComposerFloat, focusFloat } from './shell/composer-float.js';
 import { PortalHost } from './lib/portal-host.js';
 import { canvasState, onSelection, select, setBoard } from './shell/canvas-store.js';
@@ -358,6 +360,7 @@ export default function App() {
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   const page = boardState().page;
   useLayoutEffect(() => {
+    setLayout({ customizeAt });
     if (customizeAt !== null) enterFullPage();
     else if (page) enterFullPage({ keepRail: true });
     else leaveFullPage();
@@ -489,6 +492,8 @@ export default function App() {
       // `keepPage` is the Board's sheet: the chat opens beside the lanes and
       // the Board stays. Everything else opening a chat wants it on screen.
       open: (chat, { keepPage = false } = {}) => { if (!keepPage) showChat(); return agent.open(chat); },
+      // The spaces rail's Chats: back from whichever page is up.
+      home: showChat,
       newChat: (dir) => { showChat(); return agent.reset(dir); },
       // A new conversation with a teammate, from the rail or the editor.
       startTeammate: (tm) => { showChat(); return agent.startTeammate(tm); },
@@ -885,7 +890,9 @@ export default function App() {
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background text-foreground">
       {dialogs}
-      <div className="relative flex h-[38px] flex-none items-center border-b border-border/60 px-4 text-sm text-foreground/90">
+      <div data-drag data-head-right className="relative flex h-[38px] flex-none items-center gap-1 border-b border-line pr-2 pl-2 text-sm text-foreground/90">
+        {/* The list's toggle; resting on it with the list put away peeks it. */}
+        <SidebarButton />
         {teammate ? (
           <>
             {/* Two equal sides with the pill between them: centred while there
@@ -914,7 +921,8 @@ export default function App() {
             {agent.busy && <TurnClock since={agent.startedAt} />}
           </>
         )}
-        <div className={cn('flex shrink-0 items-center justify-end gap-2', teammate ? 'min-w-fit flex-1 basis-0' : 'ml-auto')}>
+        <div className={cn('flex shrink-0 items-center justify-end gap-1', teammate ? 'min-w-fit flex-1 basis-0' : 'ml-auto')}>
+          <Activity />
           {!empty && (
             <Button
               variant="ghost"
@@ -939,6 +947,8 @@ export default function App() {
               Update to {updates.app.latest}
             </Button>
           )}
+          <OpenIn />
+          <PanelToggle />
         </div>
       </div>
 
