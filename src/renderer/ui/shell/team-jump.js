@@ -128,3 +128,16 @@ export function openMemory(m) {
     return src.item && items.some((it) => it.id === src.item) ? src.item : null;
   }, selector);
 }
+
+/* A history search hit (phase 5b), at its turn: the replay id the mirror
+   kept when it has one, else the turn-th message the person sent, which is
+   how the mirror counts turns. */
+export function openHistoryHit(hit, teammate) {
+  const mate = teammateById(teammate);
+  const side = { session: hit.head, teammate, dir: hit.dir || mate?.dir, label: hit.title || mate?.name };
+  return jump(side, (items) => {
+    if (hit.item && items.some((it) => it.id === hit.item)) return hit.item;
+    const sent = items.filter((it) => it.kind === 'user' && !it.parent && !it.carried);
+    return sent[(hit.turn || 1) - 1]?.id || sent.at(-1)?.id || null;
+  }, (id) => `[data-turn="${CSS.escape(id)}"], #row-${CSS.escape(id)}`);
+}

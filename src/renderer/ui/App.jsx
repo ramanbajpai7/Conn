@@ -47,14 +47,14 @@ import { useDictation } from '@/lib/dictation';
 import { editHunks, hunkStats } from '@/lib/diff';
 import { permPreview } from '@/lib/perm-preview';
 import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/components/perm-preview';
-import { MemoryLine, MessagedLine, MetaLine, RoutineLine } from '@/components/meta-line';
+import { MemoryLine, MessagedLine, MetaLine, RoutineLine, SeamLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
 import { FOLD_AT_CALLS, runs } from '@/lib/runs';
 import { linksOf, turnSources, withoutLinks } from '@/lib/sources';
 import { isLive, subagentsIn } from '@/lib/subagents';
 import { parseTestRun } from '@/lib/test-runs';
-import { imageSrc, threadReadTitle, toolImages, toolLabel, toolName, toolRecording, toolSummary, toolText } from '@/lib/tools';
+import { historyTitle, imageSrc, threadReadTitle, toolImages, toolLabel, toolName, toolRecording, toolSummary, toolText } from '@/lib/tools';
 import { attachPerms, turnEdits } from '@/lib/turns';
 
 import { useAgent } from './useAgent';
@@ -93,7 +93,9 @@ import {
 import {
   getTeammatesVersion, openEditor, providerLabel, setActiveTeammate, subscribeTeammates, teammateById, teammatesState,
 } from './shell/teammates-store.js';
-import { getRailVersion, isDone, isPinned, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
+import { getRailVersion, isDone, isPinned, keptChats, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
+import { chatsOf as recallChatsOf, getRecallVersion, loadChats, openKept, startRecall, subscribeRecall } from './shell/recall-store.js';
+import KeptChat from './shell/KeptChat.jsx';
 import { getTeamVersion, loadTeam, subscribeTeam, teamEntry } from './shell/team-store.js';
 import { SHOW_ROW, openRow, openSent } from './shell/team-jump.js';
 import { idOf, isRefusal, splitTeamMessage, teamTool } from '../../shared/team-message.js';
@@ -103,6 +105,7 @@ import {
   getRoutinesVersion, loadHistory, loadRoutines, openRoutineDialog, pauseRoutines, routineById, setRoutineOn, startRoutines, subscribeRoutines,
 } from './shell/routines-store.js';
 import { memoryTool, idsOf as memoryIdsOf, isRefusal as memoryRefused, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../shared/memory-tool.js';
+import { recallTool } from '../../shared/recall-tool.js';
 import {
   entriesOf, focusProfile, getMemoryVersion, loadMemory, reviewChat, startMemory, subscribeMemory, undoMemory,
 } from './shell/memory-store.js';
@@ -533,6 +536,8 @@ export default function App() {
       newChat: (dir) => { showChat(); return agent.reset(dir); },
       // A new conversation with a teammate, from the rail or the editor.
       startTeammate: (tm) => { showChat(); return agent.startTeammate(tm); },
+      // A new chat owes the rollover packet of a kept chat (phase 5b).
+      owePacket: (key, packet) => agent.owePacket?.(key, packet),
       // The folder changed under us, so every chat here goes with it.
       clearChats: agent.clear,
       // Deleting one, transcript and all. The draft goes with it: half a
@@ -911,6 +916,7 @@ export default function App() {
       <PipelineDialog />
       <RoutineDialog />
       <TeammateSkillDialog />
+      <KeptChat />
     </>
   );
 
@@ -1392,6 +1398,10 @@ function Conversations({ teammate, agent }) {
   // Pinned ones first, as in a folder. Completed ones stay listed, marked, so
   // a chat put away is still one click from the teammate's header.
   const chats = teammateChats(teammate.id).sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)));
+  // Chats only Conn still has (phase 5b), after the ones a CLI lists.
+  useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useEffect(() => { startRecall(); loadChats(teammate.id); }, [teammate.id]);
+  const kept = keptChats(teammate.id, recallChatsOf(teammate.id)?.chats);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1419,6 +1429,13 @@ function Conversations({ teammate, agent }) {
             </DropdownMenuItem>
           );
         })}
+        {kept.slice(0, Math.max(0, 20 - Math.min(20, chats.length))).map((c) => (
+          <DropdownMenuItem key={`kept:${c.id}`} data-kept-row={c.id} onSelect={() => openKept(teammate.id, c.id, { title: c.title })}>
+            <span className="size-4" />
+            <span className="min-w-0 flex-1 truncate">{c.title}</span>
+            <span className="shrink-0 text-[11px] text-muted-foreground">Kept by Conn</span>
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1585,7 +1602,9 @@ function memoryTurns(items) {
     }
     if (!cur) cur = { id: 'start', tools: [], ids: new Set(), last: null };
     if (!it.parent) cur.ids.add(it.id);
-    if (it.kind === 'tool' && !it.parent && MEMORY_LINE_TOOLS.has(memoryTool(it.name))) {
+    // An open-work item added counts in the Memory line too ("1 open item"),
+    // and its row still draws as an ordinary step.
+    if (it.kind === 'tool' && !it.parent && (MEMORY_LINE_TOOLS.has(memoryTool(it.name)) || recallTool(it.name) === 'work')) {
       cur.tools.push(it);
       continue;
     }
@@ -1632,6 +1651,11 @@ function TurnMemory({ turn, teammate, chat = null, orphans = null }) {
     const out = toolText(it.output);
     if (it.state === 'output-error' || memoryRefused(out)) {
       failed = out.replace(/^error:\s*/, '').replace(/^Not saved:\s*/, '');
+      continue;
+    }
+    if (recallTool(it.name) === 'work') {
+      const added = /^Added (wrk_[0-9a-f]{6}) "(.*)" \(\d+ open\)$/.exec(out.trim());
+      if (added) rows.push({ id: added[1], action: 'work', state: 'final', text: added[2] });
       continue;
     }
     const which = memoryTool(it.name);
@@ -1900,7 +1924,19 @@ function AssistantRow({ item }) {
    had to leave things out should not read as one that carried everything. */
 const HANDOFF_METHOD = { injected: 'injected', inline: 'inline', 'new-thread': 'inline on a new thread' };
 
-function HandoffRow({ item }) {
+function HandoffRow({ item, who }) {
+  // A rollover (phase 5b) is the same chat and agent on a fresh session:
+  // drawn as the seam where Conn shrank it, not as a change of hands.
+  if (item.scope === 'rollover') {
+    return (
+      <SeamLine
+        data-handoff={item.id}
+        seam={{
+          kind: item.why === 'idle' ? 'idle' : 'fresh', ok: true, why: item.why, carried: item.carried, total: item.total,
+          turns: item.turns, idleFor: item.after, name: who?.name,
+        }} />
+    );
+  }
   const what = item.fork
     ? `Forked from ${item.from}${item.to && item.to !== item.from ? ` to ${item.to}` : ''}`
     : `${item.from} → ${item.to}`;
@@ -1939,7 +1975,9 @@ function Item({ item, agent, mark, calls, who }) {
 
   if (item.kind === 'user') return <UserRow item={item} agent={agent} />;
 
-  if (item.kind === 'handoff') return <HandoffRow item={item} />;
+  if (item.kind === 'handoff') return <HandoffRow item={item} who={who} />;
+
+  if (item.kind === 'seam') return <SeamLine seam={{ ...item, kind: item.seam, agent: providerLabel(agent.provider) }} />;
 
   if (item.kind === 'reasoning') return <ReasoningRow item={item} />;
 
@@ -2024,7 +2062,7 @@ function Item({ item, agent, mark, calls, who }) {
           at={item.at}
           end={item.end}
           // "Read 6 earlier items" says what came back better than a verb and the tool's name.
-          title={label === 'conn_thread_read' ? threadReadTitle(item.state, item.output) : null}
+          title={label === 'conn_thread_read' ? threadReadTitle(item.state, item.output) : historyTitle(label, item.state, item.output)}
           thumb={images.at(-1) ?? null}
           defaultOpen={item.state === 'output-error' || !!run?.failed || !!recording}
           right={(

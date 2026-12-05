@@ -22,9 +22,9 @@
    untouched. */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  BookmarkIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
-  ImagesIcon, ListTreeIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SearchIcon,
-  SendIcon, SparklesIcon, Trash2Icon, TriangleAlertIcon, ZapIcon,
+  BookmarkIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleDotIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
+  HistoryIcon, ImagesIcon, ListTodoIcon, ListTreeIcon, LockIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RepeatIcon,
+  RotateCcwIcon, SearchIcon, SendIcon, SparklesIcon, Trash2Icon, TriangleAlertIcon, ZapIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -51,16 +51,23 @@ import {
   getRoutinesVersion, loadRoutines, openRoutineDialog, routinesState, setRoutineOn, startRoutines, subscribeRoutines, teammateRoutines,
 } from './routines-store.js';
 import { soon, zoneOf } from '../../../shared/routine.js';
-import { LIMITS as MEMORY_LIMITS, order as memoryOrder, problems as memoryProblems, sourceLine } from '../../../shared/memory.js';
 import {
-  addMemory, editMemory, entriesOf, forgetEverything, getMemoryVersion, loadMemory, loadSkills, openSkill, openSkillDialog, pinMemory,
-  removeMemory, removeSkill, reviewChats, skillsOf, startMemory, subscribeMemory, takeFocus,
+  LIMITS as MEMORY_LIMITS, essentialUsed, order as memoryOrder, problems as memoryProblems, shortDate, sourceLine,
+} from '../../../shared/memory.js';
+import {
+  addMemory, editMemory, entriesOf, forgetEverything, getMemoryVersion, loadMemory, loadReviewState, loadSkills, loadWork, openSkill,
+  openSkillDialog, removeMemory, removeSkill, restoreMemory, reviewChats, reviewStateOf, setTier, setUntil, skillsOf, startMemory,
+  subscribeMemory, takeFocus, workDo, workOf,
 } from './memory-store.js';
-import { openMemory } from './team-jump.js';
+import {
+  bytesLabel, chatsOf, costLine, getRecallVersion, loadChats, loadStatus, loadUsage, openKept, rebuildIndex, recallState, reviewAll,
+  reviewAllEstimate, search as recallSearch, shortDay, startRecall, statusOf, subscribeRecall, usageOf, wipeHistory,
+} from './recall-store.js';
+import { openHistoryHit, openMemory } from './team-jump.js';
 import { useSettings } from '../useSettings';
 import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
 import {
-  activeKey, getRailVersion, subscribeRail, teammateChats, teammateState,
+  activeKey, getRailVersion, keptChats, subscribeRail, teammateChats, teammateState,
 } from './rail-store';
 import {
   getTeammatesVersion, openEditor, providerLabel, runsOn, subscribeTeammates, teammateById, teammatesState,
@@ -437,22 +444,34 @@ function Activity({ mate, st, polling }) {
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /* One note: its text (two lines, then folded), where it came from as a link
-   to that chat, and on hover Pin, Edit and Delete. Edit turns the row into a
-   field with the same checks the tool runs. */
+   to that chat with its date and end date, and on hover Edit, Delete and a
+   menu with Make essential or Make searchable. A note the person moved is
+   locked there (the teammate and the review cannot move it back), which a
+   small lock says. Edit turns the row into a field with the same checks the
+   tool runs, and an optional Until date. An ended note offers Restore. */
 function MemoryRow({ m, mine, here }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(m.text);
+  const [until, setUntilText] = useState(m.until || '');
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState(false);
+  usePaneCover(menu);
   const save = async () => {
     const t = text.trim();
-    if (t === m.text) { setEditing(false); return; }
-    const wrong = memoryProblems(t, mine, { except: m.id });
-    if (wrong) { setError(cap(wrong.why)); return; }
-    const res = await editMemory(m, t);
-    if (res?.error) { setError(cap(res.error)); return; }
+    if (t !== m.text) {
+      const wrong = memoryProblems(t, mine, { except: m.id });
+      if (wrong) { setError(cap(wrong.why)); return; }
+      const res = await editMemory(m, t);
+      if (res?.error) { setError(cap(res.error)); return; }
+    }
+    if ((until || '') !== (m.until || '')) {
+      const res = await setUntil(m, until);
+      if (res?.error) { setError(cap(res.error)); return; }
+    }
     setEditing(false);
   };
+  const cancel = () => { setEditing(false); setText(m.text); setUntilText(m.until || ''); setError(''); };
   if (editing) {
     return (
       <div data-memory={m.id} data-editing="" className="flex flex-col gap-1 px-3 py-2 [&+&]:border-line [&+&]:border-t">
@@ -466,25 +485,43 @@ function MemoryRow({ m, mine, here }) {
           onChange={(e) => { setError(''); setText(e.target.value); }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') { e.preventDefault(); save(); }
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(false); setText(m.text); setError(''); }
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
           }} />
+        <label className="flex items-center gap-2 text-[12px] text-fg-3">
+          Until
+          <Input
+            type="date"
+            value={until}
+            data-slot="memory-until"
+            aria-label="The last day the note holds"
+            className="h-7 w-[150px] text-[12px]"
+            onChange={(e) => { setError(''); setUntilText(e.target.value); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); save(); }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+            }} />
+          {until && <button type="button" className="cursor-pointer hover:text-fg-2" onClick={() => setUntilText('')}>Clear</button>}
+        </label>
         {error ? <p data-slot="memory-error" className="text-[12px] text-failed">{error}</p>
-          : <p className="text-[11.5px] text-fg-3">Enter saves, Escape cancels.</p>}
+          : <p className="text-[11.5px] text-fg-3">Enter saves, Escape cancels. A note with an end date is archived the day after.</p>}
       </div>
     );
   }
+  const essential = m.tier !== 'searchable';
   return (
-    <div data-memory={m.id} data-pinned={m.pinned || undefined} className="group/mem relative flex items-start gap-2 px-3 py-2.5 [&+&]:border-line [&+&]:border-t">
-      {m.pinned && <PinIcon aria-label="Pinned" className="mt-[3px] size-3 shrink-0 text-fg-3" />}
+    <div data-memory={m.id} data-tier={m.tier || undefined} data-locked={m.locked ? '' : undefined} data-archived={m.archived ? '' : undefined} className="group/mem relative flex items-start gap-2 px-3 py-2.5 [&+&]:border-line [&+&]:border-t">
+      {m.locked && <LockIcon aria-label="You chose where this note goes" className="mt-[3px] size-3 shrink-0 text-fg-3" />}
       <div className="min-w-0 flex-1">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className={cn('block w-full cursor-pointer text-left text-[13px] leading-[1.45] outline-none', !open && 'line-clamp-2')}>
+          className={cn('block w-full cursor-pointer text-left text-[13px] leading-[1.45] outline-none', !open && 'line-clamp-2', m.archived && 'text-fg-2')}>
           {m.text}
         </button>
-        {m.source?.kind === 'person' ? (
+        {m.archived ? (
+          <span data-slot="memory-source" className="mt-0.5 block text-[12px] text-fg-3">Archived {shortDate(m.archivedAt || m.updatedAt)}</span>
+        ) : m.source?.kind === 'person' ? (
           <span data-slot="memory-source" className="mt-0.5 block text-[12px] text-fg-3">{sourceLine(m)}</span>
         ) : (
           <button
@@ -497,16 +534,32 @@ function MemoryRow({ m, mine, here }) {
           </button>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/mem:opacity-100">
-        <Button variant="ghost" size="icon-xs" title={m.pinned ? 'Unpin' : 'Pin'} aria-label={m.pinned ? 'Unpin' : 'Pin'} className="text-fg-3" onClick={() => pinMemory(m, !m.pinned)}>
-          {m.pinned ? <PinOffIcon /> : <PinIcon />}
-        </Button>
-        <Button variant="ghost" size="icon-xs" title="Edit" aria-label="Edit" className="text-fg-3" onClick={() => { setText(m.text); setEditing(true); }}>
-          <PencilIcon />
-        </Button>
+      <div className={cn('flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/mem:opacity-100', menu && 'opacity-100')}>
+        {m.archived ? (
+          <Button variant="ghost" size="icon-xs" title="Restore" aria-label="Restore" className="text-fg-3" onClick={() => restoreMemory(m)}>
+            <RotateCcwIcon />
+          </Button>
+        ) : (
+          <Button variant="ghost" size="icon-xs" title="Edit" aria-label="Edit" className="text-fg-3" onClick={() => { setText(m.text); setUntilText(m.until || ''); setEditing(true); }}>
+            <PencilIcon />
+          </Button>
+        )}
         <Button variant="ghost" size="icon-xs" title="Delete" aria-label="Delete" className="text-fg-3 hover:text-failed" onClick={() => removeMemory(m)}>
           <Trash2Icon />
         </Button>
+        {!m.archived && (
+          <DropdownMenu open={menu} onOpenChange={setMenu}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-xs" title="More" aria-label="More for this note" className="text-fg-3"><EllipsisIcon /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem data-slot="memory-tier" onSelect={() => setTier(m, essential ? 'searchable' : 'essential')}>
+                {essential ? <SearchIcon /> : <PinIcon />}
+                {essential ? 'Make searchable' : 'Make essential'}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </div>
   );
@@ -520,7 +573,8 @@ function AddMemory({ mate, mine }) {
     if (!t) return;
     const wrong = memoryProblems(t, mine);
     if (wrong) { setError(cap(wrong.why)); return; }
-    if (mine.length >= MEMORY_LIMITS.count) { setError(`${mate.name} keeps at most ${MEMORY_LIMITS.count} notes. Delete one first.`); return; }
+    const searchable = mine.filter((m) => m.tier === 'searchable' && !m.archived).length;
+    if (searchable >= MEMORY_LIMITS.count) { setError(`${mate.name} keeps at most ${MEMORY_LIMITS.count} searchable notes. Delete one first.`); return; }
     const res = await addMemory(mate.id, t);
     if (res?.error) { setError(cap(res.error)); return; }
     setText('');
@@ -544,6 +598,104 @@ function AddMemory({ mate, mine }) {
   );
 }
 
+const thousands = (n) => Number(n || 0).toLocaleString('en-GB');
+const SEARCHABLE_SHOWN = 50;
+
+/* A fold closed by default: the Ended notes, the set-aside work. */
+function Fold({ label, slot, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-slot={slot} className="[&+&]:border-line [&+&]:border-t">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-left text-[12px] text-fg-3 outline-none hover:text-fg-2">
+        <ChevronRightIcon className={cn('size-3 transition-transform', open && 'rotate-90')} />
+        {label}
+      </button>
+      {open && <div className="border-line border-t">{children}</div>}
+    </div>
+  );
+}
+
+/* Where the review stands, under the search box: up to date, how far
+   behind, or paused because a plan is nearly used. */
+function reviewLine(r, name) {
+  if (!r) return null;
+  if (r.paused) {
+    const at = r.paused.resetsAt ? ` resets ${clock(Number(r.paused.resetsAt) || Date.parse(r.paused.resetsAt))}` : '';
+    return `Reviews paused: ${String(r.paused.why || 'the plan is nearly used').replace(/\.$/, '')}${at ? `,${at}` : ''}`;
+  }
+  if (r.behind > 0) return `Review is ${r.behind} ${r.behind === 1 ? 'turn' : 'turns'} behind; next pass when ${name} is idle`;
+  return 'Review is up to date';
+}
+
+/* The open-work list (phase 5b): what the teammate took on and has not
+   finished, kept apart from its notes and shown in every new chat. Done and
+   Drop on hover; items untouched for 14 days sit in Set aside. */
+function WorkItem({ w, mate }) {
+  return (
+    <div data-work={w.id} className="group/work flex items-start gap-2 px-3 py-2.5 [&+&]:border-line [&+&]:border-t">
+      <CircleDotIcon className="mt-[3px] size-3 shrink-0 text-fg-3" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] leading-[1.45]">{w.text}</p>
+        <span className="mt-0.5 block text-[12px] text-fg-3">Added {shortDate(w.createdAt)}</span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/work:opacity-100">
+        <Button variant="ghost" size="xs" className="text-fg-2" onClick={() => workDo(mate.id, 'done', { id: w.id })}>Done</Button>
+        <Button variant="ghost" size="xs" className="text-fg-3" onClick={() => workDo(mate.id, 'drop', { id: w.id })}>Drop</Button>
+      </div>
+    </div>
+  );
+}
+
+function WorkSection({ mate, showing }) {
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  const [text, setText] = useState('');
+  useEffect(() => { if (showing) loadWork(mate.id); }, [showing, mate.id]);
+  const all = workOf(mate.id);
+  const open = (all || []).filter((w) => w.state === 'open');
+  const now = open.filter((w) => !w.setAside);
+  const aside = open.filter((w) => w.setAside);
+  const add = async () => {
+    const t = text.trim();
+    if (!t) return;
+    const res = await workDo(mate.id, 'add', { text: t });
+    if (!res?.error) setText('');
+  };
+  return (
+    <section data-slot="teammate-work" className="mt-[22px]">
+      <div className={cn(SECTION_HEAD, 'mt-0')}>
+        <span className="flex items-center gap-1.5"><ListTodoIcon className="size-3.5" />Open work · {open.length}</span>
+      </div>
+      <div className={GROUP}>
+        {now.map((w) => <WorkItem key={w.id} w={w} mate={mate} />)}
+        {all !== null && !open.length && (
+          <p className="px-3 py-2.5 text-[13px] text-fg-3">Nothing open. {mate.name} adds an item when it takes on work it won't finish in one turn.</p>
+        )}
+        {aside.length > 0 && (
+          <Fold slot="work-aside" label={`Set aside · ${aside.length}`}>
+            {aside.map((w) => <WorkItem key={w.id} w={w} mate={mate} />)}
+          </Fold>
+        )}
+        <div className="flex items-center gap-2 px-3 py-2 [&+&]:border-line [&+&]:border-t">
+          <PlusIcon className="size-4 shrink-0 text-fg-3" />
+          <input
+            data-slot="work-add"
+            value={text}
+            maxLength={200}
+            placeholder="Add an item"
+            aria-label={`Add open work for ${mate.name}`}
+            className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-3"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function MemorySection({ mate, showing }) {
   useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
@@ -551,24 +703,33 @@ function MemorySection({ mate, showing }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [more, setMore] = useState(SEARCHABLE_SHOWN);
   usePaneCover(menu);
   useEffect(() => { startMemory(); }, []);
-  useEffect(() => { if (showing) loadMemory(mate.id); }, [showing, mate.id]);
+  useEffect(() => { if (showing) { loadMemory(mate.id); loadReviewState(mate.id); } }, [showing, mate.id]);
   const entries = entriesOf(mate.id);
   const mine = useMemo(() => memoryOrder((entries || []).filter((m) => !m.deleted)), [entries]);
   const q = query.trim().toLowerCase();
-  const shown = q ? mine.filter((m) => m.text.toLowerCase().includes(q)) : mine;
+  const match = (m) => !q || m.text.toLowerCase().includes(q);
+  const essential = mine.filter((m) => m.tier !== 'searchable' && !m.archived);
+  const searchable = mine.filter((m) => m.tier === 'searchable' && !m.archived);
+  const ended = mine.filter((m) => m.archived).sort((a, b) => (b.archivedAt || 0) - (a.archivedAt || 0));
+  const used = essentialUsed(mine);
   const offEveryone = settings?.memory?.on === false;
   const off = offEveryone || mate.memory === false;
   const here = activeKey();
   const agentName = providerLabel(mate.provider);
+  const review = reviewLine(reviewStateOf(mate.id), mate.name);
   // This teammate's chats this window holds, newest first, for Review recent chats.
   const chats = teammateChats(mate.id).filter((c) => c.key).map((c) => ({ key: c.key, session: c.id || c.session || null }));
+  const row = (m) => <MemoryRow key={m.id} m={m} mine={mine} here={!!here && m.source?.chat === here} />;
+  const shownSearchable = searchable.filter(match);
+  const any = mine.some(match);
 
   return (
     <section data-slot="teammate-memory" className="mt-[22px]">
       <div className={cn(SECTION_HEAD, 'mt-0 gap-2')}>
-        <span className="flex items-center gap-1.5"><BookmarkIcon className="size-3.5" />Memory · {mine.length}</span>
+        <span className="flex items-center gap-1.5"><BookmarkIcon className="size-3.5" />Memory · {mine.length - ended.length}</span>
         <div className="flex items-center gap-1">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-fg-3" />
@@ -600,6 +761,7 @@ function MemorySection({ mate, showing }) {
           </DropdownMenu>
         </div>
       </div>
+      {review && !off && <p data-slot="memory-review-state" className="-mt-1 mb-2 px-0.5 text-[12px] text-fg-3">{review}</p>}
       {off && (
         <p data-slot="memory-off" className="mb-2 flex items-start gap-1.5 text-[12px] text-fg-3">
           <CircleAlertIcon className="mt-px size-3.5 shrink-0" />
@@ -608,33 +770,276 @@ function MemorySection({ mate, showing }) {
             : <span>Memory is off for {mate.name}. Turn it on in {mate.name}'s editor; the notes below stay as they are.</span>}
         </p>
       )}
-      <div className={GROUP}>
-        {entries === null && <div className="flex h-[42px] items-center justify-center"><Spinner className="size-3.5 text-fg-3" /></div>}
-        {entries !== null && !mine.length && (
-          <p className="px-3 py-2.5 text-[13px] text-fg-3">
-            No notes yet. {mate.name} saves one when you say something worth knowing next time.
-          </p>
-        )}
-        {entries !== null && mine.length > 0 && !shown.length && (
-          <p className="px-3 py-2.5 text-[13px] text-fg-3">No notes match “{query.trim()}”.</p>
-        )}
-        {shown.map((m) => <MemoryRow key={m.id} m={m} mine={mine} here={!!here && m.source?.chat === here} />)}
-        <AddMemory mate={mate} mine={mine} />
-      </div>
+      {entries === null && <div className={cn(GROUP, 'flex h-[42px] items-center justify-center')}><Spinner className="size-3.5 text-fg-3" /></div>}
+      {entries !== null && (
+        <>
+          <div data-slot="memory-essential" className="mb-1.5 flex flex-col gap-1 px-0.5 text-[12px] text-fg-3">
+            <span>Essential · Always in {mate.name}'s chats · {thousands(used)} of {thousands(MEMORY_LIMITS.block)} characters</span>
+            <Progress value={Math.min(100, (used / MEMORY_LIMITS.block) * 100)} className="h-1" />
+          </div>
+          <div className={GROUP}>
+            {essential.filter(match).map(row)}
+            {!essential.length && (
+              <p className="px-3 py-2.5 text-[13px] text-fg-3">
+                {mine.length ? `None yet. Make a note essential for ${mate.name} to see it in every chat.` : `No notes yet. ${mate.name} saves one when you say something worth knowing next time.`}
+              </p>
+            )}
+            <AddMemory mate={mate} mine={mine} />
+          </div>
+          <div data-slot="memory-searchable" className="mt-3 mb-1.5 px-0.5 text-[12px] text-fg-3">
+            Searchable · Found when {mate.name} searches · {thousands(searchable.length)}
+          </div>
+          <div className={GROUP}>
+            {shownSearchable.slice(0, more).map(row)}
+            {shownSearchable.length > more && (
+              <button type="button" className="w-full cursor-pointer px-3 py-2 text-left text-[12px] text-fg-3 hover:text-fg-2" onClick={() => setMore((n) => n + SEARCHABLE_SHOWN)}>
+                Show more ({thousands(shownSearchable.length - more)})
+              </button>
+            )}
+            {!searchable.length && <p className="px-3 py-2.5 text-[13px] text-fg-3">None yet.</p>}
+            {ended.length > 0 && (
+              <Fold slot="memory-ended" label={`Ended · ${ended.length}`}>
+                {ended.filter(match).map(row)}
+              </Fold>
+            )}
+          </div>
+          {q && !any && <p className="mt-2 px-0.5 text-[13px] text-fg-3">No notes match “{query.trim()}”.</p>}
+        </>
+      )}
       <p className="mt-2 px-0.5 text-[12px] text-fg-3 leading-relaxed">
-        Kept on this computer and sent only to {mate.name}'s agent ({agentName}) with each new chat. Changes reach {mate.name}'s next chat.
+        Kept on this computer. Essential notes go to {mate.name}'s agent ({agentName}) with each new chat; searchable ones only when {mate.name} searches. Changes reach a running chat with its next message.
       </p>
 
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent role="alertdialog" className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Forget all {mine.length} of {mate.name}'s memories?</DialogTitle>
-            <DialogDescription>{mate.name} starts the next chat knowing none of them. This cannot be undone.</DialogDescription>
+            <DialogDescription>
+              {mate.name} starts the next chat knowing none of them. This forgets notes only: the history Conn keeps of {mate.name}'s chats is not touched. This cannot be undone.
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
             <Button variant="destructive" onClick={async () => { setConfirm(false); await forgetEverything(mate.id); }}>Forget everything</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ History
+
+const HISTORY_PAGE = 20;
+
+/* The quiet line under History's head: since when, how big, and whether
+   search covers it all yet. */
+function historyLine(h, status) {
+  if (!h) return '';
+  const parts = [];
+  if (h.pending > 0) return `Reading ${h.pending} older ${h.pending === 1 ? 'chat' : 'chats'}…`;
+  const ix = status?.indexing;
+  if (status?.model !== 'off' && ix && ix.total > ix.done && h.vectors < h.chunks) {
+    return `Indexing: ${thousands(h.vectors)} of ${thousands(h.chunks)} passages, keyword search already works`;
+  }
+  if (h.first || h.since) parts.push(`Kept by Conn since ${shortDay(h.first || h.since)}`);
+  parts.push(bytesLabel(h.bytes));
+  parts.push(status?.model === 'off' || status?.on === false ? 'keyword search only' : 'search covers all of it');
+  return parts.join(' · ');
+}
+
+function HistoryHit({ hit, mate }) {
+  // A chat its CLI still lists opens at the turn; one only Conn has opens
+  // its kept copy there.
+  const open = () => {
+    if (hit.kept) openKept(mate.id, hit.head, { title: hit.title, turn: hit.turn });
+    else openHistoryHit(hit, mate.id);
+  };
+  return (
+    <button
+      type="button"
+      data-slot="history-hit"
+      data-ref={hit.ref}
+      onClick={open}
+      className="flex w-full cursor-pointer flex-col gap-0.5 px-3 py-2 text-left outline-none transition-colors hover:bg-hover focus-visible:bg-hover [&+&]:border-line [&+&]:border-t">
+      <span className="flex min-w-0 items-center gap-1.5 text-[13px]">
+        <span className="min-w-0 truncate font-medium">{hit.title || 'Chat'}</span>
+        {hit.kept && <span className="shrink-0 text-[11px] text-fg-3">Kept by Conn</span>}
+      </span>
+      <span className="text-[11.5px] text-fg-3">{shortDay(hit.at)} · {providerLabel(hit.provider)} · {hit.ref}</span>
+      <span className="line-clamp-3 text-[12.5px] text-fg-2 leading-[1.45]">{hit.snippet}</span>
+    </button>
+  );
+}
+
+function HistorySection({ mate, showing }) {
+  useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState(null);
+  const [menu, setMenu] = useState(false);
+  const [confirm, setConfirm] = useState(null); // 'wipe' | { turns, calls, model }
+  usePaneCover(menu);
+  useEffect(() => { startRecall(); }, []);
+  useEffect(() => { if (showing) { loadStatus(); loadChats(mate.id); } }, [showing, mate.id]);
+  // Searched a beat after typing stops, the same search the teammate runs.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setFound(null); return undefined; }
+    let live = true;
+    const t = setTimeout(async () => {
+      const res = await recallSearch(mate.id, q, { limit: 15 });
+      if (live) setFound({ q, ...res });
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [query, mate.id]);
+  const status = recallState().status;
+  const h = statusOf(mate.id);
+  const page = chatsOf(mate.id);
+  const list = page?.chats || [];
+  const keptIds = new Set(keptChats(mate.id, list).map((c) => c.id));
+  const total = page?.total ?? h?.chats ?? 0;
+  const off = status?.on === false || mate.history === false;
+
+  const askReviewAll = async () => {
+    const est = await reviewAllEstimate(mate.id);
+    if (est?.error) { toast('Could not review the past chats', est.error); return; }
+    setConfirm(est || { turns: 0, calls: 0 });
+  };
+
+  return (
+    <section data-slot="teammate-history" className="mt-[22px]">
+      <div className={cn(SECTION_HEAD, 'mt-0 gap-2')}>
+        <span className="flex items-center gap-1.5"><HistoryIcon className="size-3.5" />History · {total} {total === 1 ? 'chat' : 'chats'}</span>
+        <DropdownMenu open={menu} onOpenChange={setMenu}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-xs" aria-label="More for history" title="More" className="text-fg-3">
+              <EllipsisIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={!total || mate.memory === false} onSelect={askReviewAll}>
+              <SparklesIcon />
+              Review all past chats
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!total} onSelect={() => rebuildIndex(mate.id)}>
+              <RotateCcwIcon />
+              Rebuild the index
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" disabled={!total} onSelect={() => setConfirm('wipe')}>
+              <Trash2Icon />
+              Delete {mate.name}'s history
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <p data-slot="history-state" className="-mt-1 mb-2 px-0.5 text-[12px] text-fg-3">
+        {off ? `Conn is not keeping ${mate.name}'s new chats. What is kept stays readable and deletable.` : historyLine(h, status)}
+      </p>
+      {h?.overLimit && (
+        <p className="mb-2 flex items-start gap-1.5 px-0.5 text-[12px] text-fg-3">
+          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+          {mate.name}'s history is past 2 GB ({bytesLabel(h.bytes)}). Nothing is deleted on account of size; Delete history in the menu frees it.
+        </p>
+      )}
+      <div className="relative mb-2">
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-3" />
+        <Input
+          data-slot="history-search"
+          value={query}
+          placeholder={`Search what ${mate.name} would find`}
+          aria-label={`Search ${mate.name}'s history`}
+          className="h-8 pl-8 text-[13px]"
+          onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {found && (
+        <div data-slot="history-results" className={cn(GROUP, 'mb-3')}>
+          {found.error && <p className="px-3 py-2.5 text-[13px] text-failed">{found.error}</p>}
+          {!found.error && !found.hits?.length && !found.notes?.length && (
+            <p className="px-3 py-2.5 text-[13px] text-fg-3">Nothing in {mate.name}'s past chats or notes matches “{found.q}”.</p>
+          )}
+          {(found.notes || []).map((n) => (
+            <div key={n.id} data-slot="history-note" className="px-3 py-2 text-[12.5px] [&+&]:border-line [&+&]:border-t">
+              <span className="text-fg-3">Note · </span>{n.text}{n.archived && <span className="text-fg-3"> · archived</span>}
+            </div>
+          ))}
+          {(found.hits || []).map((hit) => <HistoryHit key={hit.ref} hit={hit} mate={mate} />)}
+          {(found.indexing || found.keywordOnly) && (
+            <p className="border-line border-t px-3 py-2 text-[11.5px] text-fg-3">
+              {found.keywordOnly ? 'Keyword matches: search by meaning is off.' : 'Keyword matches: search by meaning is still indexing.'}
+            </p>
+          )}
+        </div>
+      )}
+      <div data-slot="history-chats" className={GROUP}>
+        {!page && <div className="flex h-[42px] items-center justify-center"><Spinner className="size-3.5 text-fg-3" /></div>}
+        {page && !list.length && <p className="px-3 py-2.5 text-[13px] text-fg-3">No chats kept yet.</p>}
+        {list.map((c) => {
+          const kept = keptIds.has(c.head);
+          return (
+            <button
+              key={c.head}
+              type="button"
+              data-slot="history-chat"
+              data-head={c.head}
+              data-kept={kept ? '' : undefined}
+              onClick={() => {
+                const row = teammateChats(mate.id).find((r) => r.id === c.head);
+                if (row && !kept) window.connChat?.open(row);
+                else openKept(mate.id, c.head, { title: c.title });
+              }}
+              className={cn(ROW, 'h-[42px] cursor-pointer hover:bg-hover')}>
+              <span className="min-w-0 flex-1 truncate text-[13px]">{c.title || 'Chat'}</span>
+              {kept && <span className="shrink-0 text-[11px] text-fg-3">Kept by Conn</span>}
+              <span className="shrink-0 text-[11.5px] text-fg-3 tabular-nums">
+                {shortDay(c.lastAt)} · {providerLabel(c.provider || c.providers?.[0])} · {c.turns} {c.turns === 1 ? 'turn' : 'turns'}
+              </span>
+            </button>
+          );
+        })}
+        {list.length < total && (
+          <button type="button" className="w-full cursor-pointer border-line border-t px-3 py-2 text-left text-[12px] text-fg-3 hover:text-fg-2" onClick={() => loadChats(mate.id, { more: true, limit: HISTORY_PAGE })}>
+            Show more
+          </button>
+        )}
+      </div>
+      <p className="mt-2 px-0.5 text-[12px] text-fg-3 leading-relaxed">
+        Kept on this computer only, readable only by you. When {mate.name} searches, the passages it finds are sent to {mate.name}'s agent ({providerLabel(mate.provider)}), including passages from chats {mate.name} had on another agent.
+      </p>
+
+      <Dialog open={!!confirm} onOpenChange={(v) => { if (!v) setConfirm(null); }}>
+        <DialogContent role="alertdialog" className="sm:max-w-sm">
+          {confirm === 'wipe' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Delete {mate.name}'s history?</DialogTitle>
+                <DialogDescription>
+                  Delete the copy Conn keeps of {mate.name}'s {total} {total === 1 ? 'chat' : 'chats'} ({bytesLabel(h?.bytes)})? {mate.name} can no longer search them.
+                  The chats in {providerLabel(mate.provider)}'s own history are not touched, and neither are {mate.name}'s memories.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
+                <Button variant="destructive" onClick={async () => { setConfirm(null); await wipeHistory(mate.id, mate.name); }}>Delete history</Button>
+              </DialogFooter>
+            </>
+          ) : confirm && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Review all of {mate.name}'s past chats?</DialogTitle>
+                <DialogDescription>
+                  {confirm.turns
+                    ? `${thousands(confirm.turns)} turns, about ${thousands(confirm.calls)} ${confirm.calls === 1 ? 'review' : 'reviews'}${confirm.model ? ` on ${confirm.model}` : ''}, one pass a minute. It stops early if the plan is nearly used.`
+                    : 'There is nothing left to review.'}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
+                <Button disabled={!confirm.turns} onClick={async () => { setConfirm(null); await reviewAll(mate.id, mate.name); }}>Review all</Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </section>
@@ -992,6 +1397,10 @@ function Profile({ mate, st, showing, polling, tab, setTab }) {
   }, [memoryVersion, mate.id, setTab]);
   const { state } = teammateState(teammateChats(mate.id));
   const [word, tone] = STATE_WORD[state] || ['idle', ''];
+  // What the teammate spent in the last 30 days, its reviews included.
+  useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useEffect(() => { startRecall(); if (showing) loadUsage(30); }, [showing, mate.id]);
+  const cost = costLine(usageOf(mate.id));
   return (
     <Tabs value={tab} onValueChange={setTab} className="block min-h-0 flex-1 overflow-y-auto px-5 pt-7 pb-8">
       <div className="relative flex flex-col items-center gap-1 text-center">
@@ -1010,6 +1419,7 @@ function Profile({ mate, st, showing, polling, tab, setTab }) {
           {mate.lead && <LeadChip />}
           <span className="truncate">{mate.role || runsOn(mate)} · <span data-slot="teammate-panel-state" className={tone}>{word}</span></span>
         </p>
+        {cost && <p data-slot="teammate-cost" className="max-w-full truncate text-[12px] text-fg-3 tabular-nums">{cost}</p>}
         <TabsList className={SEG_LIST}>
           <TabsTrigger value="activity" className={SEG_TAB}>Activity</TabsTrigger>
           <TabsTrigger value="library" className={SEG_TAB}>Library</TabsTrigger>
@@ -1019,8 +1429,10 @@ function Profile({ mate, st, showing, polling, tab, setTab }) {
         <Activity mate={mate} st={st} polling={polling} />
       </TabsContent>
       <TabsContent value="library">
+        <WorkSection mate={mate} showing={showing && tab === 'library'} />
         <MemorySection mate={mate} showing={showing && tab === 'library'} />
         <SkillsSection mate={mate} showing={showing && tab === 'library'} />
+        <HistorySection mate={mate} showing={showing && tab === 'library'} />
         <Library mate={mate} st={st} showing={showing && tab === 'library'} />
       </TabsContent>
     </Tabs>
