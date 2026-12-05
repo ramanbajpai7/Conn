@@ -153,6 +153,10 @@ function decide(mode, tool, input) {
     if (browser) return ALLOW;
     // A command on the computer is held to the same rules as one on this
     // machine: the computer has the person's folder mounted read-write.
+    // In Auto this rule is advisory, not a wall: the agent may also type the
+    // same command into the computer's terminal with computer_type, which
+    // Auto allows. The wall is the container (its own home, only the shared
+    // folders, no host credentials) and Ask or Plan for anyone who wants one.
     if (computer === 'computer_exec') {
       const why = riskOf(String(input?.command || ''));
       return why ? ask(why) : ALLOW;
