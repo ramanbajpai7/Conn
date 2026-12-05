@@ -51,8 +51,16 @@ try {
   const view = () => inPage(`document.querySelector('#computer-view')?.innerText || ''`);
   const status = () => inPage(`document.querySelector('[data-slot=computer-status]')?.innerText || ''`);
 
+  // Round 2 (lead's adaptation, assertions unchanged): computers are shared
+  // by default now, and this repro's names and cleanup are per teammate, so
+  // it runs in "a computer for each teammate" mode. A teammate's chat opens
+  // its panel rather than the Screen, so the Screen tab is opened by command.
+  await inPage(`window.conn.settings.set({ computers: { mode: 'each' } })`);
+  const openScreen = () => inMain(`(() => { const win = electron.BrowserWindow.getAllWindows().find((w) => /index\\.html/.test(w.webContents.getURL())); win.webContents.send('app:command', { name: 'screen', open: true }); return 1; })()`);
   ada = (await inPage(`window.conn.teammates.create({ name: 'Ada', dir: ${J(s.project)}, mode: 'auto', computer: true })`)).teammate;
   await inPage(`window.connChat.startTeammate(${J(ada)})`);
+  await sleep(800);
+  await openScreen();
   await until(async () => /Docker is not running/.test(await view()), 15000);
   await theme('dark');
   await snap('verify-unavailable-dark');
@@ -89,6 +97,8 @@ try {
   await sleep(4000);
   await until(() => inPage(`!!document.querySelector('[data-teammate="${ada.id}"]')`), 15000);
   await inPage(`window.connChat.startTeammate(${J(ada)})`).catch(() => {});
+  await sleep(800);
+  await openScreen().catch(() => {});
   await until(async () => /Running|control/.test(await status()), 15000);
   report('bar after reload', await status());
   await snap('verify-after-reload-with-control');
@@ -126,6 +136,7 @@ try {
   if (ada?.id) {
     realDocker('rm', '--force', `conn-computer-${ada.id}`);
     realDocker('volume', 'rm', '--force', `conn-home-${ada.id}`);
+    realDocker('network', 'rm', `conn-net-${ada.id}`);
     report('left in Docker', (realDocker('ps', '-aq', '--filter', `label=conn.teammate=${ada.id}`) || '') + (realDocker('volume', 'ls', '-q', '--filter', `label=conn.teammate=${ada.id}`) || ''));
   }
   cleanupShims();

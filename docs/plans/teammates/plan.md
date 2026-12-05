@@ -32,7 +32,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | Phase | What | State | Where |
 | --- | --- | --- | --- |
 | 1 | Messenger UI and saved teammates | Merged (PR #103, 2026-12-05) | `specs/01-messenger.md` |
-| 2 | Each teammate's computer, with the hosted feel | In progress on `feat/teammate-computer` | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
+| 2 | Each teammate's computer, with the hosted feel | Implemented on `feat/teammate-computer`, awaiting the verifier | `specs/02-computer.md`, `specs/02b-computer-feel.md`, `specs/02-review-findings.md` |
 | 3 | Teammates message each other | Not started | |
 | 4 | Routines and the schedule | Not started | |
 | 5 | Memory and skills | Not started | |
@@ -61,6 +61,22 @@ that make the computer the teammate's workplace.
 
 Done when: every review finding is fixed, the checks and real-Docker repros pass, a separate
 verifier signs off, and the PR shows screenshots of the desktop, side panel, viewer and Library.
+
+Notes from the round-2 implementer (2026-12-05):
+- Main: `src/main/computers.js` has both modes (`settings.computers.mode`, `shared` by default:
+  `conn-computer-shared`, a folder per teammate at `/workspace/<slug>`, an input lock), `settle()`
+  for Computer off and deletes, `busy()` for quit, `sweepOrphans()` by the `conn.owner` label.
+- Permissions: computer Always stays in memory (`computerGrant` in `src/shared/computer-tools.js`:
+  per tool, and per exact command for `computer_exec`); ACP calls count as conn's only by name
+  (`ownTool`/`permissionOf` in `providers/acp-session.js`), never by title.
+- Renderer: `TeammatePanel.jsx` (a `teammate` tab that leads the strip), `ComputerViewer.jsx`,
+  `computer-screen.jsx`, the Library, and Settings' Computer section.
+- Image: tint2 dock, a wallpaper made at build time (`usr/local/lib/conn/wallpaper.py`),
+  xfce4-terminal, Inter.
+- Open: `conn-computer-shared` is one name per machine, so a test run and a real Conn in shared
+  mode would share it; repros run in `each` mode or skip when it exists. Copilot's title-only
+  permission requests are matched to their row by call id; if a Copilot build asks before it
+  sends the row, its conn calls get a card instead of passing straight to the bridge.
 
 ## Phase 3: teammates message each other
 
