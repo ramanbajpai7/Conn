@@ -49,9 +49,28 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
+  --color-ground: hsl(var(--ground));
+  --color-sheet: hsl(var(--sheet));
+  --color-list: hsl(var(--list));
+  --color-raised: hsl(var(--raised));
+  --color-hover: hsl(var(--hover));
+  --color-line: hsl(var(--line));
+  --color-line-2: hsl(var(--line-2));
+  --color-fg: hsl(var(--fg));
+  --color-fg-2: hsl(var(--fg-2));
+  --color-fg-3: hsl(var(--fg-3));
+  --color-brand: hsl(var(--brand));
+  --color-on-brand: hsl(var(--on-brand));
+  --color-tm: hsl(var(--tm));
+  --color-working: hsl(var(--working));
+  --color-needs: hsl(var(--needs));
+  --color-failed: hsl(var(--failed));
+  --color-info: hsl(var(--info));
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: var(--radius-row);
+  --radius-2xl: var(--card-r);
   --font-mono: var(--mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -238,7 +257,7 @@
    selector this app does not use. Point them at the triples in styles.css so
    the rail follows the same theme as everything else. */
 :root {
-  --sidebar: hsl(var(--background));
+  --sidebar: hsl(var(--list));
   --sidebar-foreground: hsl(var(--foreground));
   --sidebar-primary: hsl(var(--primary));
   --sidebar-primary-foreground: hsl(var(--primary-foreground));

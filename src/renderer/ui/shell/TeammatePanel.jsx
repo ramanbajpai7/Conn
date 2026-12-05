@@ -180,7 +180,7 @@ function ComputerCard({ mate, st, polling }) {
   else if (st.state === 'absent') detail = 'It starts the first time it is needed.';
 
   return (
-    <section data-slot="computer-card" data-state={st.state} className="overflow-hidden rounded-xl border bg-card shadow-xs">
+    <section data-slot="computer-card" data-state={st.state} className="overflow-hidden rounded-xl border bg-card">
       <header className="flex h-10 items-center gap-2 border-b px-3">
         <MonitorIcon className="size-3.5 text-muted-foreground" />
         <span className="flex-1 font-medium text-[13px]">Computer</span>

@@ -16,8 +16,8 @@ const SCOPES = {
   user: { label: 'Every folder', note: '~/.claude/settings.json' },
 };
 const KIND = {
-  allow: { word: 'allow', tone: 'text-emerald-600 dark:text-emerald-400' },
-  ask: { word: 'ask', tone: 'text-amber-600 dark:text-amber-400' },
+  allow: { word: 'allow', tone: 'text-working' },
+  ask: { word: 'ask', tone: 'text-needs' },
   deny: { word: 'deny', tone: 'text-destructive' },
 };
 
@@ -84,7 +84,7 @@ export function PermissionRules() {
         {scopes.map((scope) => {
           const rules = state.rules.filter((r) => r.scope === scope);
           return (
-            <div key={scope} className="rounded-xl border bg-card px-4 py-2.5 shadow-xs">
+            <div key={scope} className="rounded-xl border bg-card px-4 py-2.5">
               <div className="flex items-baseline gap-2">
                 <span className="text-[13px] font-medium">{SCOPES[scope].label}</span>
                 <span className="truncate font-mono text-[11px] text-muted-foreground">{SCOPES[scope].note}</span>

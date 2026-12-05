@@ -67,7 +67,7 @@ export function CustomizePage({ section, onSection, onClose, catalog, settings, 
               on={section === id}
               icon={icon}
               label={label}
-              note={id === 'updates' && updatesBehind(updates) && <span className="ml-auto size-2 rounded-full bg-primary" />}
+              note={id === 'updates' && updatesBehind(updates) && <span className="ml-auto size-2 rounded-full bg-info" />}
               onClick={() => onSection(id)} />
           ))}
 
@@ -78,7 +78,7 @@ export function CustomizePage({ section, onSection, onClose, catalog, settings, 
               on={section === id}
               icon={icon}
               label={label}
-              note={updates[id.slice(6)]?.behind && <span className="ml-auto size-2 rounded-full bg-primary" />}
+              note={updates[id.slice(6)]?.behind && <span className="ml-auto size-2 rounded-full bg-info" />}
               onClick={() => onSection(id)} />
           ))}
       </nav>

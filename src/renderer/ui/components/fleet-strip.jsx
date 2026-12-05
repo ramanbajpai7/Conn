@@ -18,7 +18,7 @@ export function FleetStrip({ shells, onShow }) {
         onClick={() => onShow?.(shells[0])}
         title={shells.map(nameOf).join('\n')}
         className="conn-in h-auto shrink-0 gap-2 rounded-full bg-card py-1 pr-2.5 pl-2.5 font-normal">
-        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-working" />
         <span>{shells.length} in the background</span>
       </Button>
     </div>

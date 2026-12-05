@@ -17,6 +17,7 @@ class ControlOverlay {
     this.tab = null;
     this.caption = '';
     this.mode = 'agent';
+    this.look = { theme: 'dark', brand: '' };
   }
 
   #make() {
@@ -32,7 +33,16 @@ class ControlOverlay {
   }
 
   #tell() {
-    if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.send('overlay:state', { caption: this.caption, mode: this.mode });
+    if (this.view && !this.view.webContents.isDestroyed()) {
+      this.view.webContents.send('overlay:state', { caption: this.caption, mode: this.mode, ...this.look });
+    }
+  }
+
+  // The app's resolved theme and brand colour, so the pill matches the window.
+  setLook(look) {
+    if (look.theme === this.look.theme && look.brand === this.look.brand) return;
+    this.look = look;
+    this.#tell();
   }
 
   // Over `tab`, filling `bounds` of `host`. Re-stacked on top each time, because

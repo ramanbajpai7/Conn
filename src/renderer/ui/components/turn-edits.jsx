@@ -10,8 +10,8 @@ const folderOf = (p) => p.slice(0, p.length - nameOf(p).length);
 
 const Counts = ({ added, removed }) => (
   <span className="flex shrink-0 items-center gap-1.5">
-    {added > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{added}</span>}
-    {removed > 0 && <span className="text-rose-600 dark:text-rose-400">-{removed}</span>}
+    {added > 0 && <span className="text-working">+{added}</span>}
+    {removed > 0 && <span className="text-failed">-{removed}</span>}
   </span>
 );
 

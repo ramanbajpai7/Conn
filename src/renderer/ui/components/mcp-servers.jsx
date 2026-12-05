@@ -22,10 +22,10 @@ import { runCommand } from '../../app.js';
 // A server's colour is its connection, and until a chat has run there is no
 // connection to report: what the config says is all anyone knows.
 const STATUS = {
-  connected: ['bg-emerald-500', 'connected'],
-  failed: ['bg-rose-500', 'failed'],
-  'needs-auth': ['bg-amber-500', 'needs sign-in'],
-  pending: ['bg-amber-400', 'connecting'],
+  connected: ['bg-working', 'connected'],
+  failed: ['bg-failed', 'failed'],
+  'needs-auth': ['bg-needs', 'needs sign-in'],
+  pending: ['bg-working/50', 'connecting'],
   disabled: ['bg-muted-foreground/40', 'off'],
   configured: ['bg-muted-foreground/40', 'configured'],
   absent: ['bg-muted-foreground/40', 'not in this chat'],
@@ -70,7 +70,7 @@ function AddServer({ catalog, onDone }) {
   const ready = form.name.trim() && (stdio ? form.command.trim() : form.url.trim());
 
   return (
-    <form onSubmit={submit} className="mb-3 rounded-xl border bg-card p-3 shadow-xs">
+    <form onSubmit={submit} className="mb-3 rounded-xl border bg-card p-3">
       <div className="flex gap-2">
         <Input value={form.name} onChange={set('name')} placeholder="name" className="h-8 flex-1" autoFocus />
         <Select value={form.type} onValueChange={pick('type')}>
@@ -374,7 +374,7 @@ export function Servers({ catalog, query, setQuery }) {
             connects them itself. They are handy and they are also the reason a
             local server offering the same thing can end up unused, so the switch
             lives where the servers are. */}
-        <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 shadow-xs">
+        <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5">
           <Checkbox
             checked={catalog.connectors}
             onCheckedChange={(on) => catalog.setConnectors(on === true)} />

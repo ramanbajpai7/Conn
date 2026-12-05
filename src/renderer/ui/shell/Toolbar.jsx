@@ -156,7 +156,7 @@ function Driver() {
       title="This agent is driving the preview. Click to take it back."
       className="h-auto max-w-[30ch] rounded-full border-ring/30 px-[9px] py-[3px] font-mono text-[11px] font-normal"
       onClick={() => { window.conn.browser.seize?.(tab); setHolder(null); }}>
-      <span className="size-1.5 shrink-0 rounded-full bg-[hsl(var(--success))] motion-safe:animate-pulse" />
+      <span className="size-1.5 shrink-0 rounded-full bg-working motion-safe:animate-pulse" />
       <span className="truncate">{holder.label} is driving</span>
     </Button>
   );
@@ -481,7 +481,7 @@ export function ToolbarActions() {
       <Activity />
       <Driver />
       {/* The app's own controls, gathered on one pill like the cards below. */}
-      <div className="flex items-center gap-0.5 rounded-full border bg-card p-0.5 shadow-xs">
+      <div className="flex items-center gap-0.5 rounded-full border bg-card p-0.5">
         <ViewStrip />
         <Separator orientation="vertical" className="mx-0.5 !h-4" />
         <OpenIn folder={project} />

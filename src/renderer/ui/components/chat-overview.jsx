@@ -147,7 +147,7 @@ const modeOf = ({ fits, collapsed }) => (fits && !collapsed ? 'panel' : 'button'
 // one family of labels.
 const Label = ({ children, count, live }) => (
   <div className="flex h-6 items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground/75">
-    {live && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />}
+    {live && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-working" />}
     {children}
     <span className="tabular-nums">{count}</span>
   </div>
@@ -232,10 +232,10 @@ function Places({ places, onAct }) {
 }
 
 const PR_LOOK = {
-  open: { icon: GitPullRequestIcon, tone: 'text-emerald-600 dark:text-emerald-400', word: 'open' },
+  open: { icon: GitPullRequestIcon, tone: 'text-working', word: 'open' },
   draft: { icon: GitPullRequestDraftIcon, tone: 'text-muted-foreground', word: 'draft' },
   merged: { icon: GitMergeIcon, tone: 'text-violet-600 dark:text-violet-400', word: 'merged' },
-  closed: { icon: GitPullRequestClosedIcon, tone: 'text-rose-600 dark:text-rose-400', word: 'closed' },
+  closed: { icon: GitPullRequestClosedIcon, tone: 'text-failed', word: 'closed' },
 };
 const PR_REFRESH_MS = 60_000;
 
@@ -322,8 +322,8 @@ function Files({ files, total, onAct }) {
             {dir && <span className="min-w-0 truncate text-[11px] text-muted-foreground/60" dir="rtl">{dir}</span>}
           </span>
           <span className="flex shrink-0 gap-1.5 font-mono text-[11px] tabular-nums">
-            {added > 0 && <span className="text-emerald-600 dark:text-emerald-400/80">+{added}</span>}
-            {removed > 0 && <span className="text-rose-600 dark:text-rose-400/80">-{removed}</span>}
+            {added > 0 && <span className="text-working">+{added}</span>}
+            {removed > 0 && <span className="text-failed">-{removed}</span>}
           </span>
         </button>
       ))}
@@ -353,7 +353,7 @@ function Background({ tasks, onAct }) {
         const Icon = task.kind === 'agent' ? BotIcon : SquareTerminalIcon;
         return (
           <button key={task.id} type="button" data-overview-task={task.id} title={task.name} className={ROW} onClick={() => show(task)}>
-            <Icon className={cn(ICON, 'text-emerald-600 opacity-100 dark:text-emerald-400')} />
+            <Icon className={cn(ICON, 'text-working opacity-100')} />
             <span className="min-w-0 flex-1 truncate text-foreground/85">{task.name}</span>
             {task.at && (
               <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/70">{clock(Date.now() - task.at)}</span>

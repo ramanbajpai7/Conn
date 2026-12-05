@@ -74,7 +74,7 @@ function Pill({ mate, control, disabled }) {
       data-control={control || undefined}
       className="pointer-events-auto flex items-center gap-1 rounded-full border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-md">
       <span className={cn('flex items-center gap-1.5 px-3 text-xs', control ? 'font-medium text-foreground' : 'text-muted-foreground')}>
-        <span className={cn('size-1.5 rounded-full', control ? 'bg-primary' : 'bg-[hsl(var(--success))]')} />
+        <span className={cn('size-1.5 rounded-full', control ? 'bg-primary' : 'bg-working')} />
         {control ? 'You have control' : 'Watching'}
       </span>
       {control ? (

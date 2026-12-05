@@ -22,7 +22,7 @@ export function TestSummary({ run }) {
 }
 
 const MARK = {
-  passed: <CheckIcon className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />,
+  passed: <CheckIcon className="size-3 shrink-0 text-working" />,
   failed: <XIcon className="size-3 shrink-0 text-destructive" />,
   skipped: <MinusIcon className="size-3 shrink-0 text-muted-foreground/60" />,
 };

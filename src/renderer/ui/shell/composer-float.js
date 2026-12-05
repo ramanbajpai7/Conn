@@ -98,7 +98,7 @@ function openFloat() {
   }
   doc.head.append(Object.assign(doc.createElement('style'), { textContent: OWN_STYLE }));
 
-  // Theme, scheme and chat text size all live on <html>.
+  // Theme, accent and chat text size all live on <html>.
   const html = doc.documentElement;
   const mirror = () => {
     for (const { name } of [...html.attributes]) if (!document.documentElement.hasAttribute(name)) html.removeAttribute(name);

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
@@ -59,6 +59,7 @@ const { takesInstructions, splitInstructions } = require('../shared/teammate');
 const { isMode, normalizeMode, decide } = require('./modes');
 const { createChatPrefs } = require('./chat-prefs');
 const { reuseLive } = require('../shared/run-choice');
+const { accentHex } = require('../shared/accents');
 const { ensurePrivateDir } = require('./private-dir');
 const { createUsageLedger } = require('./usage-ledger');
 const { createUsageHistory } = require('./usage-history');
@@ -219,6 +220,19 @@ function leaseFor(tab) {
 // One per window that can show a page: the box in the main window, and the
 // browser's own window when the page has been moved out.
 const overlays = { box: new ControlOverlay(), popout: new ControlOverlay() };
+// The overlay is its own document, so it is told the theme the window
+// resolved to. nativeTheme is what the window's prefers-color-scheme reads.
+function overlayLook() {
+  const { theme: pref, accent } = settings.get('appearance');
+  const theme = pref === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : pref;
+  return { theme, brand: accentHex(accent, theme) };
+}
+const restyleOverlays = () => { for (const o of Object.values(overlays)) o.setLook(overlayLook()); };
+settings.on('changed', restyleOverlays);
+app.whenReady().then(() => {
+  restyleOverlays();
+  nativeTheme.on('updated', restyleOverlays);
+});
 // The chat box over a full-width page, above the page and its overlay.
 const composerFloat = new ComposerFloat();
 
@@ -730,7 +744,7 @@ function detachBrowser(tab) {
       height: Math.max(480, Math.round(h * 0.85)),
       minWidth: 320,
       minHeight: 240,
-      backgroundColor: '#141414',
+      backgroundColor: '#141415',
       icon: iconPath(),
       autoHideMenuBar: true,
       title: 'Browser · Conn',
@@ -1812,7 +1826,7 @@ async function createWindow() {
        way, and below it there is nothing left to show. */
     minWidth: 800,
     minHeight: 520,
-    backgroundColor: '#141414',
+    backgroundColor: '#0b0b0c',
     icon: iconPath(),
     title: `${path.basename(focusedCwd())} · Conn`,
     // The window draws its own title bar: the menu, the folder, the view tabs

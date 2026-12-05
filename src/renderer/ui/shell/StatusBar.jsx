@@ -25,7 +25,7 @@ export default function StatusBar() {
     <footer
       id="status"
       aria-label="Application status"
-      className="flex h-9 shrink-0 items-center gap-3 border-t border-border/60 bg-[var(--ground)] px-3 text-xs text-muted-foreground">
+      className="flex h-9 shrink-0 items-center gap-3 border-t border-border/60 bg-ground px-3 text-xs text-muted-foreground">
       <div className="flex min-w-0 flex-1 items-center gap-2" role="status" aria-live="polite">
         <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${state.loading ? 'animate-spin motion-reduce:animate-none' : ''} ${state.error ? 'text-destructive' : ''}`} />
         <span className="shrink-0">{label}</span>

@@ -227,7 +227,7 @@ function TurnClock({ since }) {
 
   return (
     <span className="conn-in ml-3 flex items-center gap-1.5 text-muted-foreground text-xs">
-      <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+      <span className="size-1.5 animate-pulse rounded-full bg-working" />
       working
       {since > 0 && <span className="font-mono tabular-nums">{clock(Date.now() - since)}</span>}
     </span>
@@ -1533,8 +1533,8 @@ function Item({ item, agent, mark, calls }) {
             <>
               {mark && <PermMark perm={mark} />}
               <span className="flex items-center gap-1.5 font-mono text-xs">
-                {added > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{added}</span>}
-                {removed > 0 && <span className="text-rose-600 dark:text-rose-400">-{removed}</span>}
+                {added > 0 && <span className="text-working">+{added}</span>}
+                {removed > 0 && <span className="text-failed">-{removed}</span>}
               </span>
             </>
           )}>
@@ -1664,7 +1664,7 @@ function Item({ item, agent, mark, calls }) {
           e.preventDefault();
           onDecide(item.id, verdict);
         }}
-        className="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 shadow-xs">
+        className="rounded-xl border border-needs/30 bg-needs/[0.07] px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {/* Which agent is stuck on this. Without it a subagent's request
               reads as though the main thread asked. */}
@@ -1675,7 +1675,7 @@ function Item({ item, agent, mark, calls }) {
               title="Show the agent that asked"
               onClick={(e) => e.currentTarget.ownerDocument.getElementById(`row-${item.agent.toolUseId}`)
                 ?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
-              className="h-auto rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-amber-700 dark:text-amber-500">
+              className="h-auto rounded bg-needs/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-needs">
               {item.agent.label}
             </Button>
           )}
@@ -1689,7 +1689,7 @@ function Item({ item, agent, mark, calls }) {
           )}
           {/* Why this one stopped when the mode lets other calls through. */}
           {item.reason && (
-            <span className="text-amber-700 text-xs dark:text-amber-500/90">{item.reason}</span>
+            <span className="text-needs text-xs">{item.reason}</span>
           )}
           <div className="ml-auto flex gap-1.5">
             {/* Focus lands here from a script, which Chromium leaves without a

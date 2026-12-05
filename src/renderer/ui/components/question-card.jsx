@@ -99,7 +99,7 @@ export function QuestionCard({ input, titleId, onAnswer, onSkip }) {
   ));
 
   return (
-    <div className="rounded-xl border bg-card px-4 py-3 shadow-xs">
+    <div className="rounded-xl border bg-card px-4 py-3">
       <div className="flex items-center gap-2 text-muted-foreground text-xs">
         <MessageCircleQuestionIcon className="size-3.5" />
         <span id={titleId}>The agent is asking</span>

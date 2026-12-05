@@ -27,7 +27,7 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useTheme } from '@/hooks/use-theme';
 import { sizeLabel } from '@/lib/attachments';
-import { DEFAULT_SCHEME, SCHEMES } from '@/lib/themes';
+import { ACCENTS, accentOf, accentHex } from '../../../shared/accents.js';
 import { VISIBILITY } from '@/lib/model-visibility';
 import { ProviderLogo } from '@/components/provider-logo';
 import { cn } from '@/lib/utils';
@@ -88,7 +88,7 @@ function Section({ title, icon, note, children }) {
     <div className="mb-9">
       <h3 className="flex items-center gap-2 font-medium text-base">{icon}{title}</h3>
       {note && <p className="mt-1.5 text-[13px] text-muted-foreground leading-relaxed">{note}</p>}
-      <FieldGroup className="mt-3 gap-0 divide-y divide-border/60 rounded-xl border bg-card px-4 shadow-xs">{children}</FieldGroup>
+      <FieldGroup className="mt-3 gap-0 divide-y divide-border/60 rounded-xl border bg-card px-4">{children}</FieldGroup>
     </div>
   );
 }
@@ -116,78 +116,11 @@ const Mono = ({ children, title }) => (
   <span className="truncate font-mono text-[13px] text-muted-foreground" title={title || children}>{children}</span>
 );
 
-// The palette is painted on the preview only. Putting data-scheme on the
-// button itself made Brutalist's thick border and Glass's ground look like
-// the selection chrome.
-//
-// items-stretch is not optional: Chromium gives every <button> a default of
-// align-items: flex-start, which shrank the preview and the caption to the
-// width of their contents and left a strip of picture beside empty card.
-function SchemeTile({ id, label, note, mode, active, onPick }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={() => onPick(id)}
-      className={cn(
-        'group/tile relative flex flex-col items-stretch overflow-hidden rounded-xl border bg-card text-left shadow-xs transition',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-        active
-          ? 'border-primary ring-2 ring-primary/30'
-          : 'border-border hover:border-foreground/25 hover:shadow-sm',
-      )}>
-      <SchemePreview id={id} mode={mode} />
-      {active && (
-        <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-          <CheckIcon className="size-3" strokeWidth={3} />
-        </span>
-      )}
-      <div className="border-t px-3 py-2.5">
-        <div className="text-[13px] font-medium text-foreground">{label}</div>
-        <div className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground">{note}</div>
-      </div>
-    </button>
-  );
-}
-
-/* A small window in the scheme's own colours and corners: the rail with the
-   open chat picked out, a question and a reply, the composer's send button in
-   the accent, and a shell line along the bottom. */
-function SchemePreview({ id, mode }) {
-  return (
-    <div data-scheme={id} data-theme={mode} aria-hidden="true" className="bg-background">
-      <div className="flex h-28 gap-1.5 p-1.5">
-        <div className="flex w-1/4 flex-col gap-1 rounded-md border bg-sidebar p-1.5">
-          <div className="h-1.5 w-3/4 rounded-full bg-foreground/20" />
-          <div className="mt-1 h-3 rounded-sm bg-sidebar-accent" />
-          <div className="h-1.5 w-4/5 rounded-full bg-foreground/12" />
-          <div className="h-1.5 w-3/5 rounded-full bg-foreground/12" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-card">
-          <div className="flex flex-1 flex-col gap-1.5 p-2">
-            <div className="ml-auto h-3 w-2/5 rounded-md bg-muted" />
-            <div className="h-1.5 w-11/12 rounded-full bg-foreground/25" />
-            <div className="h-1.5 w-3/4 rounded-full bg-foreground/15" />
-            <div className="mt-auto flex items-center gap-1.5 rounded-md border px-1.5 py-1">
-              <div className="h-1.5 flex-1 rounded-full bg-foreground/10" />
-              <div className="size-3 rounded-full bg-primary" />
-            </div>
-          </div>
-          <div className="flex h-4 items-center gap-1.5 bg-[var(--term-bg)] px-2">
-            <span className="size-1.5 rounded-full bg-[var(--term-cursor)]" />
-            <span className="h-1 w-1/3 rounded-full bg-[var(--term-dim)]" />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Appearance({ settings, set }) {
   const a = settings.appearance;
-  // 'system' is a preference, not a colour, and the swatches have to be painted
-  // in the one it currently means.
+  // Orange has a light and a dark shade; the swatch shows the one on screen.
   const { resolved } = useTheme();
+  const current = accentOf(a.accent).id;
 
   return (
     <Section title="Appearance">
@@ -197,26 +130,26 @@ function Appearance({ settings, set }) {
           options={THEMES}
           onChange={(theme) => set({ appearance: { theme } })} />
       </Row>
-      <Field className="gap-3 py-4">
-        <FieldContent>
-          <FieldLabel>Style</FieldLabel>
-          <FieldDescription>
-            Colours, corners and surfaces for the whole window. Light or dark is the switch above.
-          </FieldDescription>
-        </FieldContent>
-        <div className="grid grid-cols-2 gap-3 @2xl/field-group:grid-cols-3">
-          {SCHEMES.map(([id, label, note]) => (
-            <SchemeTile
+      <Row label="Accent" hint="Primary buttons, links and focus rings.">
+        <div role="radiogroup" aria-label="Accent" className="flex items-center gap-2">
+          {ACCENTS.map(({ id, label }) => (
+            <button
               key={id}
-              id={id}
-              label={label}
-              note={note}
-              mode={resolved}
-              active={(a.scheme || DEFAULT_SCHEME) === id}
-              onPick={(scheme) => set({ appearance: { scheme } })} />
+              type="button"
+              role="radio"
+              aria-checked={current === id}
+              aria-label={label}
+              title={label}
+              onClick={() => set({ appearance: { accent: id } })}
+              style={{ '--swatch': accentHex(id, resolved) }}
+              className={cn(
+                'size-5 rounded-full bg-[var(--swatch)] transition-transform hover:scale-110',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                current === id && 'ring-2 ring-[var(--swatch)] ring-offset-2 ring-offset-card',
+              )} />
           ))}
         </div>
-      </Field>
+      </Row>
       <Row
         label="Interface size"
         hint="Scales the whole shell. The preview keeps the page's own zoom.">
@@ -575,7 +508,7 @@ function ModelList({ provider, settings, set, agent, installed }) {
 }
 
 const DEFAULT_STACK = '"JetBrainsMono Nerd Font Mono", "JetBrainsMono NFM", "FiraCode Nerd Font Mono", ui-monospace, "Cascadia Code", monospace';
-const DEFAULT_SANS = 'ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif';
+const DEFAULT_SANS = '"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif';
 
 // Faces worth offering if the machine has them. Listing a font nobody has
 // installed gets you a dropdown of choices that all render identically, so
@@ -654,7 +587,7 @@ function ChatPrefs({ settings, set }) {
           <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectGroup>
-              <SelectItem value={DEFAULT_SANS}>System default</SelectItem>
+              <SelectItem value={DEFAULT_SANS}>Inter (default)</SelectItem>
               {sans.map((f) => (
                 <SelectItem key={f} value={`"${f}", ${DEFAULT_SANS}`}>{f}</SelectItem>
               ))}
@@ -1166,7 +1099,7 @@ function ComputerPrefs({ settings, set }) {
             <FieldContent className="min-w-0">
               <FieldLabel className="truncate">{row.name}</FieldLabel>
               <FieldDescription className="flex items-center gap-1.5">
-                <span className={cn('size-1.5 rounded-full bg-muted-foreground/40', row.state === 'running' && 'bg-[hsl(var(--success))]', UP.includes(row.state) && row.state !== 'running' && 'bg-amber-500')} />
+                <span className={cn('size-1.5 rounded-full bg-muted-foreground/40', row.state === 'running' && 'bg-working', UP.includes(row.state) && row.state !== 'running' && 'bg-needs')} />
                 {STATE_WORD[row.state] || row.state}
                 {row.size != null && ` · ${bytesLabel(row.size)}`}
                 {row.computer !== 'shared' && mode === 'shared' && ' · not used while the team shares one'}

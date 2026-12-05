@@ -16,8 +16,8 @@ function trimContext(rows, keep = 3) {
 }
 
 const ROW = {
-  '+': 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  '-': 'bg-rose-500/10 text-rose-700 dark:text-rose-300',
+  '+': 'bg-working/10 text-working',
+  '-': 'bg-failed/10 text-failed',
   ' ': 'text-muted-foreground',
   '~': 'text-muted-foreground/50 select-none',
 };

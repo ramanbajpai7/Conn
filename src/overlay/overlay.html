@@ -4,6 +4,30 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
 <style>
+  /* A separate document from the app, so it carries its own copy of the
+     palette's floating surface. Main sends the theme and the brand colour. */
+  :root {
+    --surface: rgb(28 28 30 / .92);
+    --edge: #2e2e31;
+    --text: #a1a1a6;
+    --strong: #ededed;
+    --on-strong: #141415;
+    --brand: #ff5a1f;
+    --float: 0 12px 32px rgb(0 0 0 / .45);
+    --float-tight: 0 2px 6px rgb(0 0 0 / .28);
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --surface: rgb(255 255 255 / .94);
+    --edge: #e6e6e3;
+    --text: #5f5f64;
+    --strong: #18181a;
+    --on-strong: #ffffff;
+    --brand: #f04d12;
+    --float: 0 12px 32px rgb(20 20 20 / .14);
+    --float-tight: 0 2px 6px rgb(20 20 20 / .14);
+    color-scheme: light;
+  }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
   body {
     font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -11,13 +35,13 @@
   }
   /* While the agent drives, the page is shown as it is: no veil over it.
      A thin edge is all that says it is not yours to touch right now. */
-  body[data-mode="agent"] { box-shadow: inset 0 0 0 1px rgba(181, 140, 246, 0.45); }
+  body[data-mode="agent"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent); }
   .bar {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
     display: flex; align-items: center; gap: 10px;
     padding: 6px 6px 6px 14px; border-radius: 999px;
-    background: rgba(23, 23, 27, 0.88); color: #c9c9d1;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    background: var(--surface); color: var(--text);
+    box-shadow: var(--float), inset 0 0 0 1px var(--edge);
     backdrop-filter: blur(8px); white-space: nowrap;
     transition: opacity 160ms ease-out, translate 160ms ease-out;
   }
@@ -28,17 +52,17 @@
   /* Its shadow is kept inside the view, or the view's edge shows as a box. */
   body[data-mode="human"] .bar {
     bottom: auto; top: 50%; transform: translate(-50%, -50%);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    box-shadow: var(--float-tight), inset 0 0 0 1px var(--edge);
   }
   .who { max-width: 38ch; overflow: hidden; text-overflow: ellipsis; }
   button {
     display: inline-flex; align-items: center; gap: 6px;
     border: 0; border-radius: 999px; padding: 7px 12px;
-    background: #f4f4f5; color: #18181b; font: 600 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--strong); color: var(--on-strong); font: 500 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
     cursor: pointer;
   }
-  button:hover { background: #ffffff; }
-  button:focus-visible { outline: 2px solid #b58cf6; outline-offset: 2px; }
+  button:hover { background: color-mix(in srgb, var(--strong) 88%, var(--on-strong)); }
+  button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   button[hidden] { display: none; }
   svg { width: 14px; height: 14px; flex: none; }
   .nudge { animation: nudge 360ms ease-out; }

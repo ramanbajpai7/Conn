@@ -196,5 +196,6 @@ Each step is one PR to main, and Conn works after each. Phases build on the prev
 
 | Step | State | Where |
 | --- | --- | --- |
-| R0 | Plan and prototype ready for review (`prototype/index.html`, open in any browser) | `docs/plans/redesign/`, branch `design/redesign` |
-| R1–R7 | Not started | |
+| R0 | Merged (PR #107, 2026-12-05) | `docs/plans/redesign/` |
+| R1 | In review: palette, Inter, radii, accent setting, schemes retired, overlay themed | branch `feat/redesign-r1-foundations` |
+| R2–R7 | Not started | |

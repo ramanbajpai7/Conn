@@ -347,8 +347,8 @@ const GROUP_LABEL = 'h-8 font-normal text-[12px] text-muted-foreground';
 const GROUP_ACTION = 'top-3 text-sidebar-foreground/60 hover:text-sidebar-foreground [&>svg]:size-3.5';
 
 const LINE_TONE = {
-  working: 'text-[hsl(var(--success))]/85',
-  waiting: 'text-amber-700/85 dark:text-amber-500/85',
+  working: 'text-working/85',
+  waiting: 'text-needs/85',
   finished: 'text-muted-foreground',
 };
 
@@ -383,11 +383,11 @@ function Row({ chat, current, onDelete, onRename }) {
             onClick={() => window.connChat?.open(chat)}>
             <span className="flex h-lh w-3.5 shrink-0 items-center justify-center">
               {working ? (
-                <LoaderCircleIcon className="size-3.5 animate-spin text-[hsl(var(--success))]" />
+                <LoaderCircleIcon className="size-3.5 animate-spin text-working" />
               ) : activity.state === 'finished' ? (
                 <span data-slot="finished-dot" aria-hidden className="size-2 rounded-full bg-[hsl(var(--token-conn))]" />
               ) : activity.state === 'waiting' ? (
-                <span aria-hidden className="size-2 rounded-full bg-amber-500" />
+                <span aria-hidden className="size-2 rounded-full bg-needs" />
               ) : pinned ? (
                 <PinIcon className="size-3.5 text-muted-foreground" />
               ) : done ? (
@@ -413,8 +413,8 @@ function Row({ chat, current, onDelete, onRename }) {
                       variant="secondary"
                       className={cn(
                         'shrink-0 px-1.5 py-0 text-[10px]',
-                        badge.tone === 'wait' && 'bg-amber-500/15 text-amber-700 dark:text-amber-500',
-                        badge.tone === 'busy' && 'bg-[hsl(var(--success))]/15 text-[hsl(var(--success))]',
+                        badge.tone === 'wait' && 'bg-needs/15 text-needs',
+                        badge.tone === 'busy' && 'bg-working/15 text-working',
                       )}>
                       {badge.label}
                     </Badge>
@@ -440,7 +440,7 @@ function Row({ chat, current, onDelete, onRename }) {
           {saved && (
             <SidebarMenuAction
               showOnHover
-              className={cn('right-7 hover:text-[hsl(var(--success))]', tall && TALL_ACTION)}
+              className={cn('right-7 hover:text-working', tall && TALL_ACTION)}
               title={done ? 'Move back to the list' : 'Mark completed'}
               aria-label={`${done ? 'Move back' : 'Mark completed'}: ${chat.title}`}
               onClick={(e) => { e.stopPropagation(); markDone(chat, !done); }}>
@@ -1065,7 +1065,7 @@ export default function Rail() {
               <span
                 data-slot="board-needs"
                 title={`${needs} ${needs === 1 ? 'chat needs' : 'chats need'} you`}
-                className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-[10px] leading-4 font-medium text-white tabular-nums">
+                className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-needs px-1 text-center text-[10px] leading-4 font-medium text-ground tabular-nums">
                 {needs}
               </span>
             )}

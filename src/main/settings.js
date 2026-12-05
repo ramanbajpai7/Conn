@@ -12,13 +12,14 @@ const { EventEmitter } = require('events');
 const { DIR } = require('./projects');
 const { defaultKeybindings } = require('../shared/keybindings');
 const { DEFAULT_ENGINE } = require('../shared/search-engines');
+const { ACCENTS, DEFAULT_ACCENT } = require('../shared/accents');
 
 const FILE = path.join(DIR, 'settings.json');
 
 const DEFAULTS = {
   appearance: {
-    theme: 'system',        // system | light | dark
-    scheme: 'zinc',         // which palette that light or dark is made of
+    theme: 'dark',          // system | light | dark
+    accent: DEFAULT_ACCENT, // see shared/accents.js
     zoom: 1,
   },
   terminal: {
@@ -29,7 +30,7 @@ const DEFAULTS = {
   // toolbar or the terminal. 13 is what the window has always drawn it at.
   chat: {
     fontSize: 13,
-    fontFamily: 'ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif',
+    fontFamily: '"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif',
   },
   agent: {
     model: '',              // empty means whatever the CLI picks
@@ -147,6 +148,10 @@ const DEFAULTS = {
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
+// The chat font's default before the UI face was Inter. Every write saves the
+// whole tree, so files carry it even for people who never picked a font.
+const OLD_CHAT_SANS = 'ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif';
+
 // One level deep is all this file is. A section in the file that is no longer a
 // section here is dropped, and a key the defaults do not have is ignored, so an
 // old file cannot smuggle junk into a new build.
@@ -176,6 +181,8 @@ function normalize(raw) {
   // like any unknown key so the new default reaches them.
   const given = raw.keybindings;
   if (typeof given?.stop === 'string' && given.stop && given.stopTurn === undefined) out.keybindings.stopTurn = given.stop;
+  if (!ACCENTS.some((a) => a.id === out.appearance.accent)) out.appearance.accent = DEFAULT_ACCENT;
+  if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;
   const shown = out.opencode.shown;
   out.opencode.shown = Array.isArray(shown) ? shown.filter((v) => typeof v === 'string' && v) : null;
   return out;
