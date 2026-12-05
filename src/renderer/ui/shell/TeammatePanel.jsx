@@ -525,7 +525,10 @@ export default function TeammatePanel() {
 
   return (
     <div id="teammate-panel" data-slot="teammate-panel" className="flex h-full min-h-0 flex-col" hidden={!showing || undefined}>
-      {mate ? (
+      {/* Drawn only while it is the tab in front: a hidden panel's own
+          Activity | Library tabs would otherwise sit in the column's DOM as
+          if they were the strip's, in chats that never opened it. */}
+      {!top ? null : mate ? (
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <div className="flex shrink-0 flex-col gap-3 px-4 pt-4">
             <div className="flex items-center gap-3">
