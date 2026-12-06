@@ -41,6 +41,8 @@ The instance has one open project, `shop`, a copy of `fixtures/shop` that is als
 - `--xvfb` runs the window on a hidden X display, so nothing appears on the person's screen. Rendering is in software, and screenshots look the same as from a normal boot. Use it when you run many instances.
 - `--root <checkout>` boots a different checkout, such as a trunk worktree, with this same driver.
 - `--claude` runs Conn's real Claude session and the claude CLI from your PATH, pointed at `claude-api.mjs` in this folder. No account is used. See A real Claude turn.
+- `--onboarding` opens on first-run setup, the way a new install does. Without it the throwaway HOME's settings mark setup done, so a run starts at the app.
+- `--no-agents` leaves the folders under your real home off PATH, where every agent CLI installs, so Conn finds none (setup's empty agent step). The throwaway HOME has no CLI accounts either way: a CLI it finds shows as installed and not signed in.
 
 For a one-shot check, `node .claude/skills/verify/drive.mjs --smoke` boots, saves a screenshot of the empty chat, stops, and prints the `ready` line and `png <path>`.
 

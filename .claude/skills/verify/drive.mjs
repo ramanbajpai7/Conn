@@ -239,7 +239,7 @@ async function claudeApi(s) {
   };
 }
 
-export async function boot({ root = ROOT, xvfb = false, claude = false } = {}) {
+export async function boot({ root = ROOT, xvfb = false, claude = false, onboarding = false, noAgents = false } = {}) {
   if (!fs.existsSync(path.join(root, 'build', 'renderer', 'index.html'))) throw new Error('no renderer build: run `npx vite build` first');
   const began = Date.now();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'conn-verify-'));
@@ -254,6 +254,9 @@ export async function boot({ root = ROOT, xvfb = false, claude = false } = {}) {
   fs.writeFileSync(path.join(s.home, '.conn', 'open-projects.json'), J([s.project]));
   // An empty HOME sends zsh into its first-run menu, which would eat what a terminal is typed.
   fs.writeFileSync(path.join(s.home, '.zshrc'), '');
+  // A fresh HOME is a new install, and a new install opens on first-run setup.
+  // Runs that are not about setup start past it; --onboarding leaves it on.
+  if (!onboarding) fs.writeFileSync(path.join(s.home, '.conn', 'settings.json'), J({ onboarding: { done: true, step: 0, version: 1 } }));
 
   const electron = createRequire(path.join(root, 'package.json'))('electron');
   const args = [
@@ -263,6 +266,9 @@ export async function boot({ root = ROOT, xvfb = false, claude = false } = {}) {
   const [cmd, argv] = xvfb ? ['xvfb-run', ['-a', '-s', '-screen 0 1600x1000x24', electron, ...args]] : [electron, args];
   const env = { ...process.env, HOME: s.home, CONN_CWD: s.project };
   delete env.ELECTRON_RUN_AS_NODE;
+  // Every agent CLI installs under the real home, so leaving those folders off
+  // PATH is a machine with none of them: setup's empty agent step.
+  if (noAgents) env.PATH = (env.PATH || '').split(path.delimiter).filter((d) => d && !d.startsWith(os.homedir())).join(path.delimiter);
   if (claude) {
     for (const k of Object.keys(env)) if (/^(CLAUDE|ANTHROPIC)/.test(k)) delete env[k];
     Object.assign(env, await claudeApi(s));
@@ -776,7 +782,7 @@ const stdin = async () => { let t = ''; for await (const c of process.stdin) t +
 
 const COMMANDS = {
   async boot({ flags }) {
-    const s = await boot({ xvfb: !!flags.xvfb, claude: !!flags.claude, ...(flags.root && { root: path.resolve(flags.root) }) });
+    const s = await boot({ xvfb: !!flags.xvfb, claude: !!flags.claude, onboarding: !!flags.onboarding, noAgents: !!flags['no-agents'], ...(flags.root && { root: path.resolve(flags.root) }) });
     console.log(`ready inspect=${s.inspect} cdp=${s.cdp} boot=${s.bootMs}ms\nsession ${s.dir}\nproject ${s.project}`);
   },
   async doctor({ s, flags }) {

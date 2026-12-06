@@ -135,7 +135,7 @@ function applyTheme() {
 // The light theme's values are hsl() over the page's own variables. A probe
 // element turns each into rgb(), which xterm parses without a canvas. A bright
 // colour the theme leaves unset keeps xterm's default.
-function termTheme() {
+export function termTheme() {
   const style = getComputedStyle(document.documentElement);
   const probe = document.createElement('i');
   document.body.append(probe);
@@ -840,6 +840,8 @@ export function runCommand(name, arg) {
     case 'schedule': return window.connChat?.schedule?.(arg);
     // Home: the team at a glance, the spaces rail's first item.
     case 'home': return window.connChat?.teamHome?.(arg);
+    // First-run setup, again (specs/08-onboarding.md).
+    case 'setup': return window.connOnboarding?.open();
     case 'newRoutine': return window.connChat?.newRoutine?.();
     case 'pauseRoutines': return window.connChat?.pauseRoutines?.();
     // Memory (teammates phase 5): review the chat on screen now, and open a

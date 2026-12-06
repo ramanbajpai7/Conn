@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld('conn', {
     hold: (dirs) => ipcRenderer.invoke('pipelines:hold', { dirs }),
   },
 
+  // First-run setup (specs/08-onboarding.md).
+  onboarding: {
+    recentRepos: () => ipcRenderer.invoke('onboarding:recentRepos'),
+  },
   project: {
     info: () => ipcRenderer.invoke('project:info'),
     // No dir means "ask with the system folder picker".

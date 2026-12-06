@@ -44,8 +44,11 @@ const BODIES = {
   slash: { d: 'M13 26c0-12 8-20 19-20s19 8 19 20v14c0 12-8 20-19 20s-19-8-19-20Z', top: 6, rot: 12 },
   sun: { d: scallop(32, 33, 23, 6, 10), top: 5 },
   stack: { d: 'M8 16c0-5 3-8 8-8h32c5 0 8 3 8 8v34c0 7-4 10-10 10H18c-6 0-10-3-10-10Z', top: 8 },
+  // Conn's own bot, first-run setup's guide: a chat bubble, tail and all. Not
+  // one of the marks, so no teammate wears it.
+  guide: { d: 'M16 8h32c6 0 10 4 10 10v26c0 6-4 10-10 10h-1c1 3 3 6 6 8-5 0-10-2-13-8H16c-6 0-10-4-10-10V18c0-6 4-10 10-10Z', top: 8 },
 };
-export const BOT_MARKS = Object.keys(BODIES);
+export const BOT_MARKS = Object.keys(BODIES).filter((m) => m !== 'guide');
 
 const MOUTHS = {
   idle: 'M28 42.5q4 3.6 8 0',
@@ -74,9 +77,10 @@ const awake = () => document.visibilityState === 'visible' && document.hasFocus(
  * `mark` picks the body and `hex` fills it. `size` is the square it sits in,
  * in px. `full` draws the feet, antenna, mouth and cheeks (on by default from
  * 40px); `lively` lets it hop and walk (on by default from 56px); `still`
- * stops it moving at all (the editor's pickers).
+ * stops it moving at all (the editor's pickers). `cue` plays one move when
+ * it changes: "hop", or "hop:3" to play the same move again for a new reason.
  */
-export function TeammateBot({ mark, hex, size = 32, state = 'idle', full, lively, still = false, className }) {
+export function TeammateBot({ mark, hex, size = 32, state = 'idle', full, lively, still = false, cue, className }) {
   const id = useId().replace(/:/g, '');
   const ref = useRef(null);
   const timer = useRef(0);
@@ -92,6 +96,12 @@ export function TeammateBot({ mark, hex, size = 32, state = 'idle', full, lively
     clearTimeout(timer.current);
     timer.current = setTimeout(() => { if (ref.current) delete ref.current.dataset.move; }, MOVES[move] || 600);
   }, []);
+
+  useEffect(() => {
+    if (!cue || still) return undefined;
+    const t = setTimeout(() => play(String(cue).split(':')[0]), 60);
+    return () => clearTimeout(t);
+  }, [cue, still, play]);
 
   useEffect(() => {
     if (still || reduced()) return undefined;

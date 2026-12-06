@@ -1,6 +1,6 @@
 # 08 — First-run onboarding
 
-Status: settled 2026-12-06. Covers audit items 13 (first-run onboarding) and 14 (teammate
+Status: settled 2026-12-06. PR 1 (frame and the setup steps) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
 templates) from `docs/plans/ui-pass/audit.md`, PR 4 of that plan.
 
 ## Why
