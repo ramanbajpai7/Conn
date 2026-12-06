@@ -38,7 +38,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
 | 5b | Recall: full history kept, searched locally, sessions kept small | Merged (PR #118, 2026-12-06) | `specs/05b-recall.md`, `research/` |
 | 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | In review: built and driven | `specs/06-conn-skills.md` |
-| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Home and Profile next | `docs/plans/ui-pass/` |
+| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Pass 2 (Home) in review: Home space, teammate card, background indicator; Profile next | `docs/plans/ui-pass/` |
 | 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | Not started | |
 | 8 | Bot mode: teammates use only Conn's tools, apps and skills, not the CLI's own | Not started | |
 | 9 | Marketplace: Conn apps, skills, plugins and bot templates | Not started | |
