@@ -10,8 +10,8 @@
    you; this page is the record, the place a run is looked up afterwards. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  CalendarClockIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CircleIcon, EllipsisIcon, LoaderCircleIcon,
-  PauseIcon, PlayIcon, PlusIcon, TriangleAlertIcon, XIcon,
+  CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon, CircleIcon, EllipsisIcon,
+  PauseIcon, PlayIcon, PlusIcon, XIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Switch } from '@/components/ui/switch';
@@ -30,39 +30,20 @@ import { setPage } from '../shell/board-store';
 import { openRun } from '../shell/team-jump';
 import { getTeammatesVersion, subscribeTeammates, teammateById } from '../shell/teammates-store.js';
 import {
-  getRoutinesVersion, loadHistory, loadRoutines, markMissedSeen, moveWeek, openRoutineDialog, pauseRoutines, pick,
+  closeRoutineEditor, editRoutine, getRoutinesVersion, loadHistory, loadRoutines, markMissedSeen, moveWeek, openRoutineDialog, pauseRoutines, pick,
   removeRoutine, routineById, routinesState, runNow, setRoutineOn, skipRun, startRoutines, subscribeRoutines, thisWeek,
 } from '../shell/routines-store';
 import { foldHistory, localZone, soon, when, zoneOf } from '../../../shared/routine.js';
 import { colorOf, hexOf } from '../../../shared/teammate.js';
 import { usePageEscape } from './board-page';
+import { STATE_TONE, STATE_WORD, StateChip, StateMark } from './routine-run-status';
+import { RoutinePanel } from './routine-panel';
 
-const HOUR_PX = 44;
+const HOUR_PX = 68;
+const BLOCK_PX = 32;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Blocks in one hour of one day before the rest fold into "+N".
 const PER_HOUR = 2;
-
-// What a run's state is called on this page.
-const STATE_WORD = {
-  queued: 'Waiting for the chat to be free',
-  running: 'Running',
-  waiting: 'Waiting for you',
-  done: 'Done',
-  failed: 'Failed',
-  stopped: 'Stopped',
-  skipped: 'Skipped',
-  missed: 'Missed',
-};
-const STATE_TONE = {
-  queued: 'text-fg-2',
-  running: 'text-working',
-  waiting: 'text-needs',
-  done: 'text-working',
-  failed: 'text-failed',
-  stopped: 'text-fg-3',
-  skipped: 'text-fg-3',
-  missed: 'text-fg-3',
-};
 
 const zoneOfRoutine = (r) => (r ? zoneOf(r.schedule?.timezone) : localZone());
 const dueMs = (run) => (run?.due ? Date.parse(run.due) : run?.startedAt || run?.at || 0);
@@ -74,25 +55,6 @@ function duration(run) {
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
-
-function StateMark({ state, className }) {
-  const c = cn('size-3 shrink-0', className);
-  if (state === 'done') return <CheckIcon className={cn(c, 'text-working')} />;
-  if (state === 'failed') return <XIcon className={cn(c, 'text-failed')} />;
-  if (state === 'waiting') return <TriangleAlertIcon className={cn(c, 'text-needs')} />;
-  if (state === 'running' || state === 'queued') return <LoaderCircleIcon className={cn(c, 'animate-spin text-working')} />;
-  if (state === 'missed') return <CircleIcon className={cn(c, 'text-fg-3')} />;
-  return null;
-}
-
-function StateChip({ state }) {
-  return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[11.5px] leading-[20px]', STATE_TONE[state])}>
-      <StateMark state={state} />
-      {STATE_WORD[state] || state}
-    </span>
-  );
 }
 
 function Face({ teammate, size = 18 }) {
@@ -113,10 +75,10 @@ function weekTitle(start) {
   return `${left} – ${right}`;
 }
 
-// The seven midnights of the week, a DST change included.
+// Each midnight of the week, plus the next week’s start.
 function daysOf(start) {
   const out = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     const d = new Date(start);
     d.setDate(d.getDate() + i);
     d.setHours(0, 0, 0, 0);
@@ -132,6 +94,7 @@ function Block({ occ, routine, run, now, picked }) {
   const state = run?.state || (skippedAhead ? 'skipped' : '');
   const struck = state === 'skipped';
   const color = tmColor(tm);
+  const label = `${routine?.name || 'Routine'} · ${new Date(occ.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${state ? ` · ${STATE_WORD[state]}` : ''}`;
   return (
     <button
       type="button"
@@ -139,17 +102,18 @@ function Block({ occ, routine, run, now, picked }) {
       data-routine={occ.routine}
       data-at={occ.at}
       data-state={state || undefined}
-      title={`${routine?.name || 'Routine'} · ${new Date(occ.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${state ? ` · ${STATE_WORD[state]}` : ''}`}
+      title={label}
+      aria-label={label}
       onClick={() => pick({ routine: occ.routine, at: occ.at, run: run || null })}
-      style={{ borderLeftColor: color, backgroundColor: `${color}22` }}
+      style={{ height: BLOCK_PX, borderLeftColor: color, backgroundColor: `${color}22` }}
       className={cn(
-        'flex h-[20px] w-full min-w-0 items-center gap-1 rounded-[6px] border border-line border-l-[3px] px-1 text-left text-[11px] text-fg transition-colors hover:brightness-110',
+        'flex w-full min-w-0 items-center justify-center gap-1 rounded-[6px] border border-line border-l-[3px] px-0.5 text-left text-[11px] leading-[12px] text-fg hover:brightness-110 @[56px]/day:justify-start @[56px]/day:px-1',
         (!occ.on || struck) && 'opacity-60',
         picked && 'ring-1 ring-ring',
       )}>
-      {tm && <TeammateAvatar teammate={tm} size={12} className="shrink-0" />}
-      <span className={cn('min-w-0 flex-1 truncate', struck && 'text-fg-3 line-through')}>{routine?.name || 'Routine'}</span>
-      {state && state !== 'skipped' && <StateMark state={state} className="size-2.5" />}
+      <Face teammate={tm} size={14} />
+      <span className={cn('hidden min-w-0 flex-1 break-words @[56px]/day:line-clamp-2', struck && 'text-fg-3 line-through')}>{routine?.name || 'Routine'}</span>
+      {state && state !== 'skipped' && <StateMark state={state} className="hidden size-2.5 @[90px]/day:block" />}
     </button>
   );
 }
@@ -157,7 +121,8 @@ function Block({ occ, routine, run, now, picked }) {
 function Week({ data }) {
   const st = routinesState();
   const start = st.weekStart;
-  const days = useMemo(() => daysOf(start), [start]);
+  const dates = useMemo(() => daysOf(start), [start]);
+  const days = dates.slice(0, 7);
   const scroller = useRef(null);
   const byRoutine = useMemo(() => new Map((data.routines || []).map((r) => [r.id, r])), [data.routines]);
   const runAt = useMemo(() => {
@@ -167,8 +132,8 @@ function Week({ data }) {
   }, [data.runs]);
 
   // Each day's blocks, grouped by hour so a crowded hour folds into "+N".
-  const cells = useMemo(() => days.map((d, i) => {
-    const end = i < 6 ? days[i + 1] : d + DAY_MS + DAY_MS / 24;
+  const cells = useMemo(() => dates.slice(0, 7).map((d, i) => {
+    const end = dates[i + 1];
     const hours = new Map();
     for (const occ of data.week || []) {
       if (occ.at < d || occ.at >= end) continue;
@@ -178,20 +143,19 @@ function Week({ data }) {
     }
     for (const list of hours.values()) list.sort((a, b) => a.at - b.at);
     return hours;
-  }), [days, data.week]);
-
-  // Scrolled to the earliest hour with a run, or 8:00, once per week shown.
-  useEffect(() => {
-    let first = 24;
-    for (const hours of cells) for (const h of hours.keys()) first = Math.min(first, h);
-    const hour = first < 24 ? Math.max(0, first - 1) : 8;
-    if (scroller.current) scroller.current.scrollTop = hour * HOUR_PX;
-    // Only when the week changes, not on every refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [start]);
+  }), [dates, data.week]);
 
   const now = data.now;
-  const today = days.findIndex((d, i) => now >= d && now < (i < 6 ? days[i + 1] : d + DAY_MS));
+  const today = days.findIndex((d, i) => now >= d && now < dates[i + 1]);
+  const hours = today >= 0 && cells[today].size ? [...cells[today].keys()] : cells.flatMap((cell) => [...cell.keys()]);
+  const firstHour = hours.length ? Math.min(...hours) : 8;
+  const scrolledWeek = useRef(null);
+  useEffect(() => {
+    if (st.weekDataStart !== start || scrolledWeek.current === start) return;
+    scrolledWeek.current = start;
+    if (scroller.current) scroller.current.scrollTop = Math.max(0, firstHour * HOUR_PX - 12);
+  }, [start, st.weekDataStart, firstHour]);
+
   const nowDate = new Date(now);
   const nowTop = (nowDate.getHours() + nowDate.getMinutes() / 60) * HOUR_PX;
   const picked = st.picked;
@@ -224,41 +188,61 @@ function Week({ data }) {
               key={d}
               data-slot="schedule-day"
               data-today={i === today || undefined}
-              className={cn('relative border-line border-l', i === today && 'bg-hover/40')}>
+              className={cn('@container/day relative border-line border-l', i === today && 'bg-hover/40')}>
               {Array.from({ length: 24 }, (_, h) => (
                 <div key={h} className="absolute inset-x-0 border-line/60 border-t" style={{ top: h * HOUR_PX }} />
               ))}
               {[...cells[i].entries()].map(([h, list]) => {
-                const shown = list.slice(0, list.length > PER_HOUR ? PER_HOUR - 1 : PER_HOUR);
-                const more = list.length - shown.length;
-                return shown.map((occ, k) => {
-                  const at = new Date(occ.at);
-                  const top = (h + at.getMinutes() / 60) * HOUR_PX + k * 21;
-                  return (
-                    <div key={`${occ.routine}@${occ.at}`} className="absolute inset-x-0.5" style={{ top }}>
-                      <Block
-                        occ={occ}
-                        routine={byRoutine.get(occ.routine)}
-                        run={runAt.get(`${occ.routine}@${occ.at}`)}
-                        now={now}
-                        picked={picked?.routine === occ.routine && picked?.at === occ.at} />
-                    </div>
-                  );
-                }).concat(more > 0 ? [(
-                  <button
-                    key={`more-${h}`}
-                    type="button"
-                    data-slot="schedule-more"
-                    title={list.slice(shown.length).map((o) => byRoutine.get(o.routine)?.name || 'Routine').join(', ')}
-                    onClick={() => {
-                      const o = list[shown.length];
-                      pick({ routine: o.routine, at: o.at, run: runAt.get(`${o.routine}@${o.at}`) || null });
-                    }}
-                    className="absolute right-1 rounded-full px-1 text-[10.5px] text-fg-3 hover:bg-hover hover:text-fg"
-                    style={{ top: (h + 1) * HOUR_PX - 16 }}>
-                    +{more}
-                  </button>
-                )] : []);
+                const crowded = list.length > PER_HOUR;
+                const shown = crowded ? list.slice(0, 1) : list;
+                const more = list.slice(shown.length);
+                return (
+                  <div key={h} className="absolute inset-x-0.5" style={{ top: h * HOUR_PX }}>
+                    {shown.map((occ, k) => {
+                      const minutes = new Date(occ.at).getMinutes();
+                      const top = list.length === 1
+                        ? Math.min(minutes / 60 * HOUR_PX, HOUR_PX - BLOCK_PX)
+                        : k * (BLOCK_PX + 2);
+                      return (
+                        <div key={`${occ.routine}@${occ.at}`} className="absolute inset-x-0" style={{ top }}>
+                          <Block
+                            occ={occ}
+                            routine={byRoutine.get(occ.routine)}
+                            run={runAt.get(`${occ.routine}@${occ.at}`)}
+                            now={now}
+                            picked={picked?.routine === occ.routine && picked?.at === occ.at} />
+                        </div>
+                      );
+                    })}
+                    {crowded && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button" size="xs" variant="ghost" data-slot="schedule-more"
+                            aria-label={`Show ${more.length} more runs`}
+                            className="absolute inset-x-0 bottom-auto px-0 text-[10.5px] text-fg-3"
+                            style={{ top: BLOCK_PX + 2 }}>
+                            +{more.length}
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="max-w-72">
+                          <DropdownMenuGroup>
+                            {more.map((occ) => (
+                              <DropdownMenuItem key={`${occ.routine}@${occ.at}`} onSelect={() => {
+                                pick({ routine: occ.routine, at: occ.at, run: runAt.get(`${occ.routine}@${occ.at}`) || null });
+                              }}>
+                                <span className="min-w-0 break-words">{byRoutine.get(occ.routine)?.name || 'Routine'}</span>
+                                <span className="ml-auto shrink-0 text-xs text-fg-3">
+                                  {new Date(occ.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                                </span>
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                );
               })}
               {i === today && (
                 <div data-slot="schedule-now" aria-hidden className="pointer-events-none absolute inset-x-0 z-10 h-[2px] bg-brand" style={{ top: nowTop }} />
@@ -312,6 +296,7 @@ function Picked({ data }) {
             : <Button size="xs" variant="outline" className="rounded-full" onClick={() => skipRun(r.id, p.at)}>Skip this one</Button>}
         </div>
       )}
+      {r && <Button size="xs" variant="ghost" className="self-start" onClick={() => editRoutine(r.id, 'schedule')}>Edit routine</Button>}
       {!run && !future && <p className="text-[12px] text-fg-3">Nothing was recorded for this time.</p>}
     </section>
   );
@@ -329,42 +314,48 @@ function Side({ label, children, slot }) {
 }
 
 function Upcoming({ data }) {
+  const paused = !!data.settings?.paused;
   const off = (data.routines || []).filter((r) => !r.on);
+  const rows = [...(data.upcoming || []), ...off.map((r) => ({ routine: r.id }))];
   return (
     <Side label="Upcoming runs" slot="schedule-upcoming">
-      {!data.upcoming?.length && !off.length && <p className="px-3 py-2.5 text-[12.5px] text-fg-3">Nothing coming up.</p>}
-      {(data.upcoming || []).map((u) => {
+      {!rows.length && <p className="px-3 py-2.5 text-[12.5px] text-fg-3">Nothing coming up.</p>}
+      {rows.map((u) => {
         const r = routineById(u.routine);
         const tm = teammateById(r?.teammate);
+        const state = u.skipped ? 'Skipped' : !u.at || paused ? 'Paused' : 'Scheduled';
+        const time = u.at ? soon(u.at, data.now, { zone: zoneOfRoutine(r) }) : '';
         return (
-          <div key={`${u.routine}@${u.at}`} data-slot="upcoming-run" data-routine={u.routine} data-at={u.at} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
-            <span className={cn('w-[86px] shrink-0 truncate text-[12.5px] tabular-nums', u.skipped ? 'text-fg-3 line-through' : 'text-fg-2')}>
-              {soon(u.at, data.now, { zone: zoneOfRoutine(r) })}
-            </span>
-            <Face teammate={tm} />
-            <span className={cn('min-w-0 flex-1 truncate text-[13px]', u.skipped && 'text-fg-3')}>{r?.name || 'Routine'}</span>
+          <div key={`${u.routine}@${u.at || 'paused'}`} data-slot={u.at ? 'upcoming-run' : 'upcoming-paused'} data-routine={u.routine} data-at={u.at} className="flex min-w-0 items-center gap-2 px-3 py-2">
+            <button
+              type="button"
+              title={r?.name}
+              className="flex min-w-0 flex-1 flex-col rounded-sm text-left hover:text-foreground focus-visible:outline-ring"
+              onClick={() => u.at ? pick({ routine: u.routine, at: u.at, run: null }) : editRoutine(u.routine, 'schedule')}>
+              <span className="line-clamp-2 break-words font-medium text-[13px]">{r?.name || 'Routine'}</span>
+              <span className="text-[12px] text-fg-2">{[state, time].filter(Boolean).join(' · ')}</span>
+              {r?.sentence && <span className="line-clamp-2 break-words text-[12px] text-fg-3">{r.sentence}</span>}
+            </button>
+            <Face teammate={tm} size={22} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="icon-xs" variant="ghost" aria-label={`More for ${r?.name || 'this run'}`} title="More"><EllipsisIcon /></Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => runNow(u.routine)}>Run now</DropdownMenuItem>
-                {u.skipped
-                  ? <DropdownMenuItem onSelect={() => skipRun(u.routine, u.at, true)}>Don't skip</DropdownMenuItem>
-                  : <DropdownMenuItem onSelect={() => skipRun(u.routine, u.at)}>Skip this one</DropdownMenuItem>}
-                <DropdownMenuItem onSelect={() => r && openRoutineDialog({ routine: r })}>Edit routine</DropdownMenuItem>
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onSelect={() => runNow(u.routine)}>Run now</DropdownMenuItem>
+                  {!!u.at && (
+                    <DropdownMenuItem onSelect={() => skipRun(u.routine, u.at, u.skipped)}>
+                      {u.skipped ? "Don't skip" : 'Skip this one'}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onSelect={() => editRoutine(u.routine, 'schedule')}>Edit routine</DropdownMenuItem>
+                </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         );
       })}
-      {off.map((r) => (
-        <div key={r.id} data-slot="upcoming-paused" data-routine={r.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5 opacity-60">
-          <span className="w-[86px] shrink-0 text-[12.5px] text-fg-3">Paused</span>
-          <Face teammate={teammateById(r.teammate)} />
-          <span className="min-w-0 flex-1 truncate text-[13px] text-fg-3">{r.name}</span>
-        </div>
-      ))}
     </Side>
   );
 }
@@ -380,13 +371,17 @@ function Routines({ data, onDelete }) {
         return (
           <div key={r.id} data-routine={r.id} data-on={r.on || undefined} className="flex min-w-0 items-center gap-2 px-3 py-2">
             <Face teammate={tm} size={22} />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-medium text-[13px]">{r.name}</span>
-              <span className="truncate text-[12px] text-fg-3">
+            <button
+              type="button"
+              aria-label={`Edit ${r.name}`}
+              className="flex min-w-0 flex-1 flex-col rounded-sm text-left focus-visible:outline-ring"
+              onClick={() => editRoutine(r.id, 'schedule')}>
+              <span className="max-w-full truncate font-medium text-[13px]">{r.name}</span>
+              <span className="max-w-full truncate text-[12px] text-fg-3">
                 {[r.sentence, next].filter(Boolean).join(' · ')}
                 {r.going && <span className={cn('ml-1', STATE_TONE[r.going.state])}>· {GOING_WORD[r.going.state] || r.going.state}</span>}
               </span>
-            </div>
+            </button>
             <Switch
               checked={!!r.on}
               aria-label={`Turn ${r.name} ${r.on ? 'off' : 'on'}`}
@@ -396,7 +391,7 @@ function Routines({ data, onDelete }) {
                 <Button size="icon-xs" variant="ghost" aria-label={`More for ${r.name}`} title="More"><EllipsisIcon /></Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => openRoutineDialog({ routine: r })}>Edit</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => editRoutine(r.id, 'schedule')}>Edit</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => runNow(r.id)}>Run now</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => openRoutineDialog({ routine: r, duplicate: true })}>Duplicate</DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -540,8 +535,9 @@ function Background({ data }) {
 export function SchedulePage() {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
-  usePageEscape(() => setPage(null), '120px');
   const st = routinesState();
+  const editor = st.editor?.surface === 'schedule' ? st.editor : null;
+  usePageEscape(() => editor ? closeRoutineEditor('schedule') : setPage(null), '120px');
   const data = st.data;
   const [deleting, setDeleting] = useState(null);
 
@@ -549,6 +545,7 @@ export function SchedulePage() {
     startRoutines();
     loadRoutines();
     loadHistory();
+    return () => closeRoutineEditor('schedule');
   }, []);
   // Looking at the page is what clears the rail's dot for missed runs.
   useEffect(() => { if (data) markMissedSeen(); }, [data]);
@@ -596,18 +593,25 @@ export function SchedulePage() {
           </EmptyContent>
         </Empty>
       ) : data && st.weekStart !== null ? (
-        <div data-slot="schedule-body" className="min-h-0 flex-1 overflow-y-auto">
-          <div className={cn(PAGE_COLUMN, 'flex flex-col gap-7 pb-16')}>
-            <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-              <Week data={data} />
-              <div className="flex min-w-0 flex-col gap-5">
-                <Picked data={data} />
-                <Upcoming data={data} />
-                <Routines data={data} onDelete={setDeleting} />
+        <div className="relative flex min-h-0 flex-1">
+          <div data-slot="schedule-body" className="@container/schedule min-w-0 flex-1 overflow-y-auto">
+            <div className={cn(PAGE_COLUMN, 'flex flex-col gap-7 pb-16')}>
+              <div className="grid min-w-0 items-start gap-5 @[950px]/schedule:grid-cols-[minmax(0,1fr)_300px]">
+                <Week data={data} />
+                <div className="flex min-w-0 flex-col gap-5">
+                  <Picked data={data} />
+                  <Routines data={data} onDelete={setDeleting} />
+                  <Upcoming data={data} />
+                </div>
               </div>
+              <History data={data} />
             </div>
-            <History data={data} />
           </div>
+          {editor && (
+            <div className="absolute inset-y-0 right-0 z-20 w-full max-w-[390px] border-l border-line shadow-lg lg:relative lg:w-[370px] lg:shrink-0 lg:shadow-none">
+              <RoutinePanel key={editor.id} id={editor.id} onClose={() => closeRoutineEditor('schedule')} />
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center text-[13px] text-fg-3">Loading…</div>

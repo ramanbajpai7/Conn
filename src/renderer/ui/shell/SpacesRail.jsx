@@ -412,6 +412,14 @@ function UpdateButton() {
    on. A moon while they only run with Conn open, the same moon lit green in
    background mode; the tooltip names the next run, and a click explains and
    offers Keep running, which is Settings › Startup › Routines' switch. */
+function nextRoutineLabel(data) {
+  const upcoming = data?.upcoming?.find((run) => !run.skipped);
+  if (!upcoming) return '';
+  const routine = routineById(upcoming.routine);
+  const time = soon(upcoming.at, data.now, { zone: zoneOf(routine?.schedule?.timezone) });
+  return `${routine?.name || 'A routine'} ${time} (${countdown(upcoming.at, data.now)})`;
+}
+
 function RoutinesBackground() {
   const { settings, set } = useSettings();
   const [open, setOpen] = useState(false);
@@ -423,9 +431,7 @@ function RoutinesBackground() {
   if (!data?.routines?.length) return null;
   const on = !!(settings?.routines?.background ?? data.settings?.background);
   const paused = !!data.settings?.paused;
-  const u = (data.upcoming || []).find((x) => !x.skipped);
-  const r = u ? routineById(u.routine) : null;
-  const next = u ? `${r?.name || 'A routine'} ${soon(u.at, data.now, { zone: zoneOf(r?.schedule?.timezone) })} (${countdown(u.at, data.now)})` : '';
+  const next = nextRoutineLabel(data);
   const state = on ? 'Running in background' : 'Runs while Conn is open';
   const title = [state, paused ? 'Routines are paused' : next && `Next: ${next}`].filter(Boolean).join(' · ');
 
@@ -490,6 +496,14 @@ export default function SpacesRail() {
   // Routine runs waiting on you (amber), going (quiet), and whether runs
   // were missed since the page was last opened (an info dot).
   const sched = scheduleCounts();
+  const scheduleData = routinesState().data;
+  const nextRun = !scheduleData?.settings?.paused && nextRoutineLabel(scheduleData);
+  const scheduleTitle = [
+    'Schedule',
+    sched.waiting ? `${sched.waiting} ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you` : sched.missed && 'Runs were missed',
+    sched.going ? `${sched.going} in progress` : '',
+    scheduleData?.settings?.paused ? 'Routines are paused' : nextRun && `Next: ${nextRun}`,
+  ].filter(Boolean).join(' · ');
   const chord = (id) => formatChord(keyOf(settings?.keybindings, id));
   const withChord = (text, id) => (chord(id) ? `${text} (${chord(id)})` : text);
 
@@ -537,17 +551,16 @@ export default function SpacesRail() {
         </Space>
         <Space
           label="Schedule: routines and their runs"
-          title={sched.waiting ? `Schedule: ${sched.waiting} ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you` : sched.missed ? 'Schedule: runs were missed' : undefined}
+          title={scheduleTitle}
           active={page === 'schedule'}
           onClick={() => window.connChat?.schedule()}>
           <CalendarClockIcon />
-          {sched.waiting ? (
-            <Count n={sched.waiting} slot="schedule-needs" title={`${sched.waiting} routine ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you`} />
-          ) : (
-            <Count n={sched.going} slot="schedule-going" tone="quiet" title={`${sched.going} routine ${sched.going === 1 ? 'run' : 'runs'} going`} />
+          <Count n={sched.waiting} slot="schedule-needs" title={`${sched.waiting} routine ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you`} />
+          {!!sched.going && (
+            <span data-slot="schedule-going" className="pointer-events-none absolute right-0.5 bottom-0.5 size-2 rounded-full bg-working" />
           )}
           {sched.missed && !sched.waiting && !sched.going && (
-            <span data-slot="schedule-missed" title="Runs were missed" className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-info" />
+            <span data-slot="schedule-missed" className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-info" />
           )}
         </Space>
       </div>
