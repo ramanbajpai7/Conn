@@ -182,6 +182,14 @@ function Appearance({ settings, set }) {
           </SelectContent>
         </Select>
       </Row>
+      <Row
+        label="Fit to window"
+        hint="Grows the interface on a big window, up to 125%, on top of the size above.">
+        <Switch
+          data-slot="appearance-fit-window"
+          checked={a.fitWindow !== false}
+          onCheckedChange={(fitWindow) => set({ appearance: { fitWindow } })} />
+      </Row>
     </Section>
   );
 }

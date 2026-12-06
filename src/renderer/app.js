@@ -69,7 +69,7 @@ function syncGuestVisibility() {
 // is a copy that is replaced whenever it changes, from here or from the
 // settings page.
 let prefs = {
-  appearance: { theme: 'dark', accent: DEFAULT_ACCENT, zoom: 1 },
+  appearance: { theme: 'dark', accent: DEFAULT_ACCENT, zoom: 1, fitWindow: true },
   terminal: { fontSize: 13, fontFamily: '"JetBrainsMono Nerd Font Mono", ui-monospace, monospace' },
   chat: { fontSize: 15, fontFamily: '' },
 };
@@ -207,13 +207,37 @@ export const themeState = () => ({ pref: prefs.appearance.theme, resolved: resol
 // and keeps whatever zoom the page has; what changes here is the chrome around
 // it, which is the part people squint at.
 export const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+// The person's step, from the menu, the keys or Settings.
 let zoom = 1;
+// Fit to window (appearance.fitWindow): the shell is laid out for a window
+// about 1300 by 820, and a bigger one grows it, up to 1.25 times, on top of
+// the person's step, so a large screen is not a small island of 13px text.
+// A smaller window keeps 1.
+let fit = 1;
+// What is drawn: the step times the fit. Every measurement that turns CSS
+// pixels into window pixels uses this one (zoomLevel).
+let shown = 1;
+const FIT_BASE = { width: 1300, height: 820 };
+const FIT_MAX = 1.25;
+
+function windowFit() {
+  if (prefs.appearance?.fitWindow === false) return 1;
+  // innerWidth is in CSS pixels at the zoom now drawn; times that zoom is
+  // the window's own size, which does not move when the zoom does.
+  const now = window.conn.win.zoomFactor?.() || shown;
+  const w = window.innerWidth * now;
+  const h = window.innerHeight * now;
+  const f = Math.min(FIT_MAX, Math.max(1, Math.min(w / FIT_BASE.width, h / FIT_BASE.height)));
+  return Math.round(f * 20) / 20;
+}
 
 // Draws the zoom without writing it down. applyZoom is the one that remembers,
 // which keeps a settings change echoing back here from being saved twice.
 function drawZoom(next) {
   zoom = ZOOM_STEPS.reduce((best, z) => (Math.abs(z - next) < Math.abs(best - next) ? z : best), 1);
-  window.conn.win.zoom(zoom);
+  fit = windowFit();
+  shown = Math.round(zoom * fit * 1000) / 1000;
+  window.conn.win.zoom(shown);
   // Every measurement the layout makes is in CSS pixels, which just changed
   // size, so the terminal and the pane both need telling.
   requestAnimationFrame(() => { resizeActive(); syncBounds(); });
@@ -224,7 +248,17 @@ function applyZoom(next) {
   save({ appearance: { zoom } });
 }
 
-export const zoomLevel = () => zoom;
+export const zoomLevel = () => shown;
+// The person's own step, for the menu's percentage.
+export const userZoom = () => zoom;
+
+// A resize can cross a fit step; redraw once it settles. Rounded to 5% steps
+// above, so dragging an edge redraws a handful of times, not every frame.
+let fitTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => { if (windowFit() !== fit) drawZoom(zoom); }, 150);
+});
 
 export function stepZoom(dir) {
   const at = ZOOM_STEPS.indexOf(zoom);
@@ -242,7 +276,7 @@ window.conn.settings.onChanged((next) => {
   setOverrides(next.keybindings);
   if (next.appearance.theme !== before.appearance.theme
     || next.appearance.accent !== before.appearance.accent) applyTheme();
-  if (next.appearance.zoom !== zoom) drawZoom(next.appearance.zoom || 1);
+  if (next.appearance.zoom !== zoom || next.appearance.fitWindow !== before.appearance.fitWindow) drawZoom(next.appearance.zoom || 1);
   if (next.terminal.fontSize !== before.terminal.fontSize
     || next.terminal.fontFamily !== before.terminal.fontFamily) applyTerminalFont();
   if (next.chat?.fontSize !== before.chat?.fontSize
@@ -533,8 +567,8 @@ export function parkPreview(on, who = 'modal') {
 // here is a CSS pixel. At any zoom other than 100% those are different sizes,
 // so every box handed over gets scaled on the way out.
 const inWindowPixels = (b) => ({
-  x: Math.round(b.x * zoom), y: Math.round(b.y * zoom),
-  width: Math.round(b.width * zoom), height: Math.round(b.height * zoom),
+  x: Math.round(b.x * shown), y: Math.round(b.y * shown),
+  width: Math.round(b.width * shown), height: Math.round(b.height * shown),
 });
 
 /* The preview that belongs in the box: the focused folder's active tab, when
