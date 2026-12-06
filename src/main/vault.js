@@ -52,7 +52,8 @@ function createVault(dir, safeStorage, platform = process.platform) {
         const id = folder.name;
         if (!folder.isDirectory() || !ID.test(id)) continue;
         try {
-          entries.push({ id, name: read(path.join(dir, id)).name });
+          const { name, app } = read(path.join(dir, id));
+          entries.push({ id, name, ...(app && { app }) });
         } catch (err) {
           if (err.code !== 'ENOENT') entries.push({ id, name: 'Unreadable credential', unreadable: true });
         }
@@ -64,7 +65,7 @@ function createVault(dir, safeStorage, platform = process.platform) {
     return { available: available(), entries };
   }
 
-  function save(input) {
+  function save(input, app) {
     const { id, name, secret } = input || {};
     const replacing = id !== undefined;
     if (replacing && (typeof id !== 'string' || !ID.test(id))) return { error: MISSING };
@@ -77,20 +78,21 @@ function createVault(dir, safeStorage, platform = process.platform) {
     }
     if (!available()) return { error: LOCKED };
 
-    const entry = { id: id ?? randomUUID(), name: label };
+    const entry = { id: id ?? randomUUID(), name: label, ...(app && { app }) };
     const folder = path.join(dir, entry.id);
     let temporary;
     try {
       if (replacing) {
         checkDir(dir);
         checkDir(folder);
+        if (read(folder).app !== app) return { error: 'Manage this credential from Marketplace.' };
       } else {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         checkDir(dir);
         temporary = fs.mkdtempSync(path.join(dir, '.new-'));
       }
       const sealed = safeStorage.encryptString(secret).toString('base64');
-      write(temporary || folder, { name: label, sealed });
+      write(temporary || folder, { name: label, sealed, ...(app && { app }) });
       if (temporary) fs.renameSync(temporary, folder);
       return { entry };
     } catch (err) {
@@ -116,12 +118,13 @@ function createVault(dir, safeStorage, platform = process.platform) {
   }
 
   // Integration code can resolve one saved value when needed. No IPC calls this.
-  function readSecret(id) {
+  function readSecret(id, app) {
     if (typeof id !== 'string' || !ID.test(id)) return { error: MISSING };
     if (!available()) return { error: LOCKED };
     try {
       checkDir(dir);
-      const { sealed } = read(path.join(dir, id));
+      const { sealed, app: owner } = read(path.join(dir, id));
+      if (owner !== app) return { error: MISSING };
       return { secret: safeStorage.decryptString(Buffer.from(sealed, 'base64')) };
     } catch (err) {
       return { error: err.code === 'ENOENT' ? MISSING : 'Could not unlock the credential.' };

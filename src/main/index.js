@@ -22,6 +22,8 @@ const { Settings } = require('./settings');
 const { createVault, registerVaultIpc } = require('./vault');
 const { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED: GITHUB_DENIED } = require('./github-app');
 const githubTool = require('../shared/github-tool');
+const { createGmailApp, registerGmailIpc, DENIED: GMAIL_DENIED } = require('./gmail-app');
+const gmailTool = require('../shared/gmail-tool');
 const { Updates } = require('./updates');
 const shellEnv = require('./shell-env');
 const { applyMenu } = require('./menu');
@@ -59,6 +61,7 @@ const { createSessionSize } = require('./session-size');
 const { buildRollover } = require('../shared/handoff');
 const { mask: maskSecrets } = require('../shared/recall-text');
 const { createLibrary } = require('./skills/library');
+const { installInboxTriage } = require('./skills/inbox-triage');
 const { buildPluginView } = require('./skills/plugin-view');
 const skillImport = require('./skills/import');
 const { CLIENT: CODEX_CLIENT } = require('./codex-driver');
@@ -122,6 +125,7 @@ const isDev = process.argv.includes('--dev');
 
 let win = null;
 let github = null;
+let gmail = null;
 let mobileGate = {
   card() { return { status: 'off', note: 'Phone link is off.' }; },
   follow() {},
@@ -1417,9 +1421,10 @@ function routinesNoteFor(chat, resume, prefix = '') {
    `native` is a Claude session loading the conn-skills plugin view, which
    lists the skills itself. Read once at a session start, so the order holds
    for the session and the prompt cache with it. */
-function skillsNoteFor(chat, resume, prefix = '', native = false) {
+function skillsNoteFor(chat, resume, prefix = '', native = false, gmailAccess) {
   const mate = teammateOfChat(chat, resume);
-  return mate ? library.note(mate.id, { prefix, native }) : '';
+  const connectedApps = (gmailAccess ?? gmail?.grantFor(mate?.id)) ? ['gmail'] : [];
+  return mate ? library.note(mate.id, { prefix, native, connectedApps }) : '';
 }
 
 /* The messenger (phase 6c): what a teammate's chat is told about talking
@@ -1537,15 +1542,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // its memory note, then its own instructions, which keep the last word.
   // Claude also loads the skills it is given as the conn-skills plugin view.
   const mate = teammateOfChat(chat, resume);
-  const githubGrant = github?.grantFor(mate?.id);
-  const githubAccess = githubGrant ? {
-    grant: githubGrant,
-    teammate: mate.id,
-    capability: runs === 'claude' ? null : randomBytes(32).toString('hex'),
-  } : null;
+  const githubAccess = appAccessFor(github, mate, runs);
+  const gmailAccess = appAccessFor(gmail, mate, runs);
   const skillsOn = !!mate && library.settings().on;
   const plugin = runs === 'claude' && skillsOn ? skillsPluginFor(mate) : null;
-  const skillsNote = skillsOn ? skillsNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '', !!plugin) : '';
+  const skillsNote = skillsOn ? skillsNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '', !!plugin, !!gmailAccess) : '';
   const skillsSave = skillsOn && library.settings().teammatesSave !== false;
   // Its history tools (phase 5b) are offered while Keep history is on for it.
   // The notes are split in two (section 6.1): the stable notes go before its
@@ -1581,6 +1582,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     recall: recallOn,
     skills: skillsOn ? { save: skillsSave } : null,
     github: !!githubAccess,
+    gmail: !!gmailAccess,
     ...(plugin && { plugins: [plugin] }),
     model: runs === 'claude' && prefs.model === 'default' ? null : prefs.model,
     mode: prefs.mode,
@@ -1593,6 +1595,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     bridgeEnv: {
       ...bridge.env(),
       CONN_CHAT: chat,
+      ...(gmailAccess?.capability && { CONN_GMAIL_CAPABILITY: gmailAccess.capability }),
       ...(githubAccess?.capability && { CONN_GITHUB_CAPABILITY: githubAccess.capability }),
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
@@ -1608,7 +1611,9 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     invoke: (tool, args, actor, opts) => (tool === THREAD_ROUTE
       ? threadRead(chat, args).then((result) => (opts?.report ? { result } : result))
       : tool === githubTool.NAME
-        ? githubForChat(chat, githubAccess, args, opts?.signal).then((result) => (opts?.report ? { result } : result))
+        ? readAppForChat(chat, 'githubAccess', github, GITHUB_DENIED, githubAccess, args, opts?.signal).then((result) => (opts?.report ? { result } : result))
+      : tool === gmailTool.NAME
+        ? readAppForChat(chat, 'gmailAccess', gmail, GMAIL_DENIED, gmailAccess, args, opts?.signal).then((result) => (opts?.report ? { result } : result))
       : tool === TEAM_ROUTE
         ? teamMessages.send({ chat, args }).then((result) => (opts?.report ? { result } : result))
       : ROUTINE_ROUTES.has(tool)
@@ -1627,6 +1632,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   });
   agent.provider = runs;
   agent.githubAccess = githubAccess;
+  agent.gmailAccess = gmailAccess;
   sessions.set(chat, agent);
 
   agent.on('message', (m) => {
@@ -1928,15 +1934,23 @@ function askBridge(chat, tool, args, { reason, signal, batch }) {
   });
 }
 
-async function githubForChat(chat, access, args, signal) {
+function appAccessFor(app, mate, provider) {
+  const grant = app?.grantFor(mate?.id);
+  return grant ? {
+    grant, teammate: mate.id,
+    capability: provider === 'claude' ? null : randomBytes(32).toString('hex'),
+  } : null;
+}
+
+async function readAppForChat(chat, key, app, denied, access, args, signal) {
   const authorized = () => {
     const session = sessions.get(chat);
-    return access && session && !session.closed && session.githubAccess === access
+    return access && session && !session.closed && session[key] === access
       && teammateOfChat(chat, session.sessionId || session.resume)?.id === access.teammate;
   };
-  if (!authorized()) throw new Error(GITHUB_DENIED);
-  const result = await github.run(access.teammate, access.grant, args, signal);
-  if (!authorized()) throw new Error(GITHUB_DENIED);
+  if (!authorized()) throw new Error(denied);
+  const result = await app.run(access.teammate, access.grant, args, signal);
+  if (!authorized()) throw new Error(denied);
   return result;
 }
 
@@ -1945,11 +1959,14 @@ async function githubForChat(chat, access, args, signal) {
    this window has never seen is a stale or hand-started server and is refused
    rather than guessed at. No name is a terminal, which drives the chat on
    screen as it always has. */
-async function runBridgeTool(tool, args, from, named = null, { report = false, signal = null, ask = false, batch, claudeCode = false, githubCapability } = {}) {
-  if (tool === githubTool.NAME) {
-    const access = named && sessions.get(named)?.githubAccess;
-    if (!capabilityMatches(access?.capability, githubCapability)) throw new Error(GITHUB_DENIED);
-    const result = await githubForChat(named, access, args, signal);
+async function runBridgeTool(tool, args, from, named = null, { report = false, signal = null, ask = false, batch, claudeCode = false, githubCapability, gmailCapability } = {}) {
+  if (tool === githubTool.NAME || tool === gmailTool.NAME) {
+    const isGmail = tool === gmailTool.NAME;
+    const key = isGmail ? 'gmailAccess' : 'githubAccess';
+    const denied = isGmail ? GMAIL_DENIED : GITHUB_DENIED;
+    const access = named && sessions.get(named)?.[key];
+    if (!capabilityMatches(access?.capability, isGmail ? gmailCapability : githubCapability)) throw new Error(denied);
+    const result = await readAppForChat(named, key, isGmail ? gmail : github, denied, access, args, signal);
     return report ? { result } : result;
   }
   // Read only the chat the calling server was started for, never one on screen.
@@ -2821,7 +2838,8 @@ function memoryToolCall(chat, tool, args, toolUseId = null) {
    whether a save may happen, and its CLI whether read_skill names the
    folder (Claude and codex can read outside the project). */
 function skillToolCall(chat, tool, args, toolUseId = null) {
-  const resume = sessions.get(chat)?.sessionId || null;
+  const session = sessions.get(chat);
+  const resume = session?.sessionId || null;
   const mate = teammateOfChat(chat, resume);
   const { origin, from } = originOf(chat);
   return library.tool({
@@ -2829,7 +2847,8 @@ function skillToolCall(chat, tool, args, toolUseId = null) {
     args: args && typeof args === 'object' ? args : {},
     ctx: {
       mate, chat, session: resume, item: toolUseId ? `row-${toolUseId}` : null, origin, from, mode: modeOfChat(chat),
-      provider: sessions.get(chat)?.provider || chatPrefs.providerOf(chat, provider),
+      provider: session?.provider || chatPrefs.providerOf(chat, provider),
+      connectedApps: session?.gmailAccess && gmail?.grantFor(mate?.id) === session.gmailAccess.grant ? ['gmail'] : [],
     },
   });
 }
@@ -3625,6 +3644,14 @@ function registerIpc() {
     teammate: (id) => teammates.hasSaved(id),
   });
   registerGitHubIpc(ipcMain, github, contents, rendererUrl);
+  gmail = createGmailApp({
+    file: path.join(app.getPath('userData'), 'apps', 'gmail.json'),
+    vault,
+    teammate: (id) => teammates.hasSaved(id),
+    openExternal: (url) => shell.openExternal(url),
+  });
+  registerGmailIpc(ipcMain, gmail, contents, rendererUrl);
+  installInboxTriage(library);
   // Where all of this actually lives, for the About panel and for anyone who
   // would rather edit the file than click.
   ipcMain.handle('settings:paths', () => ({

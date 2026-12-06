@@ -17,7 +17,7 @@ import { providerLabel } from '../shell/teammates-store.js';
 import { cn } from '@/lib/utils';
 import { GlyphTile, HUES } from '@/components/brand-tile';
 import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
-import { Apps } from '@/components/github-app';
+import { Apps } from '@/components/marketplace-apps';
 import { Servers } from '@/components/mcp-servers';
 import { MarketplaceTemplates } from '@/components/teammate-templates';
 

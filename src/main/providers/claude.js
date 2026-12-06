@@ -39,6 +39,7 @@ function create({ cacheDir, settings }) {
       recall: opts.recall,
       skills: opts.skills,
       github: opts.github,
+      gmail: opts.gmail,
       plugins: opts.plugins,
       actions: opts.actions,
       work: opts.work,
