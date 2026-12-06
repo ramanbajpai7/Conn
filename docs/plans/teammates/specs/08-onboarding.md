@@ -1,6 +1,6 @@
 # 08 — First-run onboarding
 
-Status: settled 2026-12-06. PR 1 (frame and the setup steps) merged (PR #125); PR 2 (first teammate, what it can do, template gallery) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
+Status: settled 2026-12-06. PR 1 (frame and the setup steps) merged (PR #125); PR 2 (first teammate, what it can do, template gallery) merged (PR #126); PR 3 (keep it running, a first thing to do) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
 templates) from `docs/plans/ui-pass/audit.md`, PR 4 of that plan.
 
 ## Why
@@ -154,7 +154,8 @@ updating live as the name, colour and body change.
   - **A task now:** for Researcher, for example, "Find the five sites my competitors list on".
     Picking one opens {name}'s chat after setup with the words in the composer, unsent.
   - **A routine:** for example "Every weekday at 9am: what changed in {folder} yesterday". Picking
-    one shows its sentence and time and creates it, switched on, when setup finishes.
+    one shows its sentence and time and creates it, switched on, when the step continues. Coming
+    back changes or removes that one routine, never adds a second.
   - Plus "Nothing for now".
 
 ### 9. Ready
@@ -191,11 +192,14 @@ updating live as the name, colour and body change.
   - `tasks[]`;
   - `routines[]`, each `{ name, prompt, schedule }`.
 
-  `routines[]` comes with part 3, with the routine step.
+  `{folder}` in a task or a prompt becomes the teammate's folder name. Blank has plain tasks and
+  a daily summary, so a teammate set up by hand still gets chips in step 8. The template picked is
+  kept in `onboarding.template`, and step 8's picks in `onboarding.task` and `onboarding.routine`.
 
   The words are Conn's own. Not copied from any other product's templates.
-- No new IPC except `onboarding:recentRepos`, the folder suggestions, and `onboarding:ownFolder`,
-  which makes `~/Conn/<name>` for a teammate with a folder of its own. The folder walk lives in main and is
+- No new IPC except `onboarding:recentRepos`, the folder suggestions, `onboarding:ownFolder`,
+  which makes `~/Conn/<name>` for a teammate with a folder of its own, and
+  `onboarding:testNotification`, which shows one notification even while the window has focus. The folder walk lives in main and is
   capped at depth 3, 5 results and 1.5s. Everything else uses calls that exist today:
   - `settings:set`;
   - `teammates:save` and `teammates:pickFolder`;

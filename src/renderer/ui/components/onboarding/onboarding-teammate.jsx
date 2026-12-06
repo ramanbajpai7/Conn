@@ -26,7 +26,7 @@ const OWN = '__own';
 const CHOOSE = '__choose';
 const getProjects = () => project.projects;
 
-function useTeammates() {
+export function useTeammates() {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   useEffect(() => { loadTeammates(); }, []);
   return teammatesState().list;
@@ -133,7 +133,11 @@ export function TeammateStep({ settings, set, guide, Footer }) {
     if (res?.fields) { setRefused(res.fields); return false; }
     if (res?.error) { setRefused({ form: res.error }); return false; }
     const id = res?.teammate?.id || made?.id;
-    if (id && id !== settings.onboarding.teammate) await set({ onboarding: { teammate: id } });
+    // The template rides along for step 8; editing the made one keeps its own.
+    const template = form.template === 'made' ? settings.onboarding.template : form.template;
+    if (id && (id !== settings.onboarding.teammate || template !== settings.onboarding.template)) {
+      await set({ onboarding: { teammate: id, template: template || '' } });
+    }
     await loadTeammates();
     return true;
   };
@@ -259,7 +263,7 @@ export function TeammateStep({ settings, set, guide, Footer }) {
 
 const DOCKER_HELP = 'https://docs.docker.com/get-started/get-docker/';
 
-function Toggle({ id, label, hint, checked, onChange, disabled, children }) {
+export function Toggle({ id, label, hint, checked, onChange, disabled, children }) {
   return (
     <div data-power={id} className="flex items-start gap-3 px-4 py-3">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

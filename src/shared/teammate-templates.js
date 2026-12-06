@@ -8,7 +8,10 @@
    The words are Conn's own. `names` are offered in order, skipping any a
    teammate already has; `color` and `mark` are a starting face; `lead` makes
    it the one that plans and hands out work; `tasks` are first things to say
-   to it. `skills` will name built-in skills once Conn ships some. */
+   to it. `skills` will name built-in skills once Conn ships some.
+   `routines` are first routines setup offers, each { name, prompt,
+   schedule } in routines.js's own schedule shape. `{folder}` in a task or a
+   prompt is the teammate's folder's name, filled by `fill`. */
 
 const TEMPLATES = [
   {
@@ -24,6 +27,7 @@ const TEMPLATES = [
       'Say what you changed and why in a few lines, and say plainly what you could not finish or check.',
     ].join(' '),
     tasks: ['Look around this project and tell me how it fits together', 'Find one small thing worth fixing and fix it'],
+    routines: [{ name: 'Morning check', prompt: 'Run the checks and tests in {folder} and tell me what fails and why. Fix nothing yet.', schedule: { repeat: 'weekdays', at: ['09:00'] } }],
     skills: [],
   },
   {
@@ -39,6 +43,7 @@ const TEMPLATES = [
       'Do not fix what you find unless asked; say how bad it is instead.',
     ].join(' '),
     tasks: ['Run this project and tell me what looks broken', 'Check the last change still works'],
+    routines: [{ name: 'Daily run-through', prompt: 'Run {folder} the way a person would and tell me anything that broke since yesterday.', schedule: { repeat: 'weekdays', at: ['10:00'] } }],
     skills: [],
   },
   {
@@ -54,6 +59,7 @@ const TEMPLATES = [
       'Say how sure you are, and what you could not find.',
     ].join(' '),
     tasks: ['Find the five tools people in my field use most, and how they compare', 'Read this folder and tell me what is in it'],
+    routines: [{ name: 'Monday digest', prompt: 'Find what changed last week in the topics I care about, with links. Ask me what they are the first time.', schedule: { repeat: 'weekly', days: ['mon'], at: ['09:00'] } }],
     skills: [],
   },
   {
@@ -69,6 +75,7 @@ const TEMPLATES = [
       'Give me a draft I can send, and ask only when something truly needs my call.',
     ].join(' '),
     tasks: ['Draft a short post about what I am working on', 'Tidy up the README in this project'],
+    routines: [{ name: 'Friday update', prompt: 'Draft a short update on what got done in {folder} this week, from its history. Do not send it.', schedule: { repeat: 'weekly', days: ['fri'], at: ['15:00'] } }],
     skills: [],
   },
   {
@@ -85,6 +92,7 @@ const TEMPLATES = [
       'Tell me only what needs me, in as few words as possible.',
     ].join(' '),
     tasks: ['Plan my day with me', 'What is everyone working on?'],
+    routines: [{ name: 'Morning plan', prompt: 'Plan my day: what is due, who on the team has what, and what needs me first.', schedule: { repeat: 'weekdays', at: ['08:30'] } }],
     skills: [],
   },
   {
@@ -95,7 +103,9 @@ const TEMPLATES = [
     color: null,
     mark: null,
     instructions: '',
-    tasks: [],
+    // Plain first things, for a teammate set up by hand.
+    tasks: ['Look around {folder} and tell me what is in it', 'What can you help me with?'],
+    routines: [{ name: 'Daily summary', prompt: 'Tell me what changed in {folder} yesterday, in a few lines.', schedule: { repeat: 'weekdays', at: ['09:00'] } }],
     skills: [],
   },
 ];
@@ -112,4 +122,7 @@ function freeName(template, taken = []) {
   for (let i = 2; ; i += 1) if (!used.has(`${names[0]} ${i}`.toLowerCase())) return `${names[0]} ${i}`;
 }
 
-module.exports = { TEMPLATES, templateById, freeName };
+// A task's or a prompt's words with `{folder}` as the folder's own name.
+const fill = (words, dir) => String(words || '').replace(/\{folder\}/g, String(dir || '').split(/[\\/]/).filter(Boolean).pop() || 'this folder');
+
+module.exports = { TEMPLATES, templateById, freeName, fill };

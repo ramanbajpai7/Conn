@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('conn', {
   onboarding: {
     recentRepos: () => ipcRenderer.invoke('onboarding:recentRepos'),
     ownFolder: (name) => ipcRenderer.invoke('onboarding:ownFolder', { name }),
+    testNotification: () => ipcRenderer.invoke('onboarding:testNotification'),
   },
   project: {
     info: () => ipcRenderer.invoke('project:info'),
