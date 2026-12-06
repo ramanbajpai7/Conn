@@ -172,6 +172,23 @@ html, body {
 }
 body { display: flex; flex-direction: column; }
 
+/* Round window corners on Linux (main's ROUND_CORNERS): the window is
+   transparent, the page is cut to a rounded rectangle, and a hairline traces
+   the edge so it holds against a desktop of the same colour. clip-path rather
+   than overflow, which fixed layers (setup, dialogs) would escape. Square
+   while maximized or full screen. */
+html[data-round] { background: transparent; }
+/* A body background would be lifted to the whole canvas while html is
+   transparent, outside the clip, so the ground is #root's instead. */
+html[data-round] body { background: transparent; clip-path: inset(0 round 12px); }
+html[data-round] #root { background: hsl(var(--ground)); }
+html[data-round] body::after {
+  content: ""; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+  border: 1px solid hsl(var(--line-2)); border-radius: 12px;
+}
+html[data-round][data-square] body { clip-path: none; }
+html[data-round][data-square] body::after { display: none; }
+
 /* React renders the whole window, so the column that used to be <body>'s
    children is now one level down. */
 #root { flex: 1; display: flex; flex-direction: column; min-height: 0; }

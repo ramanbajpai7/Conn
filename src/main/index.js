@@ -2101,6 +2101,14 @@ function showWindow() {
   return null;
 }
 
+/* Rounded window corners. macOS rounds a frameless window itself, and
+   Windows 11 does for one with its resize frame, which frameless keeps; Linux
+   leaves it square until Electron 43. There the window is transparent and the
+   page draws the corners (styles.css, html[data-round]), square again while
+   maximized or full screen. Only the main window: the flag reaches its
+   preload as an argument. */
+const ROUND_CORNERS = process.platform === 'linux';
+
 async function createWindow() {
   win = new BrowserWindow({
     width: 1600,
@@ -2112,7 +2120,8 @@ async function createWindow() {
        way, and below it there is nothing left to show. */
     minWidth: 800,
     minHeight: 520,
-    backgroundColor: '#0b0b0c',
+    backgroundColor: ROUND_CORNERS ? '#00000000' : '#0b0b0c',
+    ...(ROUND_CORNERS && { transparent: true }),
     icon: iconPath(),
     title: `${path.basename(focusedCwd())} · Conn`,
     // `--background` (start at login) makes the window hidden; the tray, a
@@ -2130,6 +2139,7 @@ async function createWindow() {
       // A hidden window still runs routines: its timers and streaming must
       // not stall (spec section 7.1). The end of a run never waits on it.
       backgroundThrottling: false,
+      ...(ROUND_CORNERS && { additionalArguments: ['--conn-round'] }),
     },
   });
 
