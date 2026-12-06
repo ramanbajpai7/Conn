@@ -1,6 +1,25 @@
 'use strict';
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
+/* The main window on Linux is transparent and draws its own round corners
+   (main's ROUND_CORNERS, styles.css html[data-round]); they go square while
+   it is maximized or full screen, where a corner would show the desktop. */
+if (process.argv.includes('--conn-round')) {
+  // The preload runs before <html> exists; mark it the moment it does.
+  let state = null;
+  const paint = () => {
+    const root = document.documentElement;
+    if (!root) return;
+    root.setAttribute('data-round', '');
+    root.toggleAttribute('data-square', !!(state?.maximized || state?.fullScreen));
+  };
+  const square = (s) => { state = s; paint(); };
+  if (document.documentElement) paint();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); paint(); } }).observe(document, { childList: true });
+  ipcRenderer.on('win:state', (_e, s) => square(s));
+  ipcRenderer.invoke('win:state').then(square).catch(() => {});
+}
+
 const on = (channel) => (cb) => {
   const handler = (_e, payload) => cb(payload);
   ipcRenderer.on(channel, handler);
