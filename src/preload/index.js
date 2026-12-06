@@ -378,9 +378,8 @@ contextBridge.exposeInMainWorld('conn', {
     onOpen: on('routines:open'),
   },
 
-  // Each teammate's memory and its own skills (main/memory.js,
-  // main/teammate-skills.js). onChanged hears { teammate, ids, chat?,
-  // review? } whenever notes change; onSkills { teammate, name }.
+  // Each teammate's memory (main/memory.js). onChanged hears { teammate,
+  // ids, chat?, review? } whenever notes change.
   memory: {
     entries: (teammate) => ipcRenderer.invoke('memory:entries', { teammate }),
     counts: () => ipcRenderer.invoke('memory:counts'),
@@ -405,15 +404,44 @@ contextBridge.exposeInMainWorld('conn', {
     workDo: (teammate, action, { id, text } = {}) => ipcRenderer.invoke('memory:work', { teammate, action, id, text }),
     // Where the review stands for a teammate: { behind, paused: { why, resetsAt } | null, fellBack }.
     reviewState: (teammate) => ipcRenderer.invoke('memory:reviewState', { teammate }),
-    skills: (teammate) => ipcRenderer.invoke('skills:teammate', { teammate }),
-    allSkills: () => ipcRenderer.invoke('skills:all'),
-    readSkill: (teammate, name) => ipcRenderer.invoke('skills:read', { teammate, name }),
-    saveSkill: (teammate, skill) => ipcRenderer.invoke('skills:save', { teammate, skill }),
-    removeSkill: (teammate, name) => ipcRenderer.invoke('skills:remove', { teammate, name }),
-    openSkill: (teammate, name, reveal = false) => ipcRenderer.invoke('skills:open', { teammate, name, reveal }),
     onChanged: on('memory:changed'),
-    onSkills: on('memory:skills'),
     onReviewed: on('memory:reviewed'),
+  },
+
+  // Conn's skill library (main/skills/, phase 6). list answers { skills,
+  // proposals, undone, counts, settings }; onChanged hears { names,
+  // usage?, removed? } and onProposal { id, name, chat, state }.
+  skills: {
+    list: () => ipcRenderer.invoke('skills:list'),
+    get: (name) => ipcRenderer.invoke('skills:get', { name }),
+    file: (name, file) => ipcRenderer.invoke('skills:file', { name, file }),
+    save: (skill, { from = null, create = false, force = false } = {}) => ipcRenderer.invoke('skills:save', { skill, from, create, force }),
+    rename: (from, to) => ipcRenderer.invoke('skills:rename', { from, to }),
+    remove: (name) => ipcRenderer.invoke('skills:remove', { name }),
+    // With a version: the Undo on a teammate's "Skill saved" line; without:
+    // a deleted skill brought back.
+    undo: (name, version) => ipcRenderer.invoke('skills:undo', { name, version }),
+    enabled: (name, on) => ipcRenderer.invoke('skills:enabled', { name, on }),
+    assign: (name, assign) => ipcRenderer.invoke('skills:assign', { name, assign }),
+    assignTeammate: (teammate, names) => ipcRenderer.invoke('skills:assignTeammate', { teammate, names }),
+    makeMine: (name) => ipcRenderer.invoke('skills:makeMine', { name }),
+    versions: (name) => ipcRenderer.invoke('skills:versions', { name }),
+    version: (name, version) => ipcRenderer.invoke('skills:versions', { name, version }),
+    restore: (name, version) => ipcRenderer.invoke('skills:restore', { name, version }),
+    duplicate: (name) => ipcRenderer.invoke('skills:duplicate', { name }),
+    export: (name) => ipcRenderer.invoke('skills:export', { name }),
+    importScan: (pick, path) => ipcRenderer.invoke('skills:importScan', { pick, path }),
+    importApply: (choices) => ipcRenderer.invoke('skills:importApply', { choices }),
+    pickFile: () => ipcRenderer.invoke('skills:pickFile'),
+    open: (name, reveal = false) => ipcRenderer.invoke('skills:open', { name, reveal }),
+    note: (teammate, { prefix = '', native = false } = {}) => ipcRenderer.invoke('skills:note', { teammate, prefix, native }),
+    usage: (name) => ipcRenderer.invoke('skills:usage', { name }),
+    given: (teammate) => ipcRenderer.invoke('skills:given', { teammate }),
+    proposals: (filter = {}) => ipcRenderer.invoke('skills:proposals', filter),
+    decide: (id, action, edits = null) => ipcRenderer.invoke('skills:decide', { id, action, edits }),
+    search: (query) => ipcRenderer.invoke('skills:search', { query }),
+    onChanged: on('skills:changed'),
+    onProposal: on('skills:proposal'),
   },
 
   // Each teammate's history, kept by Conn (main/recall/, phase 5b). status

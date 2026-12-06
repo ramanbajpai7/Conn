@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookmarkIcon, RepeatIcon } from 'lucide-react';
+import { BookmarkIcon, RepeatIcon, ZapIcon } from 'lucide-react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -236,6 +236,57 @@ export function SeamLine({ seam = {}, className, ...props }) {
           </div>
         </PopoverContent>
       </Popover>
+    </MetaLine>
+  );
+}
+
+/* A teammate's save_skill, said as a line under the turn (phase 6): "Skill
+   saved: Weekly report · v4 · Undo". `state` is saved, undone, proposed,
+   approved (the person saved a teammate's suggestion: "by you, from Ada's
+   suggestion") or discarded. A click on the name opens the skill in the
+   editor; Undo puts the version before back, or deletes a new skill. A
+   refusal is the same line in the failed tone, the reason whole on hover. */
+export function SkillLine({ name = '', title = '', version = 0, state = 'saved', by = '', failed = '', onOpen, onUndo, className, ...props }) {
+  if (failed) {
+    return (
+      <MetaLine data-skill-line={name} data-state="failed" className={cn('text-failed', className)} title={failed} {...props}>
+        <ZapIcon className="size-3.5 shrink-0" />
+        <span className="truncate">Skill not saved · {brief(String(failed).replace(/^(?:error:\s*)?Not saved:\s*/, ''))}</span>
+      </MetaLine>
+    );
+  }
+  const label = title || name;
+  const link = (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={!onOpen}
+      title={onOpen ? `Open ${label}` : undefined}
+      className={cn('min-w-0 truncate rounded px-0.5 font-medium text-fg-2', onOpen ? 'cursor-pointer underline-offset-2 hover:underline' : 'cursor-default')}>
+      {label}
+    </button>
+  );
+  return (
+    <MetaLine data-skill-line={name} data-state={state} className={className} {...props}>
+      <ZapIcon className="size-3.5 shrink-0" />
+      {state === 'discarded' ? (
+        <span className="flex min-w-0 items-center gap-1 truncate">Suggestion discarded ·{link}</span>
+      ) : state === 'proposed' ? (
+        <span className="flex min-w-0 items-center gap-1 truncate">Suggested a change to{link}· waiting for you</span>
+      ) : (
+        <span className={cn('flex min-w-0 items-center gap-1 truncate', state === 'undone' && 'text-fg-3/80')}>
+          Skill saved:{link}
+          {version > 0 && <span>· v{version}</span>}
+          {state === 'approved' && <span>· by you{by && `, from ${by}'s suggestion`}</span>}
+          {state === 'undone' && <span>· undone</span>}
+          {state === 'saved' && onUndo && (
+            <>
+              <span>·</span>
+              <button type="button" data-slot="skill-undo" className="cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={onUndo}>Undo</button>
+            </>
+          )}
+        </span>
+      )}
     </MetaLine>
   );
 }

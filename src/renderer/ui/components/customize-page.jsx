@@ -15,7 +15,7 @@ const SECTIONS = [
   ['mcp', 'MCP servers', PlugIcon],
 ];
 
-export function CustomizePage({ section, onSection, onClose, catalog }) {
+export function CustomizePage({ section, onSection, onClose, catalog, provider }) {
   // Escape goes back to the chat, unless something inside the page is using it:
   // a menu, a select, a field being cleared.
   const onKeyDown = (e) => {
@@ -42,7 +42,7 @@ export function CustomizePage({ section, onSection, onClose, catalog }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <PageTop />
         <div className={cn(PAGE_COLUMN, 'flex min-h-0 flex-1 flex-col pt-2 pb-6')}>
-          <CatalogPanel catalog={catalog} section={section} onSection={onSection} />
+          <CatalogPanel catalog={catalog} section={section} onSection={onSection} provider={provider} />
         </div>
       </div>
     </div>

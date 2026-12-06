@@ -15,7 +15,8 @@ import { settle } from '@/lib/reasoning';
 import { rewindow, storedOf, storedWindow, widerLimit } from '@/lib/stored';
 import { bucketOf } from '@/lib/tools';
 import { account, blankUsage, byModel, storedContext, totals, withStop } from '@/lib/usage';
-import { hasUndecidedPerm } from './shell/chat-attention.js';
+import { hasOpenProposal, hasUndecidedPerm } from './shell/chat-attention.js';
+import { getSkillsVersion, openProposals, subscribeSkills } from './shell/skills-store.js';
 import { toast } from './shell/toast';
 import { buildHandoff, handoffItems, labelOf, windowFor } from '../../shared/handoff';
 import { owedAfter, rowDelivered } from '../../shared/handoff-delivery';
@@ -1125,6 +1126,10 @@ export function useAgent() {
     [active.items],
   );
 
+  // A teammate's open skill suggestion counts as needing the person, so the
+  // rail hears again when the library changes.
+  const skillsVersion = useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
+
   // The main process routes `conn ask` at whatever is on screen.
   useEffect(() => {
     conn().agent.active?.(activeKey, active?.session || null);
@@ -1144,7 +1149,8 @@ export function useAgent() {
         title: c.title,
         renamed: !!c.renamed,
         busy: c.busy,
-        waiting: hasUndecidedPerm(c.items),
+        // An open skill suggestion needs the person as a card does (phase 6).
+        waiting: hasUndecidedPerm(c.items) || hasOpenProposal(c.key, openProposals()),
         agents: c.items.filter((it) => it.kind === 'agent' && it.status === 'running').length,
         shells: c.items.filter((it) => it.kind !== 'agent' && isRunning(it)).length,
         failed: lastTurnFailed(c.items),
@@ -1154,7 +1160,7 @@ export function useAgent() {
         reply: c.teammate ? lastReply(c.items) : '',
       })),
     });
-  }, [chats, activeKey]);
+  }, [chats, activeKey, skillsVersion]);
 
   useEffect(() => {
     const due = chats.filter((c) => c.toastDue && !c.busy && (c.toastDue === 'error' || !c.items.some(outlivesTurn)));
@@ -1262,8 +1268,8 @@ export function useAgent() {
       ? teamInstructions({ me: mate, team: teammatesState().list })
       : '';
     const preamble = mate && !resumes && !takesInstructions(chat.provider || providerRef.current);
-    // Its notes and skills (phase 5), from main, which keeps them: the same
-    // note, skills note and <conn-memory> block Claude and codex get, after
+    // Its notes (phase 5), from main, which keeps them: the same
+    // memory note and <conn-memory> block Claude and codex get, after
     // the routines sentence and before the teammate's own instructions.
     // Stable first, volatile last (phase 5b, section 6.1): the notes about
     // memory and recall, then the teammate's instructions, then its essential
@@ -1274,8 +1280,11 @@ export function useAgent() {
         ? conn().memory.parts(mate.id, '').catch(() => null)
         : conn().memory?.note(mate.id, '').then((notes) => ({ notes, blocks: '' })).catch(() => null))
       : null;
+    // Its Conn skills (phase 6): the index main gives Claude and codex, its
+    // own part before the memory note, so it is there with memory off too.
+    const skillsNote = preamble && conn().skills?.note ? await conn().skills.note(mate.id, { prefix: '' }).catch(() => '') : '';
     const told = preamble
-      ? [computerNote, teamNote, routinesNote(), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, routinesNote(), typeof skillsNote === 'string' ? skillsNote : '', parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
       : '';
     /* A packet owed by Continue in a new chat (a chat only Conn still has):
        built by main from its own copy, it rides ahead of the first message

@@ -17,6 +17,7 @@ import { bucketOf, toolLabel, toolSummary, toolTitle } from './tools.js';
 import { teamTool } from '../../../shared/team-message.js';
 import { routineTool } from '../../../shared/routine-tool.js';
 import { memoryTool, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../../shared/memory-tool.js';
+import { skillTool } from '../../../shared/skill-tool.js';
 
 const RUNNING = new Set(['input-streaming', 'input-available']);
 
@@ -35,6 +36,8 @@ export function foldable(item) {
   // A note saved or changed is counted by the turn's Memory line, never
   // folded into its summary.
   if (MEMORY_LINE_TOOLS.has(memoryTool(item.name))) return false;
+  // A skill saved or suggested draws its own line or card (phase 6).
+  if (skillTool(item.name) === 'save_skill') return false;
   if (item.waiting) return false;
   // A command left running in the background has a stop button on its row.
   if (item.taskId && (item.status === 'running' || item.status === 'stopping')) return false;

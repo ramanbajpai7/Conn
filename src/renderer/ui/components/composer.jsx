@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowUpIcon, CameraIcon, CheckIcon, ChevronDownIcon, CornerDownLeftIcon, CrosshairIcon, EyeIcon, FileIcon,
   FolderIcon, GitBranchIcon, GitForkIcon, HandIcon, LoaderCircleIcon, MessageSquareIcon, MicIcon, MicOffIcon, PaletteIcon, PanelTopCloseIcon,
@@ -23,7 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AttachmentPreview } from '@/components/attachment-preview';
-import { MentionMenu, fileRows, skillRows } from '@/components/mention-menu';
+import { MentionMenu, cliSkills, connSkillRows, fileRows, skillRows } from '@/components/mention-menu';
 import { TokenInput } from '@/components/token-input';
 import { currentKey, formatChord, matches } from '@/lib/keys';
 import { clock, useTick } from '@/lib/clock';
@@ -36,7 +36,8 @@ import { branchNameError } from '../../../shared/branch-name';
 import { useProject, shortPath } from '../useProject';
 import { fromBlob, fromPaths, sizeLabel, toAttachments } from '@/lib/attachments';
 import { runCommand } from '../../app.js';
-import { teammateById } from '../shell/teammates-store.js';
+import { providerLabel, teammateById } from '../shell/teammates-store.js';
+import { getSkillsVersion, givenTo, openSkills, startSkills, subscribeSkills } from '../shell/skills-store.js';
 import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { splitTeamMessage } from '../../../shared/team-message.js';
 import { splitRoutine } from '../../../shared/routine.js';
@@ -1217,8 +1218,19 @@ export function Composer({
   // and the last results stay up while the next ones are on their way instead
   // of the list blinking on every keystroke. A bare @ matches everything,
   // which is no help, so the list waits for a character.
+  // A teammate's chat lists the Conn skills it is given first (phase 6);
+  // the version, not the list, is the dependency, so the effect runs once
+  // per change of the library rather than on every render.
+  const skillsVersion = useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
+  useEffect(() => { if (agent.teammate) startSkills(); }, [agent.teammate]);
   useEffect(() => {
-    if (kind === 'skill') { setRows(skillRows(catalog.skills, query)); return undefined; }
+    if (kind === 'skill') {
+      const conn = agent.teammate ? connSkillRows(givenTo(agent.teammate), query) : [];
+      const cli = skillRows(cliSkills(catalog.skills), query);
+      if (conn.length && cli.length) cli[0] = { ...cli[0], heading: `${providerLabel(agent.provider)} skills` };
+      setRows([...conn, ...cli]);
+      return undefined;
+    }
     if (kind === 'conn') { setRows(mentionRows(query)); return undefined; }
     if (kind !== 'path' || !query) { setRows([]); return undefined; }
     let live = true;
@@ -1227,7 +1239,7 @@ export function Composer({
       if (live) setRows(fileRows((res?.matches || []).slice(0, 40)));
     }, 80);
     return () => { live = false; clearTimeout(timer); };
-  }, [kind, query, catalog.skills]);
+  }, [kind, query, catalog.skills, agent.teammate, skillsVersion]);
 
   const menu = !dismissed && rows.length > 0;
   // The list can shrink on the same keystroke that moves the cursor, one render
@@ -1605,7 +1617,9 @@ export function Composer({
 
         <Pill
           className="h-6 px-1.5 text-[11px]"
-          onClick={() => window.connChat?.customize('skills')}
+          // A teammate's chat uses Conn's skills, a project chat the CLI's own,
+          // so the button opens the tab this chat actually uses.
+          onClick={() => openSkills({ tab: agent.teammate ? 'conn' : 'cli' })}
           // The counts are reference, not something to read every message, so
           // they live in the tooltip and the icon is the way in.
           title={`${catalog.skills.length} skills${catalog.mcp.length ? ` · ${catalog.mcp.length} MCP servers` : ''}. Click to manage them.`}

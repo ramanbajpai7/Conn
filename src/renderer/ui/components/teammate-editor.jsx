@@ -36,7 +36,9 @@ import {
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
 import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../shell/computers-store.js';
-import { getMemoryVersion, loadCounts, memoryCount, skillCount, startMemory, subscribeMemory } from '../shell/memory-store.js';
+import { getMemoryVersion, loadCounts, memoryCount, startMemory, subscribeMemory } from '../shell/memory-store.js';
+import { countsOf, getSkillsVersion, startSkills, subscribeSkills } from '../shell/skills-store.js';
+import { SkillAssignDialog } from '@/components/skill-assign';
 import { providerLabel } from '../shell/teammates-store.js';
 import { FixText } from '../shell/computer-screen.jsx';
 
@@ -383,6 +385,8 @@ function EditorDialog({ editing }) {
                 onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
             </Field>
 
+            {editing && <SkillsRow editing={editing} />}
+
             {/* The switches, one card of rows, each switch on the right as in
                 Settings and the Profile. A row says what it does in one line;
                 the longer story is behind its (i). */}
@@ -440,6 +444,31 @@ function reviewWords(provider) {
   return `Every few turns, Conn asks ${name}, on the same model as the chat, what is worth remembering. ${name} may keep that short session in its own history; Conn's lists leave it out.`;
 }
 
+/* The Skills row (phase 6): how many skills from Conn's library this
+   teammate is given, and Choose…, the same picker as the Profile's. Only for
+   a teammate that exists: a new one gets every skill marked All teammates,
+   and is given more once it is made. */
+function SkillsRow({ editing }) {
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
+  useEffect(() => { startSkills(); }, []);
+  const [choosing, setChoosing] = useState(false);
+  const n = countsOf(editing.id).given || 0;
+  return (
+    <div id="teammate-skills" data-slot="teammate-skills-row" className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="font-medium text-sm">Skills</span>
+        <p className="text-muted-foreground text-[12px]">Procedures from Conn's library it follows, on whatever agent it runs.</p>
+      </div>
+      <span className="flex shrink-0 items-center gap-2 text-[12px] text-fg-3">
+        <span data-slot="teammate-skills-count">{n} {n === 1 ? 'skill' : 'skills'}</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" className="cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={() => setChoosing(true)}>Choose…</button>
+      </span>
+      <SkillAssignDialog mate={editing} open={choosing} onOpenChange={setChoosing} />
+    </div>
+  );
+}
+
 /* A switch row: the label and one line on the left, the switch on the right,
    as Settings and the Profile have it. `more` is the long version, behind an
    (i) beside the label, so the form stays one line a row. The switch stays a
@@ -494,8 +523,8 @@ function MemoryRow({ form, set, editing }) {
   useEffect(() => { startMemory(); loadCounts(); }, []);
   const on = form.memory !== false;
   const memories = editing ? memoryCount(editing.id) : 0;
-  const skills = editing ? skillCount(editing.id) : 0;
-  const counts = `${memories} ${memories === 1 ? 'memory' : 'memories'} · ${skills} ${skills === 1 ? 'skill' : 'skills'}`;
+
+  const counts = `${memories} ${memories === 1 ? 'memory' : 'memories'}`;
   return (
     <div data-slot="teammate-memory-row" className="flex flex-col divide-y divide-line">
       <ToggleRow

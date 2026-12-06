@@ -6,6 +6,13 @@ function hasUndecidedPerm(items) {
   return (items || []).some((it) => (it.kind === 'perm' || it.kind === 'teampause') && !it.decided);
 }
 
+/* A teammate's suggestion for a skill it does not own (phase 6), still open:
+   the chat needs the person the same way a card does, so it shows under
+   Needs you and on the Board. `proposals` is the skills store's list. */
+function hasOpenProposal(chat, proposals) {
+  return !!chat && (proposals || []).some((p) => p.chat === chat && p.state === 'open');
+}
+
 function railBadge({ busy, agents, shells, waiting }) {
   if (waiting) return { label: 'Review', tone: 'wait' };
   // A subagent or a background command keeps running after the turn that
@@ -21,4 +28,4 @@ function keepRailOpen({ busy, waiting, agents, shells }) {
   return !!(busy || waiting || agents || shells);
 }
 
-module.exports = { hasUndecidedPerm, railBadge, keepRailOpen };
+module.exports = { hasUndecidedPerm, hasOpenProposal, railBadge, keepRailOpen };

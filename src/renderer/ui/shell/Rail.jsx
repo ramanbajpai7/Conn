@@ -63,7 +63,8 @@ import { toast } from './toast';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
 import { getRoutinesVersion, loadRoutines, runOfChat, subscribeRoutines, teammateRoutines } from './routines-store.js';
-import { getMemoryVersion, loadCounts, memoryCount, skillCount, startMemory, subscribeMemory } from './memory-store.js';
+import { getMemoryVersion, loadCounts, memoryCount, startMemory, subscribeMemory } from './memory-store.js';
+import { getSkillsVersion, ownedBy, startSkills, subscribeSkills } from './skills-store.js';
 import {
   bytesLabel, getRecallVersion, loadStatus as loadRecallStatus, startRecall, statusOf as recallStatusOf, subscribeRecall,
 } from './recall-store.js';
@@ -378,16 +379,22 @@ function routinesGone(teammate) {
   return <span data-slot="teammate-routines-gone"> {mine.length === 1 ? 'Its routine' : `Its ${mine.length} routines`} {list} {mine.length === 1 ? 'is' : 'are'} deleted with it.</span>;
 }
 
-/* Its notes and its own skills go with it: both are its alone, kept in
-   Conn's folder, never the project. Said with the counts, so nothing is a
-   surprise. */
+/* Its notes and the skills it made go with it: the notes are its alone,
+   and the skills it saved are deleted from Conn's library with it (phase 6,
+   the owner's decision 3). Skills it was only given stay. Said with the
+   counts, so nothing is a surprise. */
 function memoryGone(teammate) {
   if (!teammate) return null;
   const n = memoryCount(teammate.id);
-  const k = skillCount(teammate.id);
+  const k = ownedBy(teammate.id).length;
   if (!n && !k) return null;
-  const parts = [n && (n === 1 ? 'its 1 memory' : `its ${n} memories`), k && (k === 1 ? 'its 1 skill' : `its ${k} skills`)].filter(Boolean);
-  return <span data-slot="teammate-memory-gone"> {parts.join(' and ').replace(/^i/, 'I')} {n + k === 1 ? 'is' : 'are'} deleted with it.</span>;
+  const parts = [n && (n === 1 ? 'its 1 memory' : `its ${n} memories`), k && (k === 1 ? 'the 1 skill it made' : `the ${k} skills it made`)].filter(Boolean);
+  return (
+    <span data-slot="teammate-memory-gone">
+      {' '}{parts.join(' and ').replace(/^i/, 'I').replace(/^t/, 'T')} {n + k === 1 ? 'is' : 'are'} deleted with it.
+      {k > 0 && ' Skills it was only given stay in the library.'}
+    </span>
+  );
 }
 
 /* The copy Conn kept of its chats goes with it (phase 5b): said with how
@@ -405,8 +412,9 @@ function historyGone(teammate) {
 function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
   useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
-  useEffect(() => { if (teammate) { startMemory(); loadCounts(); startRecall(); loadRecallStatus(); } }, [teammate?.id]);
+  useEffect(() => { if (teammate) { startMemory(); loadCounts(); startSkills(); startRecall(); loadRecallStatus(); } }, [teammate?.id]);
   const [working, setWorking] = useState(false);
   const [home, setHome] = useState(null);
   const [dropHome, setDropHome] = useState(false);
