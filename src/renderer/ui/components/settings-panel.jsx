@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   BellIcon, CheckIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
-  InfoIcon, KeyboardIcon, MessageSquareIcon, MonitorIcon, MonitorCogIcon, MoonIcon, PaletteIcon, PowerIcon,
+  InfoIcon, KeyboardIcon, LockKeyholeIcon, MessageSquareIcon, MonitorIcon, MonitorCogIcon, MoonIcon, PaletteIcon, PowerIcon,
   RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, SparklesIcon, SquareTerminalIcon, SunIcon, UsersIcon,
 } from 'lucide-react';
 import { toQR } from 'toqr';
@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils';
 import { MODES } from '@/components/composer';
 import { KeyboardPage } from '@/components/keyboard-page';
 import { PermissionRules } from '@/components/permission-rules';
+import { VaultSettings } from '@/components/vault-settings';
 import { CHAT_SIZES, runCommand, toast, ZOOM_STEPS } from '../../app.js';
 import {
   buildNow, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
@@ -55,6 +56,7 @@ const YOU = [
 const THIS_COMPUTER = [
   ['terminal', 'Terminal', SquareTerminalIcon],
   ['computer', 'Computer and Docker', MonitorCogIcon],
+  ['vault', 'Vault', LockKeyholeIcon],
   ['startup', 'Startup', PowerIcon],
   ['updates', 'Updates', DownloadIcon],
   ['phone', 'Phone', SmartphoneIcon],
@@ -1736,6 +1738,7 @@ export function SettingsPanel({ section, ...props }) {
         <AgentPage key={section} provider={section.slice(6)} {...props} />
       )}
       {section === 'permissions' && <PermissionRules />}
+      {section === 'vault' && <VaultSettings />}
       {section === 'team' && <TeamPrefs {...props} />}
       {section === 'team' && <WorkPrefs {...props} />}
       {section === 'team' && <MemoryPrefs {...props} />}

@@ -1,6 +1,7 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme, powerMonitor, safeStorage } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
 const { abortAll: abortAllRecordings } = require('./recorder');
@@ -17,6 +18,7 @@ const { createRegistry, isProviderId } = require('./providers');
 const { AppServer } = require('./codex-rpc');
 const { AcpRpc } = require('./providers/acp-rpc');
 const { Settings } = require('./settings');
+const { createVault, registerVaultIpc } = require('./vault');
 const { Updates } = require('./updates');
 const shellEnv = require('./shell-env');
 const { applyMenu } = require('./menu');
@@ -111,6 +113,7 @@ const bridgeState = require('../../cli/state');
 const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..', '..');
+const RENDERER_FILE = path.join(ROOT, 'build', 'renderer', 'index.html');
 const HOME_URL = 'about:blank';
 const isDev = process.argv.includes('--dev');
 
@@ -2159,7 +2162,7 @@ async function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
   // The renderer is a Vite build: the chat pane is React, the shell is not.
-  await win.loadFile(path.join(ROOT, 'build', 'renderer', 'index.html'));
+  await win.loadFile(RENDERER_FILE);
 
   // A reloaded page names its chats with fresh keys and never speaks the old
   // ones again. Sessions left under the old keys would run on with nobody
@@ -3576,6 +3579,8 @@ function registerIpc() {
   // wrong theme. This is the one blocking read in the app.
   ipcMain.on('settings:sync', (e) => { e.returnValue = settings.all(); });
   ipcMain.handle('settings:get', () => settings.all());
+  const vault = createVault(path.join(app.getPath('userData'), 'vault'), safeStorage);
+  registerVaultIpc(ipcMain, vault, () => win?.webContents, pathToFileURL(RENDERER_FILE).href);
   // Where all of this actually lives, for the About panel and for anyone who
   // would rather edit the file than click.
   ipcMain.handle('settings:paths', () => ({

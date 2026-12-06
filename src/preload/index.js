@@ -565,6 +565,11 @@ contextBridge.exposeInMainWorld('conn', {
     onBuild: on('computers:build'),
   },
 
+  vault: {
+    list: () => ipcRenderer.invoke('vault:list'),
+    save: (entry) => ipcRenderer.invoke('vault:save', entry),
+    remove: (id) => ipcRenderer.invoke('vault:remove', id),
+  },
   settings: {
     snapshot: () => ipcRenderer.sendSync('settings:sync'),
     get: () => ipcRenderer.invoke('settings:get'),
