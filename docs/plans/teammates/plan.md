@@ -37,8 +37,9 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 4 | Routines and the schedule | Merged (PR #116, 2026-12-06) | `specs/04-routines.md` |
 | 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
 | 5b | Recall: full history kept, searched locally, sessions kept small | Merged (PR #118, 2026-12-06) | `specs/05b-recall.md`, `research/` |
-| 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | In review: built and driven | `specs/06-conn-skills.md` |
-| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Pass 2 (Home) in review: Home space, teammate card, background indicator; Profile next | `docs/plans/ui-pass/` |
+| 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | Merged (PR #120, 2026-12-06) | `specs/06-conn-skills.md` |
+| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Pass 2 (Home) merged (PR #121); Profile next, after 6c | `docs/plans/ui-pass/` |
+| 6c | Teammate messenger: plain messages, action cards, project work handed to project sessions | In progress | `specs/07-messenger.md` |
 | 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | Not started | |
 | 8 | Bot mode: teammates use only Conn's tools, apps and skills, not the CLI's own | Not started | |
 | 9 | Marketplace: Conn apps, skills, plugins and bot templates | Not started | |
