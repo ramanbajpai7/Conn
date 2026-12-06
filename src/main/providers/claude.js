@@ -38,6 +38,7 @@ function create({ cacheDir, settings }) {
       memory: opts.memory,
       recall: opts.recall,
       skills: opts.skills,
+      github: opts.github,
       plugins: opts.plugins,
       actions: opts.actions,
       work: opts.work,

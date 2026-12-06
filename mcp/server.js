@@ -20,6 +20,8 @@ const recallTool = require('../src/shared/recall-tool');
 const skillTool = require('../src/shared/skill-tool');
 const actionTool = require('../src/shared/action-tool');
 const workTool = require('../src/shared/work-tool');
+const githubTool = require('../src/shared/github-tool');
+const githubCapability = process.env.CONN_CHAT && process.env.CONN_GITHUB_CAPABILITY;
 
 // The app starts this server for a teammate's chat with CONN_COMPUTER set when
 // that teammate has a computer Docker can run. Only then are its tools listed.
@@ -116,6 +118,7 @@ async function call(tool, args = {}, signal) {
   // falls back to the chat on screen. Chat keys built from folder names are
   // not header-safe as they are.
   if (process.env.CONN_CHAT) headers['x-conn-chat'] = encodeURIComponent(process.env.CONN_CHAT);
+  if (tool === githubTool.NAME && githubCapability) headers['x-conn-github-capability'] = githubCapability;
   // The window holds a batch's steps to Claude Code's PreToolUse hooks when it
   // is the client.
   if (claudeCode()) headers['x-conn-claude-code'] = '1';
@@ -253,6 +256,21 @@ if (skills) {
       }
     });
   }
+}
+
+if (githubCapability) {
+  server.registerTool(githubTool.NAME, {
+    description: githubTool.DESCRIPTION,
+    inputSchema: githubTool.schema(z),
+    annotations: { readOnlyHint: true },
+  }, async (args, extra) => {
+    try {
+      const { result } = await call(githubTool.NAME, args, extra?.signal);
+      return { content: [{ type: 'text', text: result }] };
+    } catch (err) {
+      return { content: [{ type: 'text', text: err.message }], isError: true };
+    }
+  });
 }
 
 // The history tools, as the calling chat's teammate. A refusal says why.

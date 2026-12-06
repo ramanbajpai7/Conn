@@ -45,6 +45,7 @@ const SUMMARY = {
   list_skills: (i) => i.query,
   save_skill: (i) => i.name,
   read_skill: (i) => (i.file ? `${i.name} ${i.file}` : i.name),
+  github_read: (i) => `${i.kind === 'pulls' ? 'Pull requests' : 'Issues'}${i.number ? ` #${i.number}` : ''}`,
   // Recall (phase 5b): the query, the ref or the item, never the results.
   search_history: (i) => rowDetail('search_history', i),
   read_history: (i) => rowDetail('read_history', i),
@@ -119,7 +120,7 @@ function toolLabel(name) {
   return BROWSER_BY_ROUTE.get(bare.slice('browser_'.length)) ?? bare;
 }
 
-const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine'], ['remember', 'Remember'], ['update_memory', 'Change memory'], ['list_memories', 'List memories'], ['list_skills', 'List skills'], ['save_skill', 'Save skill'], ['read_skill', 'Read skill'], ...Object.entries(RECALL_LABELS)]);
+const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine'], ['remember', 'Remember'], ['update_memory', 'Change memory'], ['list_memories', 'List memories'], ['list_skills', 'List skills'], ['save_skill', 'Save skill'], ['read_skill', 'Read skill'], ['github_read', 'Read GitHub'], ...Object.entries(RECALL_LABELS)]);
 
 // What a person calls it: "Screenshot", not browser_screenshot.
 const toolName = (label) =>

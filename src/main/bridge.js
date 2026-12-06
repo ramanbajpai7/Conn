@@ -9,6 +9,7 @@ const path = require('path');
 
 const state = require('../../cli/state');
 const { TOOLS } = require('./tools');
+const { NAME: GITHUB_READ } = require('../shared/github-tool');
 const { NAMES: COMPUTER_TOOLS } = require('../shared/computer-tools');
 
 // conn_thread_read's route. Not a browser tool, so not in TOOLS: it reads the
@@ -271,7 +272,7 @@ class Bridge {
     // A teammate's computer tools go by their own names; the window works out
     // whose computer from the calling chat.
     const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || MEMORY_ROUTES.has(name) || name === MEMORIES_ROUTE || RECALL_ROUTES.has(name) || name === HISTORY_ROUTE || SKILL_ROUTES.has(name) || name === SKILLS_ROUTE || COMPUTER_TOOLS.has(name)
-      || name === ACTION_ROUTE || WORK_ROUTES.has(name) || name === WORK_ROUTE;
+      || name === ACTION_ROUTE || name === GITHUB_READ || WORK_ROUTES.has(name) || name === WORK_ROUTE;
     if (!known) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
@@ -295,7 +296,10 @@ class Bridge {
     const gone = new AbortController();
     res.on('close', () => { if (!res.writableFinished) gone.abort(); });
     try {
-      const out = await this.run(name, args, from, callerChat(req), { report, claudeCode, signal: gone.signal });
+      const out = await this.run(name, args, from, callerChat(req), {
+        report, claudeCode, signal: gone.signal,
+        ...(name === GITHUB_READ && { githubCapability: req.headers['x-conn-github-capability'] }),
+      });
       send(200, report ? { ok: true, ...out } : { ok: true, result: out });
     } catch (err) {
       send(500, { ok: false, error: err?.message || String(err) });
