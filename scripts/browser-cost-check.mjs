@@ -86,6 +86,30 @@ await client.close();
 console.log(`conn MCP server: ${listed.length} tools, tools/list ${listChars} chars (before ${BEFORE.mcpList}), instructions ${serverInstructions.length} chars`);
 check('mcp-tool-list-no-larger', listChars <= BEFORE.mcpList);
 
+// Recall (teammates phase 5b, spec 05b section 4.6): what the history tools
+// add to every session start of a teammate whose history Conn keeps. On
+// codex and the ACP agents, three definitions and the note on Conn's server;
+// on Claude, search_history's definition (always loaded) and the note.
+{
+  const recallTool = require(path.join(ROOT, 'src/shared/recall-tool.js'));
+  const recallClient = new Client({ name: 'browser-cost-check', version: '0' });
+  await recallClient.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [path.join(ROOT, 'mcp/server.js')],
+    env: { ...process.env, CONN_BRIDGE_URL: 'http://127.0.0.1:9', CONN_TOKEN: 'unused', CONN_CHAT: 'c1', CONN_RECALL: '1', CONN_RECALL_NOTE: recallTool.recallNote() },
+  }));
+  const withRecall = (await recallClient.listTools()).tools.filter((t) => recallTool.NAMES.includes(t.name));
+  const recallInstr = (recallClient.getInstructions() || '').length - serverInstructions.length;
+  await recallClient.close();
+  const mcpCost = J(withRecall).length + recallInstr;
+  const search = { name: recallTool.SEARCH, description: recallTool.DESCRIPTIONS[recallTool.SEARCH], schema: recallTool.schema(recallTool.SEARCH, z) };
+  const claudeCost = defSize(search) + recallTool.recallNote('').length;
+  console.log(`recall tools: codex and ACP ${withRecall.length} tools + note ${mcpCost} chars (~${Math.round(mcpCost / 4)} tokens); Claude ${claudeCost} chars (~${Math.round(claudeCost / 4)} tokens)`);
+  check('recall-three-tools', withRecall.length === 3);
+  check('recall-mcp-cost-about-550-tokens', mcpCost / 4 <= 700, `${Math.round(mcpCost / 4)} tokens`);
+  check('recall-claude-cost-about-250-tokens', claudeCost / 4 <= 350, `${Math.round(claudeCost / 4)} tokens`);
+}
+
 // --- what the prose names --------------------------------------------------------
 
 const mentionBlock = async (provider) => {

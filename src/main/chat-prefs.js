@@ -61,6 +61,17 @@ function createChatPrefs() {
     return teammate || null;
   }
 
+  /* Whether Conn keeps this chat's session small (phase 5b): on unless the
+     person turned it off for this chat in the meter's popover. */
+  function managesSize(chat) {
+    return byChat.get(chat)?.manageSize !== false;
+  }
+
+  function setManageSize(chat, on) {
+    entry(chat).manageSize = !!on;
+    return !!on;
+  }
+
   function resolve(chat, defaults = {}) {
     return {
       mode: modeOf(chat, defaults.mode),
@@ -80,7 +91,7 @@ function createChatPrefs() {
 
   return {
     modeOf, modelOf, effortOf, providerOf, setMode, setModel, setEffort, setProvider,
-    teammateOf, setTeammate, resolve, forget, clear,
+    teammateOf, setTeammate, managesSize, setManageSize, resolve, forget, clear,
   };
 }
 

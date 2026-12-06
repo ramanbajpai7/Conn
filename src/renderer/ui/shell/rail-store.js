@@ -319,6 +319,27 @@ export function teammateChats(id) {
   return out.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
+/* A teammate's chats only Conn still has (phase 5b): those in its kept
+   history (`kept`, recall-store's chats) whose folder is open here and that
+   no CLI lists any more, so no row stands for them. A chat whose folder is
+   not open is not called kept: its CLI may well still have it. Kept apart
+   from teammateChats, which also picks where a teammate's message lands,
+   and a kept chat can never take one. */
+export function keptChats(id, kept = []) {
+  const open = new Map(folders().map((f) => [f.dir, f]));
+  const listed = new Set();
+  for (const f of open.values()) {
+    for (const r of f.sessions || []) {
+      listed.add(r.id);
+      for (const seg of r.segments || []) if (seg.session) listed.add(seg.session);
+    }
+  }
+  for (const c of state.live) if (c.session) listed.add(c.session);
+  return (kept || [])
+    .filter((c) => c.dir && open.has(c.dir) && !listed.has(c.head))
+    .map((c) => ({ id: c.head, kept: true, teammate: id, title: c.title || 'Chat', at: c.lastAt || 0, provider: c.provider || c.providers?.[0], project: c.dir, turns: c.turns, tag: c.tag }));
+}
+
 /* What a teammate is doing, from its chats: waiting on you beats working,
    which beats a failed run, which beats finished while you were away. The
    same states a chat row shows. */

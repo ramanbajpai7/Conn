@@ -18,6 +18,10 @@ const state = {
   // every teammate's skills, for Customize
   allSkills: null,
   counts: { memories: {}, skills: {} },
+  // teammate -> its open-work list (phase 5b), done and dropped included
+  work: new Map(),
+  // teammate -> where its review stands: { behind, paused, every }
+  review: new Map(),
   // A section the Profile should open at: { teammate, section, at }.
   focus: null,
 };
@@ -79,6 +83,8 @@ export function startMemory() {
   started = true;
   conn().memory.onChanged((e) => {
     if (e?.teammate) loadMemory(e.teammate);
+    if (e?.teammate && (e.work || state.work.has(e.teammate))) loadWork(e.teammate);
+    if (e?.teammate && state.review.has(e.teammate)) loadReviewState(e.teammate);
     loadCounts();
   });
   conn().memory.onSkills((e) => {
@@ -103,6 +109,52 @@ export function entryById(id) {
     if (m) return m;
   }
   return null;
+}
+
+// ------------------------------------------------------------ phase 5b
+
+export const workOf = (teammate) => state.work.get(teammate) || null;
+export const reviewStateOf = (teammate) => state.review.get(teammate) || null;
+
+export async function loadWork(teammate) {
+  if (!teammate || !conn()?.memory?.work) return;
+  const res = await conn().memory.work(teammate).catch(() => null);
+  state.work.set(teammate, Array.isArray(res?.work) ? res.work : []);
+  changed();
+}
+
+export async function loadReviewState(teammate) {
+  if (!teammate || !conn()?.memory?.reviewState) return;
+  const res = await conn().memory.reviewState(teammate).catch(() => null);
+  if (res) { state.review.set(teammate, res); changed(); }
+}
+
+// add | done | drop | edit on one open-work item, as the person.
+export async function workDo(teammate, action, args = {}) {
+  const res = await conn().memory.workDo(teammate, action, args).catch((e) => ({ error: e.message }));
+  if (res?.error) toast('Could not change open work', res.error);
+  loadWork(teammate);
+  return res;
+}
+
+// Make essential / Make searchable: the person's choice, which locks it there.
+export async function setTier(m, tier) {
+  const res = await conn().memory.tier(m.id, tier).catch((e) => ({ error: e.message }));
+  if (res?.error) toast('Could not move the note', res.error);
+  loadMemory(m.teammate);
+  return res;
+}
+
+export async function setUntil(m, until) {
+  const res = await conn().memory.until(m.id, until || '').catch((e) => ({ error: e.message }));
+  if (!res?.error) loadMemory(m.teammate);
+  return res;
+}
+
+export async function restoreMemory(m) {
+  const res = await conn().memory.restore(m.id).catch((e) => ({ error: e.message }));
+  if (res?.error) toast('Could not restore the note', res.error);
+  loadMemory(m.teammate);
 }
 
 // ------------------------------------------------------------ actions

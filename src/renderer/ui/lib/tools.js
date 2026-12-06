@@ -3,6 +3,7 @@
 import { fileOf, tail, toolLabel, toolName, toolSummary } from '../../../shared/tool-summary.js';
 
 export { fileOf, tail, toolLabel, toolName, toolSummary };
+import { recallTool, foundOf, LABELS as RECALL_LABELS } from '../../../shared/recall-tool.js';
 
 // What a run is made of. Anything without a word of its own is a step,
 // because "3 TodoWrite calls" is not a sentence.
@@ -19,6 +20,9 @@ const BUCKET = {
   MultiEdit: 'edit',
   NotebookEdit: 'edit',
   Skill: 'skill',
+  // A teammate looking through its own past chats (phase 5b).
+  search_history: 'history',
+  read_history: 'history',
 };
 
 // Every browser tool is the same kind of work, named or not, and a subagent
@@ -64,6 +68,8 @@ export const DOING = {
   browser_reload: 'Reloading the page',
   browser_tab_new: 'Opening a tab',
   browser_batch: 'Running browser steps',
+  search_history: 'Searching history',
+  read_history: 'Reading history',
 };
 
 const DONE = {
@@ -92,6 +98,17 @@ const mcpContent = (output) => {
     return null;
   }
 };
+
+/* A recall row's title (phase 5b): "Searched history · 6 found" once the
+   result says how many, else the label. Null for any other tool. */
+export function historyTitle(label, state, output) {
+  const which = recallTool(label);
+  if (!which) return null;
+  if (IN_FLIGHT.has(state)) return DOING[which] || RECALL_LABELS[which];
+  if (which !== 'search_history' || state === 'output-error') return RECALL_LABELS[which];
+  const n = foundOf(toolText(mcpContent(output) || output));
+  return n == null ? RECALL_LABELS[which] : `${RECALL_LABELS[which]} · ${n} found`;
+}
 
 // conn_thread_read's row: how many of this chat's earlier items came back.
 export function threadReadTitle(state, output) {

@@ -16,6 +16,7 @@ import { PlanRow } from '@/components/usage-meter';
 import { blankUsage, compact, money, shortModel, totals } from '@/lib/usage';
 import { cn } from '@/lib/utils';
 import { setPage } from '../shell/board-store';
+import { teammatesState } from '../shell/teammates-store.js';
 import { usePageEscape } from './board-page';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -286,6 +287,53 @@ function ProviderTab({ id, p, span }) {
   );
 }
 
+/* By teammate (phase 5b): what each teammate's chats, routine runs and
+   messages spent, and of that what its memory reviews spent, each review
+   line under its teammate. From Conn's own daily rollup, so it covers every
+   agent, priced or not. */
+function ByTeammate({ span }) {
+  const [usage, setUsage] = useState(null);
+  useEffect(() => {
+    let live = true;
+    window.conn.recall?.usage(span).then((u) => { if (live) setUsage(u || {}); }).catch(() => { if (live) setUsage({}); });
+    return () => { live = false; };
+  }, [span]);
+  const mates = teammatesState().list || [];
+  const rows = mates
+    .map((m) => ({ m, u: usage?.[m.id] }))
+    .filter((r) => r.u && ((r.u.tokens || 0) + (r.u.reviewTokens || 0)) > 0)
+    .sort((a, b) => ((b.u.cost || 0) + (b.u.reviewCost || 0)) - ((a.u.cost || 0) + (a.u.reviewCost || 0)) || (b.u.tokens - a.u.tokens));
+  if (!rows.length) return null;
+  const line = (cls) => `grid grid-cols-[minmax(0,1fr)_repeat(2,7rem)] items-baseline gap-x-3 px-4 ${cls}`;
+  return (
+    <Group label={`By teammate, ${SPAN_LABEL[span]}`} cardClassName="text-[13px]">
+      <div data-slot="usage-by-teammate">
+        <div className={line('py-2 text-[12px] text-fg-3')}>
+          <span>Teammate</span>
+          <span className="text-right">Tokens</span>
+          <span className="text-right">Cost</span>
+        </div>
+        {rows.map(({ m, u }) => (
+          <div key={m.id} data-teammate={m.id}>
+            <div className={line('py-2.5')}>
+              <span className="truncate font-medium">{m.name}</span>
+              <Num>{compact((u.tokens || 0) + (u.reviewTokens || 0))}</Num>
+              <Num>{u.priced ? money((u.cost || 0) + (u.reviewCost || 0)) : '—'}</Num>
+            </div>
+            {(u.reviewTokens || 0) > 0 && (
+              <div data-slot="usage-teammate-reviews" className={line('pb-2.5 text-fg-3')}>
+                <span className="truncate pl-3">of which reviews</span>
+                <Num>{compact(u.reviewTokens)}</Num>
+                <Num>{u.priced ? money(u.reviewCost || 0) : '—'}</Num>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </Group>
+  );
+}
+
 function OverallTab({ ids, data, span }) {
   const all = {};
   for (const id of ids) {
@@ -310,6 +358,7 @@ function OverallTab({ ids, data, span }) {
         <Days byDay={all} />
         <Table title={`By CLI, ${SPAN_LABEL[span]}`} first="CLI" rows={perProvider} />
         <Table title={`Top models, ${SPAN_LABEL[span]}`} first="Model" rows={modelRows(all, span)} limit={10} />
+        <ByTeammate span={span} />
       </div>
     </div>
   );

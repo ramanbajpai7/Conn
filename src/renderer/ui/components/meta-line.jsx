@@ -102,12 +102,15 @@ export function RoutineLine({ name, when = '', prompt = '', className, ...props 
    `rows` are { id, action: added | updated | forgotten, text, state: done |
    undone | changed }; `changed` is a note the person has edited since, which
    has no Undo. */
-const ACTION_WORD = { added: 'saved', updated: 'updated', forgotten: 'forgotten' };
+const ACTION_WORD = { added: 'saved', updated: 'updated', forgotten: 'forgotten', work: 'added to open work' };
 
+// An open-work item counts as "1 open item", beside the notes (phase 5b).
 function countWords(rows) {
   const live = rows.filter((r) => r.state !== 'undone');
   const n = (a) => live.filter((r) => r.action === a).length;
-  return ['added', 'updated', 'forgotten'].filter((a) => n(a)).map((a) => `${n(a)} ${ACTION_WORD[a]}`).join(', ');
+  const notes = ['added', 'updated', 'forgotten'].filter((a) => n(a)).map((a) => `${n(a)} ${ACTION_WORD[a]}`);
+  const work = n('work') ? [`${n('work')} open ${n('work') === 1 ? 'item' : 'items'}`] : [];
+  return [...notes, ...work].join(', ');
 }
 
 export function MemoryLine({ kind = 'turn', rows = [], failed = '', onUndo, className, ...props }) {
@@ -166,6 +169,71 @@ export function MemoryLine({ kind = 'turn', rows = [], failed = '', onUndo, clas
               <button type="button" className="cursor-pointer text-[12px] font-medium text-fg-2 underline-offset-2 hover:underline" onClick={() => onUndo?.(undoable)}>Undo all</button>
             </div>
           )}
+        </PopoverContent>
+      </Popover>
+    </MetaLine>
+  );
+}
+
+/* Where Conn shrank a teammate's chat (phase 5b, section 1.2): compacted it,
+   moved it to a fresh session to keep it small, or started fresh after an
+   idle break. Centred and quiet like any meta line, in the failed tone when
+   the shrink did not happen, and a click opens what was carried, its size
+   and why. `seam` is { kind: compact | fresh | idle, ok, before, after,
+   percent, carried, total, turns, idleFor, reason, why, agent }. */
+const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n || 0)));
+
+function seamText(s) {
+  const agent = s.agent || 'The agent';
+  if (s.ok === false) return s.reason || `${agent} did not shrink this chat. Conn will start a fresh session at the next message instead.`;
+  if (s.kind === 'compact') {
+    const at = s.percent ? ` at ${s.percent}%` : '';
+    const size = s.before && s.after ? ` · ${k(s.before)} → ${k(s.after)}` : '';
+    return `Compacted by Conn${at}${size}`;
+  }
+  if (s.kind === 'idle') {
+    const turns = s.turns ? ` · recap of the last ${s.turns} ${s.turns === 1 ? 'turn' : 'turns'}` : '';
+    return `Fresh session${s.idleFor ? ` after ${s.idleFor} idle` : ' after an idle break'}${turns}`;
+  }
+  if (s.why === 'kept') return `Continued from the copy Conn kept${s.turns ? ` · carried the last ${s.turns} ${s.turns === 1 ? 'turn' : 'turns'}` : ''}`;
+  const turns = s.turns ? `the last ${s.turns} ${s.turns === 1 ? 'turn' : 'turns'}` : 'the last turns';
+  return `Fresh session · Conn carried ${turns} and ${s.name ? `${s.name}'s` : 'the'} essential notes; the rest is searchable`;
+}
+
+export function SeamLine({ seam = {}, className, ...props }) {
+  const failed = seam.ok === false;
+  const label = seamText(seam);
+  const why = seam.why === 'person' ? 'You asked for it.'
+    : seam.why === 'idle' || seam.kind === 'idle' ? 'The chat sat idle past the prompt cache, so resuming would have re-read all of it at full price.'
+      : seam.why === 'kept' ? 'The agent no longer has this chat; Conn started it again from its own copy.'
+        : seam.why === 'ineffective' ? 'The compaction left the chat near the threshold.'
+          : 'The chat passed the size Conn keeps it under.';
+  return (
+    <MetaLine data-recall-seam="" data-kind={seam.kind || 'compact'} data-state={failed ? 'failed' : undefined} className={className} {...props}>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            title={failed ? label : undefined}
+            className={cn('flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors hover:bg-hover hover:text-fg-2', failed && 'text-failed')}>
+            <span aria-hidden="true" className="h-px w-6 bg-line" />
+            <span className="truncate">{failed ? brief(label) : label}</span>
+            <span aria-hidden="true" className="h-px w-6 bg-line" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="center" className="w-80 text-[12px]">
+          <div data-slot="seam-detail" className="flex flex-col gap-1.5">
+            <p className={cn('font-medium', failed ? 'text-failed' : 'text-fg')}>{label}</p>
+            {seam.kind === 'compact' && !failed && seam.before > 0 && (
+              <p className="text-fg-3">Before {k(seam.before)} tokens{seam.after ? `, after ${k(seam.after)}` : ''}.</p>
+            )}
+            {seam.kind !== 'compact' && !failed && (seam.carried > 0 || seam.total > 0) && (
+              <p className="text-fg-3">
+                Carried {seam.carried} of {seam.total} items word for word{seam.tokens ? `, about ${k(seam.tokens)} tokens` : ''}. Everything else is in the history, where search_history finds it.
+              </p>
+            )}
+            <p className="text-fg-3">{failed ? 'Nothing was lost: the whole chat is in the history Conn keeps.' : why}</p>
+          </div>
         </PopoverContent>
       </Popover>
     </MetaLine>

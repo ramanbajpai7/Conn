@@ -148,6 +148,9 @@ function normalize(raw) {
     // default on every agent (the owner's decision).
     memory: raw.memory !== false,
     review: raw.review !== false,
+    // Recall (phase 5b): Conn keeps its own copy of the teammate's chats,
+    // on unless turned off for this teammate alone.
+    history: raw.history !== false,
     createdAt: Number(raw.createdAt) || 0,
   };
 }

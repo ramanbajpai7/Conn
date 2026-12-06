@@ -64,6 +64,9 @@ import { LeadChip, ProviderTile, TeammateAvatar } from '@/components/teammate-av
 import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
 import { getRoutinesVersion, loadRoutines, runOfChat, subscribeRoutines, teammateRoutines } from './routines-store.js';
 import { getMemoryVersion, loadCounts, memoryCount, skillCount, startMemory, subscribeMemory } from './memory-store.js';
+import {
+  bytesLabel, getRecallVersion, loadStatus as loadRecallStatus, startRecall, statusOf as recallStatusOf, subscribeRecall,
+} from './recall-store.js';
 import { andList } from '../../../shared/team-message.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -379,10 +382,23 @@ function memoryGone(teammate) {
   return <span data-slot="teammate-memory-gone"> {parts.join(' and ').replace(/^i/, 'I')} {n + k === 1 ? 'is' : 'are'} deleted with it.</span>;
 }
 
+/* The copy Conn kept of its chats goes with it (phase 5b): said with how
+   much, so the person knows what they lose besides the notes. */
+function historyGone(teammate) {
+  const h = teammate ? recallStatusOf(teammate.id) : null;
+  if (!h?.chats) return null;
+  return (
+    <span data-slot="teammate-history-gone">
+      {' '}The copy Conn kept of {h.chats === 1 ? 'its 1 chat' : `its ${h.chats} chats`} ({bytesLabel(h.bytes)}) is deleted too.
+    </span>
+  );
+}
+
 function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
-  useEffect(() => { if (teammate) { startMemory(); loadCounts(); } }, [teammate?.id]);
+  useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useEffect(() => { if (teammate) { startMemory(); loadCounts(); startRecall(); loadRecallStatus(); } }, [teammate?.id]);
   const [working, setWorking] = useState(false);
   const [home, setHome] = useState(null);
   const [dropHome, setDropHome] = useState(false);
@@ -411,6 +427,7 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
             Its chats are kept. They move back under the folders they ran in, as plain chats.
             {routinesGone(teammate)}
             {memoryGone(teammate)}
+            {historyGone(teammate)}
           </DialogDescription>
         </DialogHeader>
         {home && (

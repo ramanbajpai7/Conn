@@ -15,7 +15,12 @@ const { isInternalAnswerArtifact } = require('./assistant-output');
 const { unwrapHandoff, itemsFromEntries } = require('./handoff');
 const { stitch } = require('./chat-segments');
 
-const strip = (t) => t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+// A <conn-memory-update> block (phase 5b) rides at the head of a message,
+// after an ACP agent's instructions when it has them. It is what changed in
+// the teammate's notes, never something typed, so it is never drawn.
+const MEMORY_UPDATE = /^(\s*(?:<conn-instructions>[\s\S]*?<\/conn-instructions>\s*)?)<conn-memory-update>[\s\S]*?<\/conn-memory-update>\s*/;
+const withoutUpdate = (t) => t.replace(MEMORY_UPDATE, '$1');
+const strip = (t) => withoutUpdate(t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim());
 
 // A stored prompt that carried a handoff is drawn as the handoff row and then
 // what was typed, never as the history that went with it. A fork's transcript
@@ -23,17 +28,27 @@ const strip = (t) => t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, 
 // row: that is what the fork was given. A handoff handed over as items of the
 // thread rather than as text is read back into this same shape before it gets
 // here (see codex-history), so it draws the same, and says it was injected.
-function userRows(id, said, extra) {
+function userRows(id, raw, extra) {
+  const said = withoutUpdate(raw);
   const u = unwrapHandoff(said);
   if (!u.handoff) return [{ id, kind: 'user', text: said, ...extra }];
-  const { from, to, model, carried, total, scope, fork, delivery } = u;
+  const { from, to, model, carried, total, scope, fork, delivery, why, after, turns } = u;
+  // A rollover (phase 5b) is the same chat and agent on a fresh session; its
+  // row draws as the seam where Conn shrank the chat.
+  const rolled = scope === 'rollover' ? { why, ...(after && { after }), turns } : {};
   return [
     ...(fork ? itemsFromEntries(u.entries(), `${id}:c:`) : []),
-    { id: `${id}:handoff`, kind: 'handoff', from, to, model, carried, total, scope, method: delivery, ...(fork && { fork }) },
-    { id, kind: 'user', text: u.text.trim(), handoff: true, ...extra },
+    { id: `${id}:handoff`, kind: 'handoff', from, to, model, carried, total, scope, method: delivery, ...(fork && { fork }), ...rolled },
+    { id, kind: 'user', text: withoutUpdate(u.text).trim(), handoff: true, ...extra },
   ];
 }
 
+const kTok = (n) => `${Math.round(n / 1000)}k`;
+function compactRow(id, c = {}) {
+  if (c.conn) return { id, kind: 'seam', seam: 'compact', ok: true, ...(c.before && { before: c.before }), ...(c.after && { after: c.after }) };
+  const by = c.trigger === 'auto' ? ' automatically by Claude' : '';
+  return { id, kind: 'note', text: c.before && c.after ? `context compacted${by}, ${kTok(c.before)} down to ${kTok(c.after)}` : `context compacted${by}` };
+}
 
 // Stored messages back into items. Used for a whole chat and again for one
 // subagent's transcript, where `parent` is the Agent row they belong under.
@@ -51,6 +66,12 @@ function replay(messages, parent, first = 0) {
     // between turns that are far apart.
     const sentAt = Date.parse(m.at || '') || 0;
     const forkAt = { ...(m.uuid && { forkAt: m.uuid }), ...(sentAt && { sentAt }) };
+    // A compaction (see compactReader): Conn's draws its seam again, the
+    // CLI's or a typed /compact the note the live chat drew.
+    if (m.compact) {
+      if (!parent) out.push(compactRow(id, m.compact));
+      continue;
+    }
     if (typeof content === 'string') {
       if (m.type === 'user' && !parent) out.push(...userRows(id, strip(content), { ...forkAt, ...base }));
       continue;

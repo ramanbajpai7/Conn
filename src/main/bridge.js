@@ -25,6 +25,10 @@ const ROUTINES_ROUTE = 'routines';
 // (conn memories <teammate>), which only reads.
 const { ROUTES: MEMORY_ROUTES } = require('../shared/memory-tool');
 const MEMORIES_ROUTE = 'memories';
+// The recall tools' routes (phase 5b), and `history`, the terminal's own
+// (conn history <teammate> [query]), which only reads.
+const { ROUTES: RECALL_ROUTES } = require('../shared/recall-tool');
+const HISTORY_ROUTE = 'history';
 
 // The same folder can arrive spelled two ways, relative or with a trailing
 // slash, and each spelling would earn its own state file. Settle on one form
@@ -51,7 +55,7 @@ const callerChat = (req) => {
 };
 
 class Bridge {
-  constructor({ run, debug, captureWindow, command, ask, decide, cwd, cwds, focusWindow, board, clock, quit }) {
+  constructor({ run, debug, captureWindow, command, ask, decide, cwd, cwds, focusWindow, board, clock, quit, recall }) {
     this.run = run || (() => { throw new Error('no window'); });
     this.debug = debug === true;
     this.focusWindow = focusWindow || null;
@@ -67,6 +71,8 @@ class Bridge {
     // app for `conn quit`.
     this.clock = clock || null;
     this.quit = quit || null;
+    // Recall's debug hook (/debug/recall): wait for the indexer, age a chat.
+    this.recallDebug = recall || null;
     this.token = crypto.randomBytes(24).toString('hex');
     this.debugToken = this.debug ? crypto.randomBytes(24).toString('hex') : null;
     this.server = null;
@@ -229,6 +235,18 @@ class Bridge {
       return send(200, this.clock({ set: q.get('set'), advance: q.get('advance'), real: q.get('real') === '1' }));
     }
 
+    /* Development aid for recall (phase 5b): ?wait=1 waits for the indexer to
+       drain and answers { chats, chunks, vectors, pending };
+       ?idle=<minutes>&chat=<key> ages a chat's last turn for the idle rule. */
+    if (url.pathname === '/debug/recall' && this.recallDebug) {
+      try {
+        const q = url.searchParams;
+        return send(200, await this.recallDebug({ wait: q.get('wait') === '1', idle: q.get('idle'), chat: q.get('chat') }));
+      } catch (err) {
+        return send(500, { error: err?.message || String(err) });
+      }
+    }
+
     if (url.pathname === '/debug/ask' && this.ask) {
       try {
         return send(200, await this.ask(url.searchParams.get('text') || 'hello', from));
@@ -245,7 +263,7 @@ class Bridge {
     const name = url.pathname.slice('/tool/'.length);
     // A teammate's computer tools go by their own names; the window works out
     // whose computer from the calling chat.
-    const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || MEMORY_ROUTES.has(name) || name === MEMORIES_ROUTE || COMPUTER_TOOLS.has(name);
+    const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || MEMORY_ROUTES.has(name) || name === MEMORIES_ROUTE || RECALL_ROUTES.has(name) || name === HISTORY_ROUTE || COMPUTER_TOOLS.has(name);
     if (!known) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
@@ -277,4 +295,4 @@ class Bridge {
   }
 }
 
-module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE };
+module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE };

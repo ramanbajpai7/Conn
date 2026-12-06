@@ -39,6 +39,10 @@ import {
   buildNow, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
 } from '../shell/computers-store.js';
 import { buildLine } from '../shell/computer-screen.jsx';
+import {
+  bytesLabel as recallBytes, download as recallDownload, getRecallVersion, loadStatus as loadRecallStatus, pauseIndexing as recallPause, recallState,
+  startRecall, subscribeRecall,
+} from '../shell/recall-store.js';
 
 // The Settings page's nav: what is yours wherever you sit, what belongs to
 // this machine, and the agents. The ids are the sections `settings` opens at.
@@ -699,6 +703,154 @@ function MemoryPrefs({ settings, set }) {
           </SelectContent>
         </Select>
       </Row>
+    </Section>
+  );
+}
+
+/* Recall (phase 5b): Conn's own copy of every teammate chat, searched on
+   this machine, and how long chats are kept small. The search model is
+   downloaded once, like dictation's, and keyword search works without it. */
+const RECALL_MODELS = [
+  ['english', 'English', 'Best for chats in English'],
+  ['multilingual', 'Many languages', 'About a hundred languages'],
+  ['off', 'Keyword only', 'No download; matches the words themselves'],
+];
+const SHRINK_AT = [50, 60, 70, 80, 90];
+const SHRINK = [
+  ['auto', 'Compact where the agent can, else start fresh'],
+  ['fresh', 'Always start fresh'],
+  ['off', 'Leave it to each agent'],
+];
+const PAUSE_AT = [['80', '80% used'], ['90', '90% used'], ['95', '95% used'], ['0', 'Never']];
+
+const mbOf = (status, id) => {
+  const mb = status?.models?.[id]?.mb;
+  return mb ? `${mb} MB` : id === 'english' ? '34 MB' : id === 'multilingual' ? '118 MB' : '';
+};
+
+function RecallPrefs({ settings, set }) {
+  useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useEffect(() => { startRecall(); loadRecallStatus(); }, []);
+  const [asked, setAsked] = useState(null);
+  const r = settings.recall || {};
+  const on = r.on !== false;
+  const model = r.model || 'english';
+  const status = recallState().status;
+  const d = status?.download;
+  const busy = d && !d.done && d.model === model && d.total > 0;
+  const ready = d?.done && d.model === model && d.total > 0;
+  const ix = status?.indexing;
+  const indexing = ix && ix.total > ix.done;
+  const cleanup = status?.claudeCleanup;
+  const recallSet = (patch) => set({ recall: patch });
+
+  return (
+    <Section title="Recall" note="Conn keeps its own copy of every teammate chat on this computer and indexes it here, so a teammate can search and read its whole past. Nothing is sent anywhere to do it.">
+      <Row
+        label="Keep teammates' chat history"
+        hint="Off, no new chats are copied and teammates are not offered their history tools. What is already kept stays readable and deletable in each Profile.">
+        <Switch data-slot="recall-on" checked={on} onCheckedChange={(v) => recallSet({ on: v })} />
+      </Row>
+      <Row
+        label="Search by meaning"
+        hint="A small model on this computer finds passages by what they mean, not only the words. Downloaded once, the first time there is something to index.">
+        <Select value={model} disabled={!on} onValueChange={(v) => recallSet({ model: v })}>
+          <SelectTrigger data-slot="recall-model" aria-label="Search by meaning" className="w-64">
+            <SelectValue>
+              {(([id, label] = []) => `${label}${mbOf(status, id) ? ` · ${mbOf(status, id)}` : ''}`)(RECALL_MODELS.find(([id]) => id === model))}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {RECALL_MODELS.map(([id, label, note]) => (
+                <SelectItem key={id} value={id}>
+                  <span className="flex flex-col">
+                    <span>{label}{mbOf(status, id) && <span className="text-muted-foreground"> · {mbOf(status, id)}</span>}</span>
+                    <span className="text-muted-foreground text-xs">{note}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Row>
+      {on && model !== 'off' && (
+        <Row
+          label="Model download"
+          hint={d?.error ? `The last download failed (${d.error}). Conn tries again with the next batch; keyword search works meanwhile.`
+            : ready ? 'Downloaded and loaded.' : 'Fetch it now, or let Conn fetch it the first time there is something to index.'}>
+          {busy
+            ? <Downloading received={d.received} total={d.total} />
+            : (
+              <Button variant="outline" size="sm" data-slot="recall-download" disabled={ready || asked === model} onClick={() => { setAsked(model); recallDownload(); }}>
+                {ready ? 'Ready' : asked === model ? 'Loading…' : 'Download now'}
+              </Button>
+            )}
+        </Row>
+      )}
+      {on && (indexing || ix?.paused) && (
+        <Row label="Indexing" hint="Runs slowly in the background, and waits while a chat is working or the computer is on battery.">
+          <span data-slot="recall-indexing" className="flex items-center gap-2 text-[13px] text-muted-foreground tabular-nums">
+            {ix.done.toLocaleString('en-GB')} of {ix.total.toLocaleString('en-GB')} passages
+            <Button variant="ghost" size="xs" onClick={() => recallPause(!ix.paused)}>{ix.paused ? 'Resume' : 'Pause'}</Button>
+          </span>
+        </Row>
+      )}
+      {status?.totalBytes > 0 && (
+        <Row label="Kept on disk" hint="Every teammate's history and its index. Nothing is deleted on account of size.">
+          <span data-slot="recall-size" className="text-[13px] text-muted-foreground tabular-nums">{recallBytes(status.totalBytes)}</span>
+        </Row>
+      )}
+      <Row
+        label="Shrink long chats at"
+        hint="How full a chat's context may get before Conn saves memory and shrinks it. The meter under the composer says what comes next.">
+        <Select value={String(r.shrinkAt ?? 70)} onValueChange={(v) => recallSet({ shrinkAt: Number(v) })}>
+          <SelectTrigger data-slot="recall-shrink-at" aria-label="Shrink long chats at" className="w-[120px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {SHRINK_AT.map((n) => <SelectItem key={n} value={String(n)}>{n}%</SelectItem>)}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Row>
+      <Row label="How" hint="A fresh session carries the last turns word for word and the essential notes; everything earlier is searchable.">
+        <Select value={r.shrink || 'auto'} onValueChange={(v) => recallSet({ shrink: v })}>
+          <SelectTrigger data-slot="recall-shrink" aria-label="How to shrink long chats" className="w-72">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {SHRINK.map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Row>
+      <Row
+        label="Start fresh after an idle break"
+        hint="A long chat you come back to after the prompt cache has expired starts a fresh session with a recap instead of re-reading everything.">
+        <Switch data-slot="recall-idle" checked={r.idleFresh !== false} disabled={r.shrink === 'off'} onCheckedChange={(v) => recallSet({ idleFresh: v })} />
+      </Row>
+      <Row
+        label="Pause reviews when a plan is more than"
+        hint="Memory reviews wait while the agent's plan is this full, and carry on from where they stopped once it resets. Only Claude and Codex say how full a plan is.">
+        <Select value={String(r.reviewPauseAt ?? 90)} onValueChange={(v) => recallSet({ reviewPauseAt: Number(v) })}>
+          <SelectTrigger data-slot="recall-review-pause" aria-label="Pause reviews when a plan is more than" className="w-[120px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {PAUSE_AT.map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Row>
+      {cleanup && (
+        <p data-slot="recall-claude-cleanup" className="px-0.5 pt-1 text-[12px] text-muted-foreground">
+          Claude deletes its own chats after {cleanup.days} {cleanup.days === 1 ? 'day' : 'days'}{cleanup.set ? '' : ' (its default)'}. Conn keeps teammates' chats either way.
+        </p>
+      )}
     </Section>
   );
 }
@@ -1487,6 +1639,7 @@ export function SettingsPanel({ section, ...props }) {
       {section === 'permissions' && <PermissionRules />}
       {section === 'team' && <TeamPrefs {...props} />}
       {section === 'team' && <MemoryPrefs {...props} />}
+      {section === 'team' && <RecallPrefs {...props} />}
       {section === 'chat' && <ChatPrefs {...props} />}
       {section === 'chat' && <DictationPrefs {...props} />}
       {section === 'chat' && <HiddenChats />}

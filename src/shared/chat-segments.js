@@ -29,7 +29,9 @@ function cleanSegments(v) {
     if (!s || !PROVIDER.test(String(s.provider || '')) || !SESSION.test(String(s.session || ''))) return null;
     const context = Number.isFinite(s.context) && s.context > 0 ? Math.round(s.context) : 0;
     const cut = Number.isInteger(s.cut) && s.cut >= 0 ? s.cut : null;
-    out.push({ provider: s.provider, session: s.session, ...(context && { context }), ...(cut !== null && { cut }) });
+    // A stretch Conn started on a fresh session of the same agent to keep the
+    // chat small (phase 5b): the session before it is never resumed again.
+    out.push({ provider: s.provider, session: s.session, ...(context && { context }), ...(cut !== null && { cut }), ...(s.rolled === true && { rolled: true }) });
   }
   return out;
 }
@@ -42,7 +44,7 @@ function persistable(segments) {
   const out = [];
   for (const s of segments || []) {
     if (!s.session) continue;
-    const row = { provider: s.provider, session: s.session, ...(s.context > 0 && { context: s.context }), ...(Number.isInteger(s.cut) && { cut: s.cut }) };
+    const row = { provider: s.provider, session: s.session, ...(s.context > 0 && { context: s.context }), ...(Number.isInteger(s.cut) && { cut: s.cut }), ...(s.rolled && { rolled: true }) };
     if (out.at(-1)?.session === s.session) out[out.length - 1] = row;
     else out.push(row);
   }
@@ -120,6 +122,9 @@ function providerAt(segments, i) {
    first send never reached its agent does not count as having seen it. */
 function priorOf(segments, provider) {
   for (let j = segments.length - 2; j >= 0; j--) {
+    // A session Conn rolled away from is parked for good: its context was
+    // what the rollover was there to shed.
+    if (segments[j + 1]?.rolled && segments[j + 1].provider === segments[j].provider) continue;
     if (segments[j].provider === provider && segments[j].session) {
       return { session: segments[j].session, since: segments[j + 1].from, context: segments[j].context || 0 };
     }
