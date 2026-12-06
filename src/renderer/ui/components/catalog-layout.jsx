@@ -13,14 +13,14 @@ export function TabHeader({ title, subtitle, children }) {
     <div className="flex flex-none flex-col gap-4 pb-5">
       {/* The same head as every other page, so the title sits where theirs do. */}
       <PageHead title={title} description={subtitle} className="pb-0" />
-      <div className="flex items-center gap-2">{children}</div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   );
 }
 
 export function Pills({ value, onChange, options }) {
   return (
-    <ToggleGroup type="single" size="sm" spacing={1} value={value} onValueChange={(v) => v && onChange(v)}>
+    <ToggleGroup type="single" size="sm" spacing={1} className="flex-wrap" aria-label="Filter catalog" value={value} onValueChange={(v) => v && onChange(v)}>
       {options.map(([id, label, count]) => (
         <ToggleGroupItem key={id} value={id} className="h-7 gap-1.5 rounded-full px-3 text-xs">
           {label}
@@ -31,11 +31,11 @@ export function Pills({ value, onChange, options }) {
   );
 }
 
-export function SearchBox({ value, onChange, placeholder }) {
+export function SearchBox({ value, onChange, placeholder, className }) {
   return (
-    <InputGroup className="ml-auto h-8 w-64">
+    <InputGroup className={cn("ml-auto h-8 w-64 min-w-0", className)}>
       <InputGroupAddon><SearchIcon /></InputGroupAddon>
-      <InputGroupInput value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus />
+      <InputGroupInput value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
     </InputGroup>
   );
 }

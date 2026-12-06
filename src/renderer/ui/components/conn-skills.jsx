@@ -1,4 +1,4 @@
-/* Customize › Skills › Conn (teammates phase 6): Conn's own skill library,
+/* Marketplace › Skills (teammates phase 6): Conn's own skill library,
    the skills teammates use whatever agent they run on. The library lives in
    Conn's data dir and main keeps it (main/skills/); this lists it from the
    skills store, which asks main again whenever anything in it changes.
@@ -169,38 +169,36 @@ function RowMenu({ skill }) {
 function SkillRow({ skill }) {
   const dim = !skill.enabled;
   return (
-    <div
+    <article
       data-conn-skill={skill.name}
       data-source={skill.source}
-      role="button"
-      tabIndex={0}
-      onClick={() => editSkill({ name: skill.name })}
-      onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) editSkill({ name: skill.name }); }}
-      className={cn(ROW, 'cursor-pointer')}>
-      <GlyphTile icon={ZapIcon} hue={skill.source === 'teammate' ? 'purple' : skill.source === 'imported' ? 'orange' : 'blue'} className={cn(dim && 'opacity-50')} />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={cn('truncate font-medium text-[14px]', dim && 'opacity-50')}>{skill.title}</span>
-          <span className="shrink-0 font-mono text-muted-foreground text-xs">/{skill.name}</span>
-          <Provenance skill={skill} />
-          {(skill.apps || []).map((a) => <AppChip key={a.id} app={a} />)}
-        </div>
-        <div className="truncate text-[13px] text-fg-2" title={skill.description}>{skill.description}</div>
-        {skill.problem && <div data-slot="skill-problem" className="truncate text-[12px] text-failed" title={skill.problem}>{skill.problem}</div>}
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-1">
+      className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-sheet p-3.5">
+      <button
+        type="button"
+        onClick={() => editSkill({ name: skill.name })}
+        className="flex min-w-0 items-start gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring">
+        <GlyphTile icon={ZapIcon} hue={skill.source === 'teammate' ? 'purple' : skill.source === 'imported' ? 'orange' : 'blue'} className={cn(dim && 'opacity-50')} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className={cn('break-words font-semibold text-[14px]', dim && 'text-fg-3')}>{skill.title}</span>
+          <span className="line-clamp-2 text-[13px] text-fg-2" title={skill.description}>{skill.description}</span>
+          {skill.problem && <span data-slot="skill-problem" className="break-words text-xs text-failed">{skill.problem}</span>}
+        </span>
+      </button>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <Provenance skill={skill} />
         <GivenTo skill={skill} />
         <span data-slot="skill-usage" className="text-[11px] text-fg-3 tabular-nums">{usageText(skill.usage)}</span>
+        {(skill.apps || []).map((app) => <AppChip key={app.id} app={app} />)}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Switch
+            checked={skill.enabled}
+            aria-label={skill.enabled ? `Turn ${skill.name} off` : `Turn ${skill.name} on`}
+            title={skill.enabled ? 'Keep it from every teammate' : 'Give it again to the teammates it is assigned to'}
+            onCheckedChange={(on) => setEnabled(skill.name, on)} />
+          <RowMenu skill={skill} />
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <Switch
-          checked={skill.enabled}
-          aria-label={skill.enabled ? `Turn ${skill.name} off` : `Turn ${skill.name} on`}
-          title={skill.enabled ? 'Keep it from every teammate' : 'Give it again to the teammates it is assigned to'}
-          onCheckedChange={(on) => setEnabled(skill.name, on)} />
-        <RowMenu skill={skill} />
-      </div>
-    </div>
+    </article>
   );
 }
 
@@ -264,16 +262,14 @@ export function ConnSkills({ query, setQuery, cliLabel }) {
   ];
   const current = pills.some(([id]) => id === pill) ? pill : 'all';
   const shown = current === 'all' ? found : current === 'proposed' ? [] : found.filter(bySource(current));
-  const on = (list || []).filter((s) => s.enabled).length;
   const n = list?.length || 0;
 
   return (
     <>
       <TabHeader
-        title="Conn skills"
-        subtitle={`${n} ${n === 1 ? 'skill' : 'skills'}, ${on} on. The skills your teammates use, whatever agent they run on.`}>
-        <Pills value={current} onChange={setPill} options={pills} />
-        <SearchBox value={query} onChange={setQuery} placeholder="Search Conn skills" />
+        title="Skills"
+        subtitle="Save instructions your teammates can use again.">
+        <SearchBox value={query} onChange={setQuery} placeholder="Search Conn skills" className="ml-0 w-auto flex-1" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" data-slot="skills-import">Import</Button>
@@ -287,23 +283,21 @@ export function ConnSkills({ query, setQuery, cliLabel }) {
         <Button size="sm" data-slot="skills-new" onClick={() => editSkill({ create: true })}><PlusIcon />New skill</Button>
       </TabHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1 pb-5">
         {st.error && <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-destructive text-xs">{st.error}</p>}
+        {pills.length > 1 && <div className="mb-4"><Pills value={current} onChange={setPill} options={pills} /></div>}
         {current === 'proposed' ? (
           <RowList>{proposals.map((p) => <ProposalRow key={p.id} p={p} />)}</RowList>
         ) : list === null ? null : shown.length === 0 ? (
-          <Empty>
-            {n ? 'Nothing matches that.' : 'No skills yet. Make one, import one, or ask a teammate to save one after a job you will want done the same way.'}
-          </Empty>
+          <div className="rounded-xl border border-line bg-list">
+            <Empty>{n ? 'No skills match this search.' : 'Create a skill, import a SKILL.md, or ask a teammate to save a process for later.'}</Empty>
+          </div>
         ) : (
-          <RowList>{shown.map((s) => <SkillRow key={s.name} skill={s} />)}</RowList>
+          <section aria-label="Your skills" className="grid gap-2.5 @[750px]/catalog:grid-cols-2">
+            {shown.map((skill) => <SkillRow key={skill.name} skill={skill} />)}
+          </section>
         )}
       </div>
-
-      <p className="mt-3 flex-none px-0.5 text-[12px] text-fg-3 leading-relaxed">
-        Conn skills live in Conn's folder and reach the teammates you give them to, on any agent. {cliLabel}'s own
-        skills are on the next tab; teammates stop using those in bot mode.
-      </p>
       <SkillImportDialog />
     </>
   );

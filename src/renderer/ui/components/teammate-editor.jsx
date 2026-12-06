@@ -81,7 +81,7 @@ function blank() {
 export function TeammateEditor() {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const { editor } = teammatesState();
-  return editor ? <EditorDialog key={editor.teammate?.id || 'new'} editing={editor.teammate} /> : null;
+  return editor ? <EditorDialog key={editor.teammate?.id || editor.template?.id || 'new'} editing={editor.teammate} template={editor.template} /> : null;
 }
 
 /* A new teammate starts on the first colour and the first mark nobody has,
@@ -92,28 +92,29 @@ function firstFree(others) {
   return { color, mark };
 }
 
-function EditorDialog({ editing }) {
+function applyTemplate(form, template, list) {
+  if (!template || template.id === 'blank') return form;
+  const taken = (key, value) => list.some((mate) => mate[key] === value);
+  return {
+    ...form,
+    name: freeName(template, list.map((mate) => mate.name)),
+    role: template.role,
+    color: template.color && !taken('color', template.color) ? template.color : form.color,
+    mark: template.mark && !taken('mark', template.mark) ? template.mark : form.mark,
+    instructions: template.instructions,
+    lead: !!template.lead && !list.some((mate) => mate.lead),
+  };
+}
+
+function EditorDialog({ editing, template }) {
   const [form, setForm] = useState(() => {
     if (editing) return { ...editing, color: colorOf(editing.color, editing.id), mark: markOf(editing.mark, editing.id) };
-    return { ...blank(), ...firstFree(teammatesState().list) };
-  });
-  // A new teammate opens on the template gallery (audit item 14); a pick
-  // fills the form, Blank keeps it empty.
-  const [picking, setPicking] = useState(!editing);
-  const pick = (t) => {
     const list = teammatesState().list;
-    if (t.id !== 'blank') {
-      const taken = (k, v) => list.some((m) => m[k] === v);
-      setForm((f) => ({
-        ...f,
-        name: freeName(t, list.map((m) => m.name)),
-        role: t.role,
-        color: t.color && !taken('color', t.color) ? t.color : f.color,
-        mark: t.mark && !taken('mark', t.mark) ? t.mark : f.mark,
-        instructions: t.instructions,
-        lead: !!t.lead && !list.some((m) => m.lead),
-      }));
-    }
+    return applyTemplate({ ...blank(), ...firstFree(list) }, template, list);
+  });
+  const [picking, setPicking] = useState(!editing && !template);
+  const pick = (t) => {
+    setForm((f) => applyTemplate(f, t, teammatesState().list));
     setPicking(false);
   };
   // The mark to go back to when Initials is switched off again.

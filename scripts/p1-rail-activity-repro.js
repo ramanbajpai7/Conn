@@ -238,8 +238,8 @@ async function main() {
       return { foot: foot ? names(foot) : null, header: names(document.querySelector('[data-sidebar="header"]')) };
     })()`);
     check(
-      'customize-and-usage-sit-at-the-foot-of-the-spaces-rail',
-      !!foot.foot && foot.foot.includes('Customize') && foot.foot.includes('Usage') && !foot.header.includes('Customize') && !foot.header.includes('Usage'),
+      'marketplace-and-usage-sit-at-the-foot-of-the-spaces-rail',
+      !!foot.foot && foot.foot.includes('Marketplace') && foot.foot.includes('Usage') && !foot.header.includes('Marketplace') && !foot.header.includes('Usage'),
       J(foot),
     );
 
@@ -247,9 +247,9 @@ async function main() {
     const usage = await until(() => evaluate(s, `document.querySelector('[data-slot="usage-page"]')?.innerText.includes('Tokens per day') || null`));
     check('usage-opens-its-page', !!usage, 'no Usage page after clicking Usage');
     await key(s, 'Escape');
-    await click(s, 'Customize');
-    const customize = await until(() => evaluate(s, `/MCP servers/.test(document.querySelector('[data-slot="customize-page"]')?.innerText || '') || null`));
-    check('customize-opens-its-page', !!customize, 'no Customize page after clicking Customize');
+    await click(s, 'Marketplace');
+    const marketplace = await until(() => evaluate(s, `document.querySelector('[data-slot="customize-page"] h1')?.textContent === 'Apps'`));
+    check('marketplace-opens-apps', !!marketplace, 'no Apps page after clicking Marketplace');
   } finally {
     await stop(s).catch((e) => console.log(`stop: ${e.message}`));
   }

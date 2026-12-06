@@ -71,7 +71,7 @@ export function SkillAssignDialog({ mate, open, onOpenChange }) {
           <DialogDescription>{mate.name} is told about the ticked skills from its next chat, whatever agent it runs on.</DialogDescription>
         </DialogHeader>
         <div className="-mx-1 max-h-[55vh] overflow-y-auto px-1">
-          {!list.length && <p className="py-6 text-center text-[13px] text-fg-3">Conn's library has no skills yet. Make one in Customize › Skills.</p>}
+          {!list.length && <p className="py-6 text-center text-[13px] text-fg-3">Conn's library has no skills yet. Make one in Marketplace › Skills.</p>}
           {groups.map(([key, g]) => (
             <div key={key} className="mb-3">
               <div className="mb-1 px-1 font-medium text-[11.5px] text-fg-3">{g.label}</div>

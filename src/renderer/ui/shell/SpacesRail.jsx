@@ -11,7 +11,7 @@
    land under the preview at full width. */
 import { Fragment, useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  BlocksIcon,
+  StoreIcon,
   CalendarClockIcon,
   CheckIcon,
   DownloadIcon,
@@ -573,11 +573,11 @@ export default function SpacesRail() {
         {/* Skills, agents and MCP servers for this folder, on a page in the
             chat's place. */}
         <Space
-          label="Customize"
-          title="Skills, agents and MCP servers"
+          label="Marketplace"
+          title="Apps, skills and teammate templates"
           active={customizing}
           onClick={() => window.connChat?.customize()}>
-          <BlocksIcon />
+          <StoreIcon />
         </Space>
         <Space
           label="Settings"
