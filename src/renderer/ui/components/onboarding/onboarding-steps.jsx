@@ -377,6 +377,14 @@ export function ReadyStep({ settings, guide, Footer }) {
   const mate = teammateById(settings.onboarding?.teammate);
   // Skipped the teammate step with a team already: no "first" teammate.
   const team = teammatesState().list.length;
+  // The routine step 8 made, read back for its row.
+  const [routine, setRoutine] = useState(null);
+  const routineId = mate ? settings.onboarding?.routine : '';
+  useEffect(() => {
+    if (!routineId) { setRoutine(null); return; }
+    window.conn.routines.list().then((d) => setRoutine((d?.routines || []).find((r) => r.id === routineId) || null)).catch(() => {});
+  }, [routineId]);
+  const task = mate ? settings.onboarding?.task || '' : '';
   // Done: once the arrival hop has landed, a twirl.
   useEffect(() => {
     const t = setTimeout(() => guide({ cue: `twirl:${Date.now()}` }), 900);
@@ -389,11 +397,15 @@ export function ReadyStep({ settings, guide, Footer }) {
     ['look', `${theme} theme, ${accentOf(settings.appearance.accent).label.toLowerCase()} accent`, true],
     ['folders', projects.length ? `${projects.length} ${projects.length === 1 ? 'folder' : 'folders'} added` : 'No folders yet: add one from the list any time', projects.length > 0],
     ...(mate ? [['teammate', `${mate.name}${mate.role ? `, ${mate.role.toLowerCase()},` : ''} works in ${shortPath(mate.dir)}`, true]] : []),
+    ...(routine ? [['routine', `${routine.name}, ${String(routine.sentence || '').replace(/^\w/, (c) => c.toLowerCase())}${settings.routines?.background ? ', in the background too' : ', while Conn is open'}`, true]] : []),
+    ...(task ? [['task', `First job waiting in the chat: “${task}”`, true]] : []),
   ];
   return (
     <>
       {mate ? (
-        <StepHead title={`${mate.name} is ready`}>Say hello and give it a first job. Everything you set here can be changed later.</StepHead>
+        <StepHead title={`${mate.name} is ready`}>
+          {task ? 'Its first job is waiting in the chat for you to send.' : 'Say hello and give it a first job.'} Everything you set here can be changed later.
+        </StepHead>
       ) : team ? (
         <StepHead title="You're set up">Your teammates are on Home, ready for work.</StepHead>
       ) : (
@@ -410,7 +422,14 @@ export function ReadyStep({ settings, guide, Footer }) {
         ))}
       </ul>
       {mate ? (
-        <Footer last doneLabel={`Open ${mate.name}'s chat`} onDone={() => window.connChat?.startTeammate?.(mate)} />
+        <Footer
+          last
+          doneLabel={`Open ${mate.name}'s chat`}
+          onDone={async () => {
+            await window.connChat?.startTeammate?.(mate);
+            // Step 8's task waits in the composer, unsent.
+            if (task) setTimeout(() => window.connChat?.prefill?.(task), 150);
+          }} />
       ) : (
         <Footer last doneLabel={team ? 'Add a teammate' : undefined} />
       )}

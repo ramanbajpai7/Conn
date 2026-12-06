@@ -21,6 +21,7 @@ import { getTeammatesVersion, openEditor, subscribeTeammates } from '../../shell
 import { runCommand } from '../../../app.js';
 import { AgentStep, FoldersStep, LookStep, ReadyStep, WelcomeStep } from './onboarding-steps';
 import { PowersStep, TeammateStep, setupTeammate } from './onboarding-teammate';
+import { FirstThingStep, KeepRunningStep } from './onboarding-running';
 
 const FooterCtx = createContext(null);
 
@@ -69,6 +70,8 @@ const STEPS = [
   { id: 'teammate', View: TeammateStep },
   // Only with a teammate from this run: skipped when the person had a team.
   { id: 'powers', View: PowersStep, needsTeammate: true },
+  { id: 'running', View: KeepRunningStep },
+  { id: 'first', View: FirstThingStep, needsTeammate: true },
   { id: 'ready', View: ReadyStep },
 ];
 const TEAMMATE_STEP = STEPS.findIndex((s) => s.id === 'teammate');
