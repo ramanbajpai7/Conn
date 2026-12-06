@@ -669,8 +669,10 @@ export async function bounds(s, { wait = 1500 } = {}) {
   const look = async () => {
     const ipc = await evaluate(s, 'globalThis.__bounds.at(-1) ?? null', { main: true });
     const there = await evaluate(s, `(async () => {
+      // The slot is in CSS pixels, the view in window pixels: they differ by the shell's zoom.
       const r = document.querySelector('#paneslot')?.getBoundingClientRect();
-      return { paneslot: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, nativeView: await window.conn.browser.action('bounds') };
+      const z = window.conn.win.zoomFactor?.() || 1;
+      return { zoom: z, paneslot: r ? { x: r.x * z, y: r.y * z, width: r.width * z, height: r.height * z } : null, nativeView: await window.conn.browser.action('bounds') };
     })()`, { awaitPromise: true });
     return { ipc, ...there, match: close(ipc, there.paneslot), nativeViewMatch: close(there.nativeView, there.paneslot) };
   };

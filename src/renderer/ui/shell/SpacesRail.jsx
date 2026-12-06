@@ -45,7 +45,7 @@ import { ConnMark } from '@/components/conn-mark';
 import { CATALOG_SECTIONS } from '@/components/catalog-panel';
 import { cn } from '@/lib/utils';
 import { formatChord, keyOf } from '@/lib/keys';
-import { runCommand, zoomLevel } from '../../app.js';
+import { runCommand, userZoom } from '../../app.js';
 import { onProject, openFolder, openRecent, project, shortPath } from '../../project.js';
 import { useSettings, useUpdates } from '../useSettings';
 import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-store';
@@ -69,8 +69,8 @@ function useProject() {
 // Zoom is written to the settings file, so listening to it covers the menu,
 // the keyboard and the native menu's chords.
 function useZoom() {
-  const [zoom, setZoom] = useState(zoomLevel);
-  useEffect(() => window.conn.settings.onChanged(() => setZoom(zoomLevel())), []);
+  const [zoom, setZoom] = useState(userZoom);
+  useEffect(() => window.conn.settings.onChanged(() => setZoom(userZoom())), []);
   return zoom;
 }
 

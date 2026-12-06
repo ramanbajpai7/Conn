@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('conn', {
     // Scales the whole app shell: toolbar, rail, chat, files and the terminal
     // text. The preview pane is a separate web contents and keeps its own zoom.
     zoom: (factor) => { webFrame.setZoomFactor(factor); return webFrame.getZoomFactor(); },
+    zoomFactor: () => webFrame.getZoomFactor(),
     state: () => ipcRenderer.invoke('win:state'),
     onState: on('win:state'),
   },

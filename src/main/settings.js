@@ -22,6 +22,8 @@ const DEFAULTS = {
     theme: 'dark',          // system | light | dark
     accent: DEFAULT_ACCENT, // see shared/accents.js
     zoom: 1,
+    // Grow the shell on a big window, on top of `zoom` (renderer app.js).
+    fitWindow: true,
   },
   terminal: {
     fontSize: 13,
