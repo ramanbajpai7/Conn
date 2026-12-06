@@ -385,6 +385,8 @@
     mask-composite: exclude;
   }
 
+  .tm-round > .tm-ring { border-radius: 50%; }
+
   .tm-ring-computer { background: hsl(var(--working) / .4); }
   /* Resting, on Home's cards: the teammate's own colour, faint, so a face
      still reads as someone at rest rather than as nothing. */
@@ -402,6 +404,114 @@
 
 @keyframes tm-spin {
   to { --tm-ang: 360deg; }
+}
+
+/* Teammate bots (components/teammate-bot.jsx). Lengths are the SVG's own
+   units, so a move looks the same at every size. A state's pose uses the
+   single-property transforms (translate, rotate, scale) and a move uses
+   `transform`, so the two add up rather than one wiping the other. */
+.tm-bot g { transform-box: view-box; }
+.tm-bot-walk, .tm-bot-hop, .tm-bot-tilt { transform-origin: 32px 66px; transition: translate .3s, rotate .3s, scale .3s; }
+.tm-bot-shadow { fill: hsl(var(--fg) / .13); transform-box: fill-box; transform-origin: center; }
+.tm-bot-foot { fill: color-mix(in oklab, var(--c) 72%, black); }
+.tm-bot-antenna { transform-origin: 32px 12px; transition: rotate .3s; }
+.tm-bot-antenna path { stroke: color-mix(in oklab, var(--c) 72%, black); stroke-width: 2.6; stroke-linecap: round; fill: none; }
+.tm-bot-bulb { fill: color-mix(in oklab, var(--c) 80%, white); transform-box: fill-box; transform-origin: center; }
+.tm-bot-rim { fill: none; stroke: rgb(255 255 255 / .16); stroke-width: 1.2; }
+.tm-bot .tm-bot-eyes { transform-box: fill-box; transform-origin: center; }
+.tm-bot-pupil { transition: translate .25s ease; }
+.tm-bot-face { transition: translate .25s ease; }
+.tm-bot-cheek { fill: #ff7d9b; opacity: .4; }
+.tm-bot-mouth { fill: none; stroke: #1c1c22; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tm-bot-mouth-o { fill: #1c1c22; }
+
+/* What it is doing. */
+.tm-bot[data-state='working'] .tm-bot-pupil { translate: 0 1.7px; }
+.tm-bot[data-state='waiting'] .tm-bot-pupil { translate: 0 -1.6px; }
+.tm-bot[data-state='failed'] .tm-bot-pupil { translate: 0 2px; }
+.tm-bot[data-state='failed'] .tm-bot-tilt { rotate: -6deg; scale: 1 .95; }
+.tm-bot[data-state='failed'] .tm-bot-antenna { rotate: 32deg; }
+.tm-bot[data-lively][data-state='working'] .tm-bot-hop { animation: tm-bob 1.1s ease-in-out infinite; }
+.tm-bot[data-state='working'] .tm-bot-bulb { animation: tm-pulse 1.1s ease-in-out infinite; }
+.tm-bot[data-lively][data-state='waiting'] .tm-bot-hop { animation: tm-hop-wait 2.8s ease-in-out infinite; }
+
+/* The moves. */
+.tm-bot[data-move='blink'] .tm-bot-eyes { animation: tm-blink .18s ease-in-out; }
+.tm-bot[data-move='glance-l'] .tm-bot-pupil { animation: tm-glance 1.2s ease-in-out; --tm-dx: -2.3px; }
+.tm-bot[data-move='glance-r'] .tm-bot-pupil { animation: tm-glance 1.2s ease-in-out; --tm-dx: 2.3px; }
+.tm-bot[data-move='look'] .tm-bot-pupil { animation: tm-look 1.8s ease-in-out; }
+.tm-bot[data-move='look'] .tm-bot-face { animation: tm-look-face 1.8s ease-in-out; }
+.tm-bot[data-move='look'] .tm-bot-tilt { animation: tm-look-lean 1.8s ease-in-out; }
+.tm-bot[data-move='hop'] .tm-bot-hop { animation: tm-hop .75s ease-out; }
+.tm-bot[data-move='hop'] .tm-bot-shadow { animation: tm-hop-shadow .75s ease-out; }
+.tm-bot[data-move='walk-l'] { --tm-dx: -10px; --tm-lean: -5deg; }
+.tm-bot[data-move='walk-r'] { --tm-dx: 10px; --tm-lean: 5deg; }
+.tm-bot[data-move^='walk'] .tm-bot-walk { animation: tm-walk 2.2s ease-in-out; }
+.tm-bot[data-move^='walk'] .tm-bot-shadow { animation: tm-walk 2.2s ease-in-out; }
+.tm-bot[data-move^='walk'] .tm-bot-tilt { animation: tm-walk-lean 2.2s ease-in-out; }
+.tm-bot[data-move^='walk'] .tm-bot-pupil { animation: tm-walk-eyes 2.2s ease-in-out; }
+.tm-bot[data-move^='walk'] .tm-bot-foot-l { animation: tm-step .275s ease-in-out 8 alternate; }
+.tm-bot[data-move^='walk'] .tm-bot-foot-r { animation: tm-step .275s ease-in-out 8 alternate-reverse; }
+.tm-bot[data-move='wiggle'] .tm-bot-tilt { animation: tm-wiggle .62s ease-in-out; }
+.tm-bot[data-move='wiggle'] .tm-bot-antenna { animation: tm-wiggle .62s ease-in-out reverse; }
+.tm-bot[data-move='twirl'] .tm-bot-hop { animation: tm-twirl-up .8s ease-in-out; }
+.tm-bot[data-move='twirl'] .tm-bot-tilt { animation: tm-twirl .8s ease-in-out; }
+
+@keyframes tm-blink { 50% { transform: scaleY(.1); } }
+@keyframes tm-glance { 20%, 75% { transform: translateX(var(--tm-dx)); } }
+@keyframes tm-look {
+  15%, 40% { transform: translateX(-2.3px); }
+  58%, 82% { transform: translateX(2.3px); }
+}
+@keyframes tm-look-face {
+  15%, 40% { transform: translateX(-1.2px); }
+  58%, 82% { transform: translateX(1.2px); }
+}
+@keyframes tm-look-lean {
+  15%, 40% { transform: rotate(-4deg); }
+  58%, 82% { transform: rotate(4deg); }
+}
+@keyframes tm-hop {
+  18% { transform: scale(1.12, .84); }
+  45% { transform: translateY(-14px) scale(.92, 1.1); }
+  72% { transform: scale(1.1, .88); }
+  86% { transform: scale(.97, 1.03); }
+}
+@keyframes tm-hop-shadow { 45% { transform: scale(.6); opacity: .5; } }
+@keyframes tm-hop-wait {
+  0%, 62%, 100% { transform: none; }
+  68% { transform: scale(1.08, .9); }
+  78% { transform: translateY(-9px) scale(.95, 1.06); }
+  88% { transform: scale(1.06, .94); }
+}
+@keyframes tm-bob { 50% { transform: translateY(-1.6px); } }
+@keyframes tm-pulse { 50% { transform: scale(1.3); filter: brightness(1.25); } }
+@keyframes tm-walk { 40%, 60% { transform: translateX(var(--tm-dx)); } }
+@keyframes tm-walk-lean {
+  10%, 35% { transform: rotate(var(--tm-lean)); }
+  45%, 55% { transform: none; }
+  65%, 90% { transform: rotate(calc(var(--tm-lean) * -1)); }
+}
+@keyframes tm-walk-eyes {
+  5%, 40% { transform: translateX(calc(var(--tm-dx) * .23)); }
+  60%, 95% { transform: translateX(calc(var(--tm-dx) * -.23)); }
+}
+@keyframes tm-step { to { transform: translateY(-2.5px); } }
+@keyframes tm-wiggle {
+  20% { transform: rotate(-8deg); }
+  40% { transform: rotate(8deg); }
+  60% { transform: rotate(-5deg); }
+  80% { transform: rotate(4deg); }
+}
+@keyframes tm-twirl-up { 50% { transform: translateY(-10px); } }
+@keyframes tm-twirl {
+  25% { transform: scaleX(.05); }
+  50% { transform: scaleX(-1); }
+  75% { transform: scaleX(.05); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-bot *, .tm-bot { animation: none !important; transition: none !important; }
 }
 
 /* The messenger's typing dots (teammates phase 6c). */

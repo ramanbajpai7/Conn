@@ -1659,7 +1659,7 @@ function Profile({ mate, st, showing, polling, tab, setTab, drill, setDrill }) {
           onClick={() => openEditor(mate)}>
           <PencilIcon />
         </Button>
-        <TeammateAvatar teammate={mate} size={72} state={state} computer={st.state === 'running' && !!mate.computer} className="mb-3" />
+        <TeammateAvatar teammate={mate} size={88} state={state} computer={st.state === 'running' && !!mate.computer} className="mb-3" />
         <h3 data-slot="teammate-panel-name" className="max-w-full truncate font-semibold text-[18px] tracking-[-0.01em]">{mate.name}</h3>
         <p data-slot="teammate-panel-role" className="flex max-w-full items-center justify-center gap-1.5 truncate text-[13px] text-fg-3">
           {mate.lead && <LeadChip />}

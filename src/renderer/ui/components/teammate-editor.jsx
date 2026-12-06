@@ -27,10 +27,11 @@ import { Switch } from '@/components/ui/switch';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
-import { MarkGlyph, TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
+import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
+import { TeammateBot } from '@/components/teammate-bot';
 import { cn } from '@/lib/utils';
 import {
-  COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, PROJECTS_MAX, ROLE_MAX, clip, colorOf, markOf, problems,
+  COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, PROJECTS_MAX, ROLE_MAX, clip, colorOf, hexOf, markOf, problems,
 } from '../../../shared/teammate.js';
 import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
@@ -301,7 +302,7 @@ function EditorDialog({ editing }) {
                           'grid h-11 cursor-pointer place-items-center rounded-[10px] border border-line text-fg-2 transition-colors hover:bg-hover hover:text-fg',
                           !initialsOn && form.mark === m && 'border-switch-on bg-switch-on/10 text-fg',
                         )}>
-                        <MarkGlyph mark={m} className="size-[22px]" />
+                        <TeammateBot mark={m} hex={hexOf(form.color)} size={30} full={false} still />
                       </button>
                     ))}
                   </div>

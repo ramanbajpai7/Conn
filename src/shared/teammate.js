@@ -7,10 +7,10 @@
    Both check a teammate the same way, so the editor can say what is wrong
    before anything is sent and main can still refuse a hand-edited file. */
 
-/* A teammate's face is a rounded tile in one of twelve colours carrying one of
-   twelve marks, or its initials: shape times colour is who it is. The hexes
-   are the redesign's (docs/plans/redesign), shared with the renderer, which
-   draws the marks. The colour also tints the teammate's own chat.
+/* A teammate's face is a little bot in one of twelve colours whose body is one
+   of twelve marks, or a tile carrying its initials: shape times colour is who
+   it is. The hexes are the redesign's (docs/plans/redesign), shared with the
+   renderer, which draws the bots. The colour also tints the teammate's own chat.
 
    No orange: it sat next to the brand, so an orange teammate looked like a
    primary button (Dex beside "New routine" on the Schedule). Its slot is

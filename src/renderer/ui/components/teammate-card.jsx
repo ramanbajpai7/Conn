@@ -154,7 +154,7 @@ export function TeammateCard({ teammate, className }) {
         className,
       )}>
       <div className="flex min-w-0 items-start gap-3">
-        <TeammateAvatar teammate={teammate} size={44} state={status.state} lead={!!teammate.lead} computer={awake} ring />
+        <TeammateAvatar teammate={teammate} size={44} state={status.state} lead={!!teammate.lead} computer={awake} ring lively />
         <div className="flex min-w-0 flex-1 flex-col pt-0.5">
           <span data-slot="teammate-card-name" className="truncate font-medium text-[14.5px] tracking-[-0.005em]">
             {teammate.name}
