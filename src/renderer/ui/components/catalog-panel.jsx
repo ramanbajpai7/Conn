@@ -1,20 +1,19 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { BotIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon, PencilIcon, SquareSlashIcon, Trash2Icon, ZapIcon } from 'lucide-react';
+import { BotIcon, CopyPlusIcon, EllipsisIcon, SquareSlashIcon, ZapIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
-import { TeammateAvatar } from '@/components/teammate-avatar';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ConnSkills } from '@/components/conn-skills';
+import { SkillEditor } from '@/components/skill-editor';
 import {
-  getMemoryVersion, loadAllSkills, memoryState, openSkill, openSkillDialog, removeSkill, startMemory, subscribeMemory,
-} from '../shell/memory-store.js';
-import { getTeammatesVersion, subscribeTeammates, teammateById } from '../shell/teammates-store.js';
+  getSkillsVersion, setSkillsTab, skillsState, startImport, startSkills, subscribeSkills,
+} from '../shell/skills-store.js';
+import { providerLabel } from '../shell/teammates-store.js';
 import { cn } from '@/lib/utils';
 import { GlyphTile, HUES } from '@/components/brand-tile';
 import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
@@ -22,7 +21,6 @@ import { Servers } from '@/components/mcp-servers';
 
 const SOURCES = [
   ['project', 'This project'],
-  ['teammate', 'Teammates'],
   ['user', 'Yours'],
   ['plugin', 'Plugins'],
   ['synced', 'Synced'],
@@ -74,17 +72,6 @@ function useSources(list, query) {
   return { pills, source, setSource, shown };
 }
 
-function TeammateChip({ id }) {
-  const mate = teammateById(id);
-  if (!mate) return null;
-  return (
-    <span data-slot="skill-teammate" data-teammate={id} className="flex shrink-0 items-center gap-1 text-[12px] text-fg-2">
-      <TeammateAvatar teammate={mate} size={16} />
-      {mate.name}
-    </span>
-  );
-}
-
 function Item({ item, icon, slug, dim, children }) {
   return (
     <div className={ROW}>
@@ -94,7 +81,6 @@ function Item({ item, icon, slug, dim, children }) {
           <span className={cn('truncate font-medium text-[14px]', dim && 'opacity-50')}>{titleOf(item)}</span>
           {slug && <span className="shrink-0 font-mono text-muted-foreground text-xs">/{bare(item)}</span>}
           {item.plugin && <Badge variant="outline" className="h-4 px-1.5 py-0 font-normal text-[10px] text-muted-foreground">{item.plugin}</Badge>}
-          {item.teammate && <TeammateChip id={item.teammate} />}
         </div>
         <div className="truncate text-[13px] text-fg-2" title={item.description}>{item.description}</div>
       </div>
@@ -103,56 +89,42 @@ function Item({ item, icon, slug, dim, children }) {
   );
 }
 
-// A Claude session reports a teammate's skills under the plugin Conn loads
-// them as (conn-teammate-tm-…:name); the Teammates source lists them already.
-const TEAMMATE_PLUGIN = /^conn-teammate-/;
+// Conn's own skill views list these already: the conn-skills plugin view a
+// teammate's Claude session loads (phase 6) and phase 5's per-teammate
+// plugins, which a session started before the move may still report.
+const CONN_PLUGIN = /^conn-(?:skills|teammate-)/;
 
-/* A teammate's own skill (phase 5), kept in its folder in Conn's data dir:
-   its face and name after the slug, and a menu to read, edit, open or
-   delete it, rather than a switch. */
-function TeammateSkillMenu({ skill }) {
-  const [doomed, setDoomed] = useState(false);
-  const mate = teammateById(skill.teammate);
+/* The agent the CLI tab speaks for: the chat's when Customize was opened
+   with one, else the agent new chats start on. Claude's CLI is Claude Code. */
+function cliLabelOf(provider) {
+  const id = provider || window.conn?.settings?.snapshot?.()?.agent?.provider || 'claude';
+  return id === 'claude' ? 'Claude Code' : providerLabel(id);
+}
+
+/* Copy to Conn on a CLI row: the skill's folder (or a command's file) goes
+   through the same import review as any other, and the Conn tab shows it. */
+function CopyToConn({ item }) {
+  if (!item.path) return null;
+  const from = item.kind === 'command' ? item.path : item.path.replace(/[\\/]SKILL\.md$/i, '');
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label={`More for ${skill.name}`} title="More" className="shrink-0 text-fg-3">
-            <EllipsisIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => openSkillDialog(skill.teammate, skill.name)}><PencilIcon />View and edit</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => openSkill(skill.teammate, skill.name)}><ExternalLinkIcon />Open</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => openSkill(skill.teammate, skill.name, true)}><FolderOpenIcon />Show in folder</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => setDoomed(true)}><Trash2Icon />Delete</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Dialog open={doomed} onOpenChange={setDoomed}>
-        <DialogContent role="alertdialog" className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete the skill {skill.name}?</DialogTitle>
-            <DialogDescription>It goes from {mate?.name || 'the teammate'}'s skills in Conn's data folder, and from what {mate?.name || 'it'} is told in the next chat.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDoomed(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={() => { setDoomed(false); removeSkill(skill.teammate, skill.name); }}>Delete</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-xs" aria-label={`More for ${item.name}`} title="More" className="shrink-0 text-fg-3">
+          <EllipsisIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem data-slot="copy-to-conn" onSelect={() => { setSkillsTab('conn'); startImport({ path: from }); }}>
+          <CopyPlusIcon />Copy to Conn
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-function Skills({ catalog, query, setQuery }) {
-  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
-  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
-  useEffect(() => { startMemory(); loadAllSkills(); }, []);
-  const mates = (memoryState().allSkills || []).filter((s) => teammateById(s.teammate)).map((s) => ({
-    kind: 'skill', name: s.name, description: s.description, source: 'teammate', teammate: s.teammate, enabled: true, path: s.path,
-  }));
-  const list = [...catalog.skills.filter((s) => !TEAMMATE_PLUGIN.test(s.plugin || s.name)), ...mates];
+// What the CLI offers in this folder, for project chats: today's list.
+function CliSkills({ catalog, query, setQuery, cliLabel }) {
+  const list = catalog.skills.filter((s) => !CONN_PLUGIN.test(s.plugin || s.name));
   const { pills, source, setSource, shown } = useSources(list, query);
   const off = list.filter((s) => !s.enabled).length;
 
@@ -160,7 +132,7 @@ function Skills({ catalog, query, setQuery }) {
     <>
       <TabHeader
         title="Skills"
-        subtitle={`${list.length - off} of ${list.length} on. Skills and commands the agent can use in this folder, and each teammate's own.`}>
+        subtitle={`${list.length - off} of ${list.length} on. What ${cliLabel} offers in this folder, for project chats.`}>
         <Pills value={source} onChange={setSource} options={pills} />
         <SearchBox value={query} onChange={setQuery} placeholder="Search skills and commands" />
       </TabHeader>
@@ -170,27 +142,46 @@ function Skills({ catalog, query, setQuery }) {
           <Empty>{list.length ? 'Nothing matches that.' : 'No skills in this folder or your home directory yet.'}</Empty>
         ) : (
           <RowList>
-            {shown.map((s) => (s.source === 'teammate' ? (
-              <Item key={`${s.teammate}:${s.name}`} item={s} icon={ZapIcon} slug>
-                <TeammateSkillMenu skill={s} />
-              </Item>
-            ) : (
+            {shown.map((s) => (
               <Item key={s.name} item={s} icon={s.kind === 'command' ? SquareSlashIcon : ZapIcon} slug dim={!s.enabled}>
                 <Switch
                   checked={s.enabled}
                   title={s.enabled ? 'Hide this from the agent' : 'Offer this to the agent again'}
                   onCheckedChange={(enabled) => catalog.setSkill(s.name, enabled)} />
+                <CopyToConn item={s} />
               </Item>
-            )))}
+            ))}
           </RowList>
         )}
       </div>
 
       <p className="mt-3 flex-none px-0.5 text-[12px] text-fg-3 leading-relaxed">
         Switching a skill off hides it from the agent in this folder. The files stay where they are, and
-        the Claude CLI outside this app is not affected. A teammate's own skills are kept in Conn's folder and
-        reach only that teammate, in any folder it works in.
+        the {cliLabel} CLI outside this app is not affected. Copy to Conn brings one into Conn's library, for teammates.
       </p>
+    </>
+  );
+}
+
+/* Customize › Skills: Conn's own library first (the skills teammates use,
+   whatever agent they run on), then what the CLI offers in this folder.
+   The Conn tab turns into the skill editor while a skill is open. */
+function Skills({ catalog, query, setQuery, provider }) {
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
+  useEffect(() => { startSkills(); }, []);
+  const { tab, editing } = skillsState();
+  const cliLabel = cliLabelOf(provider);
+  return (
+    <>
+      <Tabs value={tab} onValueChange={setSkillsTab} className="mb-4 flex-none">
+        <TabsList data-slot="skills-tabs">
+          <TabsTrigger value="conn" data-tab="conn">Conn</TabsTrigger>
+          <TabsTrigger value="cli" data-tab="cli">{cliLabel} in this folder</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === 'cli'
+        ? <CliSkills catalog={catalog} query={query} setQuery={setQuery} cliLabel={cliLabel} />
+        : editing ? <SkillEditor /> : <ConnSkills query={query} setQuery={setQuery} cliLabel={cliLabel} />}
     </>
   );
 }
@@ -244,7 +235,7 @@ export const CATALOG_SECTIONS = TABS.map(([id]) => id);
 
 // One search text for every tab, so switching tabs keeps what was typed. The
 // tabs themselves are the Customize page's nav.
-export function CatalogPanel({ catalog, section }) {
+export function CatalogPanel({ catalog, section, provider }) {
   const [query, setQuery] = useState('');
   const Tab = (TABS.find(([id]) => id === section) || TABS[2])[2];
 
@@ -255,7 +246,7 @@ export function CatalogPanel({ catalog, section }) {
           {catalog.error}
         </p>
       )}
-      <Tab catalog={catalog} query={query} setQuery={setQuery} />
+      <Tab catalog={catalog} query={query} setQuery={setQuery} provider={provider} />
     </div>
   );
 }

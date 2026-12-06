@@ -47,7 +47,7 @@ import { useDictation } from '@/lib/dictation';
 import { editHunks, hunkStats } from '@/lib/diff';
 import { permPreview } from '@/lib/perm-preview';
 import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/components/perm-preview';
-import { MemoryLine, MessagedLine, MetaLine, RoutineLine, SeamLine } from '@/components/meta-line';
+import { MemoryLine, MessagedLine, MetaLine, RoutineLine, SeamLine, SkillLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
 import { FOLD_AT_CALLS, runs } from '@/lib/runs';
@@ -67,7 +67,7 @@ import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
 import { SchedulePage } from '@/components/schedule-page';
 import { RoutineDialog } from '@/components/routine-dialog';
-import { TeammateSkillDialog } from '@/components/teammate-skill-dialog';
+import { SkillProposalCard } from '@/components/skill-proposal-card';
 import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
@@ -101,6 +101,11 @@ import { SHOW_ROW, openRow, openSent } from './shell/team-jump.js';
 import { idOf, isRefusal, splitTeamMessage, teamTool } from '../../shared/team-message.js';
 import { splitRoutine, shortTime } from '../../shared/routine.js';
 import { routineTool, idOf as routineIdOf, isRefusal as routineRefused, CREATE as CREATE_ROUTINE, UPDATE as UPDATE_ROUTINE } from '../../shared/routine-tool.js';
+import { skillTool, savedOf as skillSavedOf, proposalOf as skillProposalOf, isRefusal as skillRefused, SAVE as SAVE_SKILL } from '../../shared/skill-tool.js';
+import { titleOf as skillTitleOf } from '../../shared/conn-skill.js';
+import {
+  getSkillsVersion, openProposals, openSkills, proposalById, startSkills, subscribeSkills, undoSave as undoSkillSave, wasUndone as skillUndone,
+} from './shell/skills-store.js';
 import {
   getRoutinesVersion, loadHistory, loadRoutines, openRoutineDialog, pauseRoutines, routineById, setRoutineOn, startRoutines, subscribeRoutines,
 } from './shell/routines-store.js';
@@ -411,6 +416,9 @@ export default function App() {
   // notification, on History filtered to what it said.
   useEffect(() => {
     startRoutines();
+    // Conn skills (phase 6): the suggestion cards, the rail's Needs you and
+    // the palette read the library, so it is followed from the start.
+    startSkills();
     return window.conn.routines?.onOpen?.(({ filter } = {}) => {
       showSpace('schedule', true);
       loadHistory(filter ? { filter } : {});
@@ -562,6 +570,12 @@ export default function App() {
         return customize('appearance');
       },
       customize: (at) => customize(typeof at === 'string' ? at : 'mcp'),
+      // Conn skills (phase 6): Customize › Skills at the Conn tab, the editor
+      // on a new skill, or the oldest suggestion waiting for the person.
+      skills: ({ create = false, review = false } = {}) => {
+        const first = review ? openProposals()[0] : null;
+        return openSkills(first ? { proposal: first.id } : { create });
+      },
       usage: () => showSpace('usage', true),
       // What a pipeline run needs from the chats: start one off screen, send to
       // it, read it back.
@@ -819,13 +833,13 @@ export default function App() {
         <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
         <PipelineDialog />
         <RoutineDialog />
-        <TeammateSkillDialog />
         {CATALOG_SECTIONS.includes(customizeAt) ? (
           <CustomizePage
             section={customizeAt}
             onSection={setCustomizeAt}
             onClose={closeCustomize}
-            catalog={catalog} />
+            catalog={catalog}
+            provider={agent.provider} />
         ) : (
           <SettingsPage
             section={customizeAt}
@@ -915,7 +929,6 @@ export default function App() {
       <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
       <PipelineDialog />
       <RoutineDialog />
-      <TeammateSkillDialog />
       <KeptChat />
     </>
   );
@@ -1764,6 +1777,67 @@ function RoutineToolRow({ item }) {
   );
 }
 
+// ------------------------------------------------ skills
+
+/* A teammate's save_skill (phase 6) draws as a line or a card, never a tool
+   row. A save of its own skill: "Skill saved: Weekly report · v4 · Undo".
+   A change to a skill it does not own went to the person as a suggestion:
+   the decision card while it is open, then the line saying what became of
+   it. A refusal is the same line in the failed tone. Read from the library,
+   not the item, so a chat reopened from disk reads as it is now. */
+function SkillToolRow({ item }) {
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
+  const out = toolText(item.output);
+  const sending = item.state === 'input-streaming' || item.state === 'input-available';
+  const name = item.input?.name || '';
+  if (sending) {
+    return (
+      <div id={`row-${item.id}`} data-skill-tool="save" data-state="sending">
+        <MetaLine><span className="truncate">Saving a skill · <span className="font-medium text-fg-2">{skillTitleOf(name) || 'a skill'}</span></span></MetaLine>
+      </div>
+    );
+  }
+  if (item.state === 'output-error' || skillRefused(out)) {
+    return (
+      <div id={`row-${item.id}`} data-skill-tool="save" data-state="failed">
+        <SkillLine name={name} failed={out.replace(/^error:\s*/, '') || 'It was not saved.'} />
+      </div>
+    );
+  }
+  const saved = skillSavedOf(out);
+  if (saved) {
+    const undone = skillUndone(saved.name, saved.version);
+    return (
+      <div id={`row-${item.id}`} data-skill-tool="save" data-state={undone ? 'undone' : 'saved'}>
+        <SkillLine
+          name={saved.name}
+          title={skillTitleOf(saved.name)}
+          version={saved.version}
+          state={undone ? 'undone' : 'saved'}
+          onOpen={() => openSkills({ skill: saved.name })}
+          onUndo={() => undoSkillSave(saved.name, saved.version)} />
+      </div>
+    );
+  }
+  const id = skillProposalOf(out);
+  const p = id ? proposalById(id) : null;
+  if (p?.state === 'open') {
+    return <div id={`row-${item.id}`} data-skill-tool="save" data-state="proposed" className="mt-2"><SkillProposalCard proposal={p} /></div>;
+  }
+  const pname = p?.name || name;
+  return (
+    <div id={`row-${item.id}`} data-skill-tool="save" data-state={p?.state || 'proposed'}>
+      <SkillLine
+        name={pname}
+        title={skillTitleOf(pname)}
+        version={p?.state === 'saved' ? p.version || 0 : 0}
+        state={p?.state === 'saved' ? 'approved' : p?.state === 'discarded' ? 'discarded' : 'proposed'}
+        by={p?.teammateName || ''}
+        onOpen={pname ? () => openSkills({ skill: pname }) : undefined} />
+    </div>
+  );
+}
+
 // ------------------------------------------------ teammates' messages
 
 // The ledger's word for a sent message, as its line says it.
@@ -1995,6 +2069,8 @@ function Item({ item, agent, mark, calls, who }) {
   if (item.kind === 'tool' && teamTool(item.name)) return <TeamSentRow item={item} />;
 
   if (item.kind === 'tool' && (routineTool(item.name) === CREATE_ROUTINE || routineTool(item.name) === UPDATE_ROUTINE)) return <RoutineToolRow item={item} />;
+
+  if (item.kind === 'tool' && skillTool(item.name) === SAVE_SKILL) return <SkillToolRow item={item} />;
 
   if (item.kind === 'teampause') return <TeamPauseCard item={item} agent={agent} />;
 

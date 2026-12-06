@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   BookmarkIcon, CalendarClockIcon, ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
   GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
-  MessageSquareOffIcon, PauseIcon, PlusIcon, RepeatIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon,
+  MessageSquareOffIcon, PauseIcon, PlusIcon, RepeatIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon, ZapIcon,
 } from 'lucide-react';
 import {
   Command, CommandGroup, CommandInput, CommandItem, CommandList,
@@ -35,6 +35,7 @@ import { shortPath, useProject } from '../useProject.js';
 import { getRailVersion, grouped, refreshRail, relative, subscribeRail } from './rail-store';
 import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from './teammates-store';
 import { openTeammate } from './Rail.jsx';
+import { getSkillsVersion, openProposals, subscribeSkills } from './skills-store.js';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 
 const NO_BODIES = { results: [], titleOnly: [], searched: 0, left: 0 };
@@ -52,6 +53,8 @@ const COMMANDS = [
   { name: 'schedule', bind: 'schedule', label: 'Open schedule', icon: CalendarClockIcon },
   { name: 'newRoutine', bind: 'newRoutine', label: 'New routine', icon: RepeatIcon },
   { name: 'pauseRoutines', bind: 'pauseRoutines', label: 'Pause routines', icon: PauseIcon },
+  { name: 'connSkills', label: 'Open Conn skills', icon: ZapIcon },
+  { name: 'newSkill', label: 'New skill', icon: ZapIcon },
   { name: 'worktrees', label: 'Worktrees', icon: GitForkIcon },
   { name: 'terminal', bind: 'terminal', label: 'Terminal', icon: TerminalIcon },
   { name: 'drawer', bind: 'drawer', label: 'Console and network', icon: SquareTerminalIcon },
@@ -108,6 +111,7 @@ export default function Palette() {
   const window_ = useProject();
   const { settings } = useSettings();
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
 
   // The rail's store already holds every chat this window knows about, in the
   // order it draws them, with the ones marked done kept apart. Reading it here
@@ -186,7 +190,10 @@ export default function Palette() {
     { name: 'reviewMemory', bind: 'reviewMemory', label: 'Review this chat for memories', icon: BookmarkIcon },
     { name: 'openMemory', label: `Open ${active.name}'s memory`, icon: BookmarkIcon, arg: active.id },
   ] : [];
-  const commandRows = [...COMMANDS, ...memoryRows].filter((c) => hit(c.label));
+  // A teammate waiting on the person's answer to a skill suggestion (phase 6).
+  const waitingSkills = openProposals().length;
+  const skillRows = waitingSkills ? [{ name: 'reviewSkillSuggestions', label: 'Review skill suggestions', icon: ZapIcon }] : [];
+  const commandRows = [...COMMANDS, ...memoryRows, ...skillRows].filter((c) => hit(c.label));
   const teammateRows = teammatesState().list.filter((t) => hit(`${t.name} ${t.role || ''}`)).slice(0, q ? 4 : 6);
   const findFolder = hit('find a folder on this machine');
   const nothing = !teammateRows.length && !chatRows.length && !files.length && !folderRows.length

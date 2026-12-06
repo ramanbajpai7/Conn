@@ -1,15 +1,15 @@
-/* Memory and skills, in plain node against the real modules on a throwaway
+/* Memory, in plain node against the real modules on a throwaway
    HOME (teammates phase 5, docs/plans/teammates/specs/05-memory.md).
 
    The pure parts: problems() with the secret shapes and near duplicates, the
    <conn-memory> block with its budget and pinned order, what a review reads
    (never tool output), parsing good, bad and chatty review answers, merging
-   two processes' notes with tombstones, the skill checks and front matter,
-   and the tools' names on every path. Then main's modules: the store with
-   Undo and Forget everything, the tools as a teammate's chat calls them,
-   skills in the teammate's own folder, the reviewer's count, idle wait and
-   checks, and the codex and ACP review runners against stand-ins. A build
-   check, not the proof: the proof is driving the app. */
+   two processes' notes with tombstones, and the tools' names on every path.
+   Then main's modules: the store with Undo and Forget everything, the tools
+   as a teammate's chat calls them, the reviewer's count, idle wait and
+   checks, and the codex and ACP review runners against stand-ins. Skills
+   moved to Conn's library in phase 6 and are held by skills-check.mjs. A
+   build check, not the proof: the proof is driving the app. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,7 +27,6 @@ const src = (mod) => require(path.join(ROOT, 'src', mod));
 const M = src('shared/memory.js');
 const T = src('shared/memory-tool.js');
 const { createMemory, readMemories } = src('main/memory.js');
-const { createTeammateSkills } = src('main/teammate-skills.js');
 const { createReviewer, codexRunner, acpRunner } = src('main/memory-review.js');
 const { decide } = src('main/modes.js');
 const acp = src('main/providers/acp-session.js');
@@ -259,10 +258,8 @@ const file = path.join(dir, 'memories.json');
 let clock = 1_000_000;
 const now = () => clock;
 const events = [];
-const skillsRoot = path.join(dir, 'teammates');
-const skills = createTeammateSkills({ root: skillsRoot, teammates });
 let memorySettings = { on: true, every: 6 };
-const store = createMemory({ file, teammates, settings: () => memorySettings, skills, now, emit: (e, p) => events.push([e, p]) });
+const store = createMemory({ file, teammates, settings: () => memorySettings, now, emit: (e, p) => events.push([e, p]) });
 
 await check('store-add-update-undo', () => {
   const a = store.add({ teammate: ada.id, text: 'The person deploys from the release branch, never main.', source: { kind: 'tool', chat: 'c1', session: 's1', origin: 'person' } });
@@ -299,7 +296,7 @@ await check('store-person-edit-blocks-undo', () => {
 });
 
 await check('store-two-windows-merge', () => {
-  const other = createMemory({ file, teammates, settings: () => memorySettings, skills, now });
+  const other = createMemory({ file, teammates, settings: () => memorySettings, now });
   clock += 10;
   const mine = store.add({ teammate: ada.id, text: 'Sana reviews anything that touches checkout.', source: { kind: 'review' } });
   clock += 10;
@@ -396,36 +393,9 @@ await check('tools-origin-off-and-strangers', () => {
   team = team.map((t) => (t.id === ada.id ? { ...t, memory: true } : t));
 });
 
-await check('skills-save-read-refuse', () => {
-  const plan = store.tool({ name: 'save_skill', args: { name: 'weekly-report', description: 'Use when the person asks for the weekly sales report.', body: '1. Read orders.csv.' }, ctx: ctx({ mode: 'plan' }) });
-  assert.equal(plan.text, 'Not saved: plan mode only reads.');
-  const ok = store.tool({ name: 'mcp__conn__save_skill', args: { name: 'weekly-report', description: 'Use when the person asks for the weekly sales report.', body: '1. Read orders.csv.\n2. Total by week.\n3. Send three bullets.' }, ctx: ctx() });
-  assert.ok(!ok.isError, ok.text);
-  assert.match(ok.text, /^Saved the skill "weekly-report"\./);
-  const fileOf = path.join(skillsRoot, ada.id, 'skills', 'weekly-report', 'SKILL.md');
-  const text = fs.readFileSync(fileOf, 'utf8');
-  assert.match(text, /^---\nname: weekly-report\ndescription: Use when the person asks for the weekly sales report\.\n---\n\n1\. Read orders\.csv\./);
-  const manifest = JSON.parse(fs.readFileSync(path.join(skillsRoot, ada.id, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(manifest.name, 'conn-teammate-tm-ada000001');
-  assert.ok(!fs.existsSync(path.join('/tmp/shop', '.claude', 'skills', 'weekly-report')), 'the project is untouched');
-  assert.match(store.tool({ name: 'save_skill', args: { name: 'weekly-report', description: 'Use when the person asks for the weekly sales report.', body: '1. x' }, ctx: ctx() }).text, /Pass replace: true/);
-  assert.match(store.tool({ name: 'save_skill', args: { name: 'weekly-report', description: 'Use when the person asks for the weekly sales report.', body: '1. y', replace: true }, ctx: ctx() }).text, /^Replaced the skill/);
-  assert.match(store.tool({ name: 'save_skill', args: { name: 'Bad Name', description: 'Use when testing bad names.', body: '1. x' }, ctx: ctx() }).text, /lowercase letters, digits and hyphens/);
-  assert.match(store.tool({ name: 'save_skill', args: { name: 'long-one', description: 'Use when testing long skills.', body: 'x'.repeat(8001) }, ctx: ctx() }).text, /under 8000 characters/);
-  assert.match(store.tool({ name: 'save_skill', args: { name: 'short-desc', description: 'Short', body: '1. x' }, ctx: ctx() }).text, /one line of 10 to 300 characters/);
-  const read = store.tool({ name: 'read_skill', args: { name: 'weekly-report' }, ctx: ctx() });
-  assert.match(read.text, /1\. y/);
-  assert.match(store.tool({ name: 'read_skill', args: { name: 'nope' }, ctx: ctx() }).text, /no skill called "nope"/);
-  assert.equal(skills.list(milo.id).length, 0, 'skills are each teammate\'s own');
-  assert.deepEqual(skills.plugin(ada.id), { type: 'local', path: path.join(skillsRoot, ada.id), skipMcpDiscovery: true });
-  assert.equal(skills.plugin(milo.id), null);
-  // Thirty at most.
-  for (let i = 1; i < T.SKILL_LIMITS.count; i++) skills.save(ada.id, { name: `skill-${i}`, description: 'Use when filling the shelf.', body: '1. x' });
-  assert.match(store.tool({ name: 'save_skill', args: { name: 'one-more', description: 'Use when there are too many.', body: '1. x' }, ctx: ctx() }).text, /30 skills, the most you can keep/);
-  for (let i = 1; i < T.SKILL_LIMITS.count; i++) skills.remove(ada.id, `skill-${i}`);
-});
-
-await check('note-holds-memory-skills-and-block', () => {
+// Skills left memory in phase 6 (skills-check.mjs holds them): the note no
+// longer lists them, and memory's tool no longer answers save_skill.
+await check('note-holds-memory-and-block', () => {
   // Only essential notes ride every session (phase 5b).
   for (const id of [ada.id, milo.id]) {
     const m = store.list(id)[0];
@@ -434,16 +404,12 @@ await check('note-holds-memory-skills-and-block', () => {
   const note = store.note(ada.id, { prefix: 'mcp__conn__' });
   assert.match(note, /^You keep notes across chats with the person\./);
   assert.match(note, /mcp__conn__remember/);
-  assert.match(note, /Your skills, procedures you saved\. Before doing one of these, read it with mcp__conn__read_skill/);
-  assert.match(note, /- weekly-report: Use when the person asks for the weekly sales report\./);
+  assert.doesNotMatch(note, /skill/i, 'the skills note is its own part now');
   assert.match(note, /<conn-memory teammate="Ada" count="\d+">/);
   assert.ok(note.indexOf('remember') < note.indexOf('<conn-memory'), 'the block comes last');
-  assert.match(store.note(ada.id, { native: true }), /load it \(it is also one of your skills\)/);
   assert.equal(store.note(milo.id).includes('<conn-memory'), true);
-  assert.match(T.skillsNote({ skills: [] }), /offer to save it with save_skill/);
-  // The person's own edit through the dialog writes the same format.
-  assert.ok(skills.save(ada.id, { name: 'weekly-report', description: 'Use when the weekly report is due.', body: 'Edited.' }, { person: true }).ok);
-  assert.equal(skills.read(ada.id, 'weekly-report').body.trim(), 'Edited.');
+  assert.equal(T.memoryTool('save_skill'), null);
+  assert.ok(store.tool({ name: 'save_skill', args: {}, ctx: ctx() }).isError);
 });
 
 // ------------------------------------------------------------ the reviewer

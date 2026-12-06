@@ -50,6 +50,27 @@ export const skillRows = (skills, query) => matchSkills(skills, query).map((s) =
   source: s.plugin || SOURCE_LABEL[s.source] || s.source,
 }));
 
+/* Claude reports the skills Conn loads for a teammate under Conn's own
+   plugins (conn-skills:<name>, and phase 5's conn-teammate-…:<name>). They
+   are Conn skills, listed under their own heading in a teammate's chat, so
+   the CLI part of the menu leaves them out everywhere. */
+const CONN_PLUGIN = /^conn-(?:skills|teammate-[a-z0-9-]+)(?::|$)/;
+export const cliSkills = (skills) => (skills || []).filter((s) => !CONN_PLUGIN.test(s.plugin || s.name || ''));
+
+/* A teammate's Conn skills (phase 6), first in its chat's `/` menu under a
+   "Conn skills" heading. Picking one inserts /<name>; main turns that into
+   the agent's own way of running the skill when the message is sent. */
+export const connSkillRows = (skills, query) => matchSkills(skills.map((s) => ({ ...s, enabled: true })), query).map((s, i) => ({
+  key: `conn-skill:${s.name}`,
+  kind: 'skill',
+  raw: `/${s.name}`,
+  name: `/${s.name}`,
+  hint: s.argumentHint,
+  note: s.description,
+  source: 'Conn',
+  ...(i === 0 && { heading: 'Conn skills' }),
+}));
+
 export const fileRows = (matches) => matches.map((m) => ({
   key: `path:${m.path}`,
   kind: 'path',
@@ -76,7 +97,12 @@ export function MentionMenu({ items, active, onActive, onPick, note }) {
       role="listbox"
       className="absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-xl border bg-popover shadow-lg">
       <div ref={box} className="max-h-[280px] overflow-y-auto py-1">
-        {items.map((item, i) => (
+        {items.map((item, i) => [
+          item.heading && (
+            <div key={`head:${item.key}`} role="presentation" data-slot="mention-heading" className="px-3 pt-1.5 pb-0.5 font-medium text-[11px] text-muted-foreground">
+              {item.heading}
+            </div>
+          ),
           <Button
             key={item.key}
             id={`mention-${i}`}
@@ -98,8 +124,8 @@ export function MentionMenu({ items, active, onActive, onPick, note }) {
             {item.source && (
               <span className="ml-auto shrink-0 pl-2 text-muted-foreground/70 text-[10px]">{item.source}</span>
             )}
-          </Button>
-        ))}
+          </Button>,
+        ])}
       </div>
       <div className="border-t px-3 py-1.5 text-muted-foreground text-[11px]">
         {note || '↑↓ to move · ↵ to pick · esc to dismiss'}

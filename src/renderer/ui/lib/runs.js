@@ -10,6 +10,7 @@ import { toolLabel } from './tools.js';
 import { teamTool } from '../../../shared/team-message.js';
 import { routineTool } from '../../../shared/routine-tool.js';
 import { memoryTool, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../../shared/memory-tool.js';
+import { skillTool } from '../../../shared/skill-tool.js';
 
 // Two calls are not a run worth folding: it would cost a click and save a line.
 export const FOLD_AT_CALLS = 3;
@@ -36,8 +37,9 @@ export function runs(items) {
     // A message to a teammate is a line of the conversation, not a step.
     // Nor is a routine set up or changed: it draws as a line of its own.
     // A note saved or changed draws as the turn's Memory line, never a step.
+    // A skill saved or suggested draws its own line or card (phase 6).
     const foldable = item.kind === 'tool' && label !== 'ExitPlanMode' && !teamTool(item.name) && !routineLine(item.name)
-      && !MEMORY_LINE_TOOLS.has(memoryTool(item.name)) && !editHunks(label, item.input || {});
+      && !MEMORY_LINE_TOOLS.has(memoryTool(item.name)) && skillTool(item.name) !== 'save_skill' && !editHunks(label, item.input || {});
     if (foldable && last?.run) {
       last.run.push(...thoughts, item);
       last.calls += 1;

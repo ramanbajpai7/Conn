@@ -844,6 +844,11 @@ export function runCommand(name, arg) {
     // teammate's Profile at its Memory (`arg` its id).
     case 'reviewMemory': return window.connChat?.reviewMemory?.();
     case 'openMemory': return arg ? window.connChat?.profile?.(arg, 'memory') : undefined;
+    // Conn skills (phase 6): the library in Customize, a new skill, and the
+    // oldest suggestion a teammate is waiting on.
+    case 'connSkills': return window.connChat?.skills?.();
+    case 'newSkill': return window.connChat?.skills?.({ create: true });
+    case 'reviewSkillSuggestions': return window.connChat?.skills?.({ review: true });
     case 'board':
       if (arg === true) return window.connChat?.board?.(true);
       if (arg === false) return window.connChat?.board?.(false);

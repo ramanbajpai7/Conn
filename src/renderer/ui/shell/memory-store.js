@@ -1,9 +1,8 @@
-/* Teammates' memories and their own skills, as the window shows them: the
-   Memory line under a turn, the Profile's Memory and Skills sections, the
-   editor's counts and Customize › Skills. Main keeps both (main/memory.js,
-   main/teammate-skills.js) and says when something changed, and the window
+/* Teammates' memories, as the window shows them: the Memory line under a
+   turn, the Profile's Memory section and the editor's counts. Main keeps
+   them (main/memory.js) and says when something changed, and the window
    asks again, so a chat reopened from disk draws its lines from the store
-   as it is now.
+   as it is now. Skills have their own store since phase 6 (skills-store.js).
 
    Same shape as the other stores here: a version counter for
    useSyncExternalStore, and changed() to bump it. */
@@ -13,11 +12,7 @@ import { toast } from './toast';
 const state = {
   // teammate -> every entry main keeps for it, tombstones included
   entries: new Map(),
-  // teammate -> its skills, newest first
-  skills: new Map(),
-  // every teammate's skills, for Customize
-  allSkills: null,
-  counts: { memories: {}, skills: {} },
+  counts: { memories: {} },
   // teammate -> its open-work list (phase 5b), done and dropped included
   work: new Map(),
   // teammate -> where its review stands: { behind, paused, every }
@@ -56,19 +51,7 @@ export function loadMemory(teammate) {
   return p;
 }
 
-export async function loadSkills(teammate) {
-  if (!teammate || !conn()?.memory) return;
-  const list = await conn().memory.skills(teammate).catch(() => []);
-  state.skills.set(teammate, Array.isArray(list) ? list : []);
-  changed();
-}
 
-export async function loadAllSkills() {
-  if (!conn()?.memory) return;
-  const list = await conn().memory.allSkills().catch(() => []);
-  state.allSkills = Array.isArray(list) ? list : [];
-  changed();
-}
 
 export async function loadCounts() {
   if (!conn()?.memory) return;
@@ -87,11 +70,6 @@ export function startMemory() {
     if (e?.teammate && state.review.has(e.teammate)) loadReviewState(e.teammate);
     loadCounts();
   });
-  conn().memory.onSkills((e) => {
-    if (e?.teammate) loadSkills(e.teammate);
-    if (state.allSkills) loadAllSkills();
-    loadCounts();
-  });
   loadCounts();
 }
 
@@ -99,9 +77,7 @@ export function startMemory() {
 
 export const entriesOf = (teammate) => state.entries.get(teammate) || null;
 export const liveOf = (teammate) => (state.entries.get(teammate) || []).filter((m) => !m.deleted);
-export const skillsOf = (teammate) => state.skills.get(teammate) || null;
 export const memoryCount = (teammate) => state.counts.memories?.[teammate] || 0;
-export const skillCount = (teammate) => state.counts.skills?.[teammate] || 0;
 
 export function entryById(id) {
   for (const list of state.entries.values()) {
@@ -228,18 +204,6 @@ export async function reviewChats(chats, name) {
   else toast('Nothing new to remember', `${name} already knows what mattered in these chats.`);
 }
 
-export async function removeSkill(teammate, name) {
-  const res = await conn().memory.removeSkill(teammate, name).catch((e) => ({ error: e.message }));
-  if (res?.error) toast('Could not delete the skill', res.error);
-  loadSkills(teammate);
-  if (state.allSkills) loadAllSkills();
-}
-
-export async function openSkill(teammate, name, reveal = false) {
-  const res = await conn().memory.openSkill(teammate, name, reveal).catch((e) => ({ error: e.message }));
-  if (res?.error) toast(reveal ? 'Could not show it in its folder' : 'Could not open it', res.error);
-}
-
 // ------------------------------------------------------------ the Profile
 
 // Open the Profile at a section: the editor's counts link, the palette's
@@ -255,9 +219,3 @@ export function takeFocus(teammate) {
   return f;
 }
 
-// ------------------------------------------------------------ the skill dialog
-
-// { teammate, name } while a skill is open to read and edit, else null.
-export const skillDialog = () => state.skillDialog || null;
-export function openSkillDialog(teammate, name) { state.skillDialog = { teammate, name }; changed(); }
-export function closeSkillDialog() { state.skillDialog = null; changed(); }

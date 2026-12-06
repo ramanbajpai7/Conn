@@ -78,6 +78,22 @@ const lastUserText = (body) => {
 };
 const isCompaction = (body) => lastUserText(body).includes(COMPACT_MARKER);
 
+function requestNote(body) {
+  const msgs = body?.messages || [];
+  let last = null;
+  for (let i = msgs.length - 1; i >= 0 && !last; i--) if (msgs[i].role === 'user') last = msgs[i];
+  const texts = !last ? [] : typeof last.content === 'string' ? [last.content]
+    : (last.content || []).filter((b) => b.type === 'text').map((b) => b.text || '');
+  const all = texts.join('\n');
+  const reminders = [...all.matchAll(/<system-reminder>([\s\S]*?)<\/system-reminder>/g)].map((m) => m[1].trim());
+  const said = all.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  return [
+    `tools: ${(body?.tools || []).map((t) => t.name).filter(Boolean).join(', ')}`,
+    `user: ${said.slice(0, 500)}`,
+    ...reminders.map((r) => `reminder: ${r}`),
+  ].join('\n');
+}
+
 function note(project, name, line) {
   try { fs.appendFileSync(path.join(path.dirname(project), name), line); } catch {}
 }
@@ -146,6 +162,11 @@ export function serve({ project, port = 0 } = {}) {
       }
       // What every session was told, so a test can read it back.
       if (body) note(project, 'system.log', `---\n${systemOf(body)}\n`);
+      // What each request offered and carried, for what the CLI loaded: the
+      // tools' names, the start of the last user message, and every
+      // <system-reminder> in it, where Claude lists its skills (so a test
+      // can grep conn-skills:<name>).
+      if (body) note(project, 'request.log', `---\n${requestNote(body)}\n`);
       const step = reply(body, project);
       n += 1;
       let input = base;

@@ -23,6 +23,8 @@ const BUCKET = {
   // A teammate looking through its own past chats (phase 5b).
   search_history: 'history',
   read_history: 'history',
+  // A teammate reading one of its Conn skills (phase 6).
+  read_skill: 'skill',
 };
 
 // Every browser tool is the same kind of work, named or not, and a subagent
@@ -70,6 +72,8 @@ export const DOING = {
   browser_batch: 'Running browser steps',
   search_history: 'Searching history',
   read_history: 'Reading history',
+  read_skill: 'Reading a skill',
+  list_skills: 'Listing skills',
 };
 
 const DONE = {

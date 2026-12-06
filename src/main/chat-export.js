@@ -8,6 +8,8 @@ const { splitInstructions } = require('../shared/teammate');
 const { splitTeamMessage } = require('../shared/team-message');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
 const { memoryTool, LINE_TOOLS: MEMORY_LINE_TOOLS } = require('../shared/memory-tool');
+const { skillTool, savedOf, proposalOf } = require('../shared/skill-tool');
+const { titleOf } = require('../shared/conn-skill');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const squash = (t) => String(t).replace(/\s+/g, ' ').trim();
@@ -53,8 +55,24 @@ const memoryLine = (b, failed) => {
   return '- Memory: 1 saved';
 };
 
-const toolLine = (b, failed) => {
+/* A teammate's save_skill exports as its line (phase 6): "Skill saved:
+   Weekly report (v4)", or for a suggestion to the person, who made it and
+   what became of it. */
+function skillLine(b, failed, out, proposalState) {
+  if (failed || skillTool(b.name) !== 'save_skill') return null;
+  const saved = savedOf(out);
+  if (saved) return `- Skill saved: ${titleOf(saved.name)} (v${saved.version})`;
+  const id = proposalOf(out);
+  if (!id) return null;
+  const p = proposalState(id);
+  const state = !p ? 'waiting' : p.state === 'saved' ? 'saved' : p.state === 'discarded' ? 'discarded' : 'waiting';
+  return `- ${p?.teammateName || 'The teammate'} suggested a skill: ${p?.name || b.input?.name || 'a skill'} (${state})`;
+}
+
+const toolLine = (b, failed, out = '', proposalState = () => null) => {
   if (MEMORY_LINE_TOOLS.has(memoryTool(b.name))) return memoryLine(b, failed);
+  const skill = skillLine(b, failed, out, proposalState);
+  if (skill) return skill;
   const summary = toolSummary(toolLabel(b.name), b.input).replace(/`/g, "'");
   return `- ${toolName(toolLabel(b.name))}${summary ? ` \`${summary}\`` : ''}${failed ? ' (failed)' : ''}`;
 };
@@ -74,11 +92,18 @@ function lastTodoPerTurn(messages) {
    the only kind sent a teammate's instructions ahead of a first message (see
    shared/teammate.js). Only those have the block taken out. To Claude or
    codex a message that looks like one is just what was typed. */
-function toMarkdown({ title, project, messages, now = new Date(), instructionsIn = () => false }) {
+function toMarkdown({ title, project, messages, now = new Date(), instructionsIn = () => false, proposalState = () => null }) {
   const failed = new Set();
+  // What each save_skill answered, for its line.
+  const outs = new Map();
   for (const m of messages) {
     if (!Array.isArray(m.message?.content)) continue;
-    for (const b of m.message.content) if (b.type === 'tool_result' && b.is_error) failed.add(b.tool_use_id);
+    for (const b of m.message.content) {
+      if (b.type !== 'tool_result') continue;
+      if (b.is_error) failed.add(b.tool_use_id);
+      const text = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.filter((c) => c?.type === 'text').map((c) => c.text).join('\n') : '';
+      if (text.length < 400) outs.set(b.tool_use_id, text);
+    }
   }
   const todos = lastTodoPerTurn(messages);
 
@@ -118,9 +143,9 @@ function toMarkdown({ title, project, messages, now = new Date(), instructionsIn
       } else if (b.name === 'TodoWrite' && Array.isArray(b.input?.todos)) {
         if (todos.has(b.id)) say('Assistant', '**Checklist**', b.input.todos.filter((t) => typeof t?.content === 'string').map(todoLine).join('\n'));
       } else if (calls) {
-        out[out.length - 1] += `\n${toolLine(b, failed.has(b.id))}`;
+        out[out.length - 1] += `\n${toolLine(b, failed.has(b.id), outs.get(b.id), proposalState)}`;
       } else {
-        say('Assistant', toolLine(b, failed.has(b.id)));
+        say('Assistant', toolLine(b, failed.has(b.id), outs.get(b.id), proposalState));
         calls = true;
       }
     }
@@ -164,13 +189,13 @@ async function readLanded({ read, want, landsWithin, every }) {
   return messages;
 }
 
-async function exportChat({ title, project, lastText, dropsCommands = false, read, pick, landsWithin = 3000, every = 250, instructionsIn }) {
+async function exportChat({ title, project, lastText, dropsCommands = false, read, pick, landsWithin = 3000, every = 250, instructionsIn, proposalState }) {
   const file = await pick(fileNameFor(title));
   if (!file) return { canceled: true };
 
   const want = wanted(lastText, dropsCommands);
   const messages = await readLanded({ read, want, landsWithin, every });
-  await fs.promises.writeFile(file, toMarkdown({ title, project, messages, instructionsIn }));
+  await fs.promises.writeFile(file, toMarkdown({ title, project, messages, instructionsIn, proposalState }));
   return want && !landed(messages, want) ? { path: file, incomplete: true } : { path: file };
 }
 

@@ -22,7 +22,7 @@
    untouched. */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  BookmarkIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleDotIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
+  BookmarkIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleMinusIcon, CircleDotIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
   HistoryIcon, ImagesIcon, ListTodoIcon, ListTreeIcon, LockIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RepeatIcon,
   RotateCcwIcon, SearchIcon, SendIcon, SparklesIcon, Trash2Icon, TriangleAlertIcon, ZapIcon,
 } from 'lucide-react';
@@ -55,14 +55,19 @@ import {
   LIMITS as MEMORY_LIMITS, essentialUsed, order as memoryOrder, problems as memoryProblems, shortDate, sourceLine,
 } from '../../../shared/memory.js';
 import {
-  addMemory, editMemory, entriesOf, forgetEverything, getMemoryVersion, loadMemory, loadReviewState, loadSkills, loadWork, openSkill,
-  openSkillDialog, removeMemory, removeSkill, restoreMemory, reviewChats, reviewStateOf, setTier, setUntil, skillsOf, startMemory,
+  addMemory, editMemory, entriesOf, forgetEverything, getMemoryVersion, loadMemory, loadReviewState, loadWork,
+  removeMemory, restoreMemory, reviewChats, reviewStateOf, setTier, setUntil, startMemory,
   subscribeMemory, takeFocus, workDo, workOf,
 } from './memory-store.js';
 import {
   bytesLabel, chatsOf, costLine, downloading, getRecallVersion, loadChats, loadStatus, loadUsage, openKept, rebuildIndex, recallState, reviewAll,
   reviewAllEstimate, search as recallSearch, shortDay, startRecall, statusOf, subscribeRecall, usageOf, wipeHistory,
 } from './recall-store.js';
+import {
+  allSkills, assignSkill, getSkillsVersion, givenTo, openSkills, proposalsOf, removeSkill, startSkills, subscribeSkills,
+} from './skills-store.js';
+import { withTeammate } from '../../../shared/conn-skill.js';
+import { SkillAssignDialog } from '@/components/skill-assign';
 import { openHistoryHit, openMemory } from './team-jump.js';
 import { useSettings } from '../useSettings';
 import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
@@ -1052,14 +1057,19 @@ function HistorySection({ mate, showing }) {
 
 // ------------------------------------------------------------------ Skills
 
-const skillTitle = (name) => {
-  const words = String(name || '').split('-').filter(Boolean).join(' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+/* The skills from Conn's library this teammate is given (phase 6, spec 7.4),
+   its own first. They live in Conn's library, not with the teammate: a click
+   opens the skill in Customize's editor, and "Choose skills…" picks which of
+   the library it gets. */
+const chipOf = (s, mate) => (s.source === 'teammate' && s.owner === mate.id ? 'Its own'
+  : s.source === 'teammate' ? `${teammateById(s.owner)?.name || 'A teammate'}'s`
+    : s.source === 'builtin' ? 'Built in' : s.source === 'imported' ? 'Imported' : 'Yours');
+const usedLine = (n) => (n ? `Used ${n} ${n === 1 ? 'time' : 'times'}` : 'Not used yet');
 
 function SkillMenu({ mate, skill, onDelete }) {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
+  const own = skill.source === 'teammate' && skill.owner === mate.id;
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -1068,70 +1078,106 @@ function SkillMenu({ mate, skill, onDelete }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => openSkillDialog(mate.id, skill.name)}>
+        <DropdownMenuItem onSelect={() => openSkills({ skill: skill.name })}>
           <PencilIcon />
-          View and edit
+          Edit
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openSkill(mate.id, skill.name)}>
-          <ExternalLinkIcon />
-          Open
+        <DropdownMenuItem onSelect={() => assignSkill(skill.name, withTeammate(skill.assign, mate.id, false))}>
+          <CircleMinusIcon />
+          Take away from {mate.name}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openSkill(mate.id, skill.name, true)}>
-          <FolderOpenIcon />
-          Show in folder
+        <DropdownMenuItem onSelect={() => openSkills({ skill: skill.name })}>
+          <HistoryIcon />
+          Versions
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={() => onDelete(skill)}>
-          <Trash2Icon />
-          Delete
-        </DropdownMenuItem>
+        {own && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(skill)}>
+              <Trash2Icon />
+              Delete
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function SkillsSection({ mate, showing }) {
-  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+function SkillsSection({ mate }) {
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
   const [doomed, setDoomed] = useState(null);
-  useEffect(() => { startMemory(); }, []);
-  useEffect(() => { if (showing) loadSkills(mate.id); }, [showing, mate.id]);
-  const skills = skillsOf(mate.id);
+  const [choosing, setChoosing] = useState(false);
+  usePaneCover(!!doomed);
+  useEffect(() => { startSkills(); }, []);
+  const loaded = allSkills() !== null;
+  const given = givenTo(mate.id);
+  const isOwn = (s) => s.source === 'teammate' && s.owner === mate.id;
+  const skills = [...given.filter(isOwn), ...given.filter((s) => !isOwn(s))];
+  const waiting = proposalsOf({ teammate: mate.id, open: true });
   return (
     <section data-slot="teammate-skills">
       <div className={SECTION_HEAD}>
-        <span className="flex items-center gap-1.5"><ZapIcon className="size-3.5" />Skills · {skills?.length || 0}</span>
+        <span className="flex items-center gap-1.5"><ZapIcon className="size-3.5" />Skills · {skills.length}</span>
+        <span className="flex items-center gap-0.5">
+          <Button variant="ghost" size="xs" className="h-6 text-fg-3" onClick={() => setChoosing(true)}>Choose skills…</Button>
+          <Button variant="ghost" size="xs" className="h-6 text-fg-3" onClick={() => openSkills({ create: true, teammate: mate.id })}>
+            <PlusIcon />
+            New skill
+          </Button>
+        </span>
       </div>
       <div className={GROUP}>
-        {skills === null && <div className="flex h-[42px] items-center justify-center"><Spinner className="size-3.5 text-fg-3" /></div>}
-        {skills?.length === 0 && (
+        {waiting.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            data-skill-proposal-row={p.id}
+            className={cn(ROW, 'min-h-[44px] cursor-pointer py-2 hover:bg-hover')}
+            onClick={() => openSkills({ proposal: p.id })}>
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-needs" />
+            <span className="flex min-w-0 flex-1 flex-col items-start">
+              <span className="max-w-full truncate text-[13px]">Suggests a change to <span className="font-medium">{p.title}</span></span>
+              {p.why && <span className="max-w-full truncate text-[12px] text-fg-3">{p.why}</span>}
+            </span>
+            <span className="shrink-0 text-[12px] text-needs">Review</span>
+          </button>
+        ))}
+        {!loaded && <div className="flex h-[42px] items-center justify-center"><Spinner className="size-3.5 text-fg-3" /></div>}
+        {loaded && !skills.length && !waiting.length && (
           <p className="px-3 py-2.5 text-[13px] text-fg-3">
-            {mate.name} has no skills yet. Ask {mate.name} to save one after a job you will want done the same way.
+            {mate.name} has no skills yet. Choose some from Conn's library, or ask {mate.name} to save one after a job you will want done the same way.
           </p>
         )}
-        {(skills || []).map((sk) => (
+        {skills.map((sk) => (
           <div key={sk.name} data-skill={sk.name} className={cn(ROW, 'min-h-[50px] py-2 pr-1.5')}>
             <button
               type="button"
               className="flex min-w-0 flex-1 cursor-pointer flex-col items-start text-left outline-none"
-              title={`View ${sk.name}`}
-              onClick={() => openSkillDialog(mate.id, sk.name)}>
-              <span className="max-w-full truncate font-medium text-[13px]">{skillTitle(sk.name)}</span>
+              title={`Open ${sk.name}`}
+              onClick={() => openSkills({ skill: sk.name })}>
+              <span className="flex max-w-full items-center gap-1.5">
+                <span className="truncate font-medium text-[13px]">{sk.title || sk.name}</span>
+                <span data-slot="skill-chip" className="shrink-0 rounded-full border border-line px-1.5 text-[10.5px] leading-[16px] text-fg-3">{chipOf(sk, mate)}</span>
+              </span>
               <span className="max-w-full truncate text-[12px] text-fg-3">{sk.description}</span>
+              <span className="text-[11px] text-fg-3/80">{usedLine(sk.usage?.count || 0)}</span>
             </button>
             <SkillMenu mate={mate} skill={sk} onDelete={setDoomed} />
           </div>
         ))}
       </div>
 
+      <SkillAssignDialog mate={mate} open={choosing} onOpenChange={setChoosing} />
       <Dialog open={!!doomed} onOpenChange={(next) => { if (!next) setDoomed(null); }}>
         <DialogContent role="alertdialog" className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Delete the skill {doomed?.name}?</DialogTitle>
-            <DialogDescription>Its folder goes from {mate.name}'s skills in Conn's data folder. {mate.name} stops being told about it from the next chat.</DialogDescription>
+            <DialogDescription>It goes from Conn's library, and {mate.name} stops being told about it from the next chat. Undo brings it back for a few seconds.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDoomed(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={async () => { const s = doomed; setDoomed(null); await removeSkill(mate.id, s.name); }}>Delete</Button>
+            <Button variant="destructive" onClick={async () => { const s = doomed; setDoomed(null); await removeSkill(s.name); }}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

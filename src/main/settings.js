@@ -107,6 +107,14 @@ const DEFAULTS = {
     on: true,
     every: 6,
   },
+  // Conn skills (phase 6, skills/library.js). `on`: teammates are told about
+  // and offered the skills they are given; off, they get no index, no tools
+  // and no plugin view, and the library stays. `teammatesSave`: save_skill
+  // is offered; off, list_skills and read_skill stay.
+  skills: {
+    on: true,
+    teammatesSave: true,
+  },
   // Recall (phase 5b): Conn's own copy of every teammate chat, searched on
   // this machine, and sessions kept small. `model` is the embedding model
   // (english, multilingual, or off for keyword search only). `shrinkAt` is

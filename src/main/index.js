@@ -34,7 +34,7 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE } = require('./bridge');
 const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
 const { teamInstructions } = require('../shared/team-message');
 const { createRoutines, FILE_NAME: ROUTINES_FILE, LEDGER_NAME: ROUTINE_RUNS_FILE, LOCK_NAME: ROUTINES_LOCK } = require('./routines');
@@ -47,10 +47,13 @@ const { createContextWatch } = require('./context-watch');
 const { createSessionSize } = require('./session-size');
 const { buildRollover } = require('../shared/handoff');
 const { mask: maskSecrets } = require('../shared/recall-text');
-const { createTeammateSkills } = require('./teammate-skills');
+const { createLibrary } = require('./skills/library');
+const { buildPluginView } = require('./skills/plugin-view');
+const skillImport = require('./skills/import');
 const { CLIENT: CODEX_CLIENT } = require('./codex-driver');
 const memoryTools = require('../shared/memory-tool');
 const recallTools = require('../shared/recall-tool');
+const skillTools = require('../shared/skill-tool');
 const { createMirror } = require('./recall/mirror');
 const { createRecall } = require('./recall/recall');
 const { createEmbedder } = require('./recall/embedder');
@@ -1399,6 +1402,30 @@ function routinesNoteFor(chat, resume, prefix = '') {
   return teammateOfChat(chat, resume) ? routineTools.routinesNote(prefix) : '';
 }
 
+/* What a teammate's chat is told about its Conn skills (phase 6), or '' for
+   a chat that is not a teammate's or with Conn skills off. Its own part of
+   the stable notes, apart from memory, so skills work with memory off.
+   `native` is a Claude session loading the conn-skills plugin view, which
+   lists the skills itself. Read once at a session start, so the order holds
+   for the session and the prompt cache with it. */
+function skillsNoteFor(chat, resume, prefix = '', native = false) {
+  const mate = teammateOfChat(chat, resume);
+  return mate ? library.note(mate.id, { prefix, native }) : '';
+}
+
+/* The Claude plugin view of the skills a teammate is given, rebuilt at each
+   session start so it matches the assignment, or null. */
+function skillsPluginFor(mate) {
+  if (!mate || !library.settings().on) return null;
+  return buildPluginView({
+    teammatesRoot: path.join(projects.DIR, 'teammates'),
+    skillsDir: library.dir,
+    teammate: mate.id,
+    names: library.givenTo(mate.id).map((s) => s.name),
+    log: (line) => console.log(line),
+  });
+}
+
 /* Whether a session starting now is offered the computer tools: the chat is a
    teammate's, the teammate has a computer, and Docker can run one. Settled at
    the start, since a session's tools are fixed then; a computer that is only
@@ -1474,17 +1501,20 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // full name there; Claude's in-process tool and the ACP agents' go bare.
   const teamNote = teamNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
   const routinesNote = routinesNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
-  // A teammate's notes and skills, after the routines note and before its own
-  // instructions, which keep the last word. Claude also loads its skills as
-  // a local plugin.
+  // A teammate's Conn skills (phase 6), after the routines note and before
+  // its memory note, then its own instructions, which keep the last word.
+  // Claude also loads the skills it is given as the conn-skills plugin view.
   const mate = teammateOfChat(chat, resume);
-  const plugin = runs === 'claude' && mate && memory.isOn(mate) ? teammateSkills.plugin(mate.id) : null;
+  const skillsOn = !!mate && library.settings().on;
+  const plugin = runs === 'claude' && skillsOn ? skillsPluginFor(mate) : null;
+  const skillsNote = skillsOn ? skillsNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '', !!plugin) : '';
+  const skillsSave = skillsOn && library.settings().teammatesSave !== false;
   // Its history tools (phase 5b) are offered while Keep history is on for it.
   // The notes are split in two (section 6.1): the stable notes go before its
   // instructions, the essential block and open work after them, so a note
   // changing does not invalidate the cached copy of the instructions.
   const recallOn = !!mate && recall.isOn(mate);
-  const memoryParts = mate ? memory.parts(mate.id, { prefix: runs === 'codex' ? 'mcp__conn__' : '', native: !!plugin, recall: recallOn }) : { notes: '', blocks: '' };
+  const memoryParts = mate ? memory.parts(mate.id, { prefix: runs === 'codex' ? 'mcp__conn__' : '', recall: recallOn }) : { notes: '', blocks: '' };
   const memoryNote = memoryParts.notes;
   const memoryOn = !!mate && memory.isOn(mate);
   const agent = row.createSession({
@@ -1496,13 +1526,14 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, skillsNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
       : '',
     computer,
     team: !!teamNote,
     routines: !!routinesNote,
     memory: memoryOn,
     recall: recallOn,
+    skills: skillsOn ? { save: skillsSave } : null,
     ...(plugin && { plugins: [plugin] }),
     model: prefs.model,
     mode: prefs.mode,
@@ -1520,6 +1551,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
       ...(memoryOn ? { CONN_MEMORY: '1', CONN_MEMORY_NOTE: memoryTools.memoryNote() } : {}),
       ...(recallOn ? { CONN_RECALL: '1', CONN_RECALL_NOTE: recallTools.recallNote() } : {}),
+      ...(skillsOn ? { CONN_SKILLS: '1', CONN_SKILLS_SAVE: skillsSave ? '1' : '0', CONN_SKILLS_NOTE: skillTools.toolsNote('', skillsSave) } : {}),
     },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
@@ -1533,6 +1565,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         ? Promise.resolve(memoryToolCall(chat, tool, args, opts?.toolUseId)).then((result) => (opts?.report ? { result } : result))
       : RECALL_ROUTES.has(tool)
         ? recallToolCall(chat, tool, args, opts?.toolUseId).then((result) => (opts?.report ? { result } : result))
+      : SKILL_ROUTES.has(tool)
+        ? Promise.resolve(skillToolCall(chat, tool, args, opts?.toolUseId)).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
@@ -1554,6 +1588,15 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         // deltas. Claude and codex are told again on every start, resumed
         // or not; an ACP agent only when the window sent its preamble.
         if (takesInstructions(runs) || toldPending.delete(chat)) memory.markTold(agent.sessionId, mate.id);
+      }
+      // Claude running one of its Conn skills natively (conn-skills:<name>)
+      // counts as a use, the same as a read_skill (phase 6).
+      if (m?.type === 'assistant' && Array.isArray(m.message?.content)) {
+        for (const b of m.message.content) {
+          if (b?.type === 'tool_use' && b.name === 'Skill' && /^conn-skills:/.test(String(b.input?.skill || ''))) {
+            library.loaded({ skill: b.input.skill, teammate: mate.id, chat, item: b.id ? `row-${b.id}` : null, origin: turnOrigin(chat) });
+          }
+        }
       }
       // Conn's own /compact turn is not a turn of the chat: it is never mirrored.
       if (!sessionSize.state(chat)?.compacting) mirror.message(chat, m, { session: agent.sessionId || null, head: headOfChat(chat), mate });
@@ -1847,15 +1890,29 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
     const out = routinesFromTerminal(args || {});
     return report ? { result: out } : out;
   }
-  /* The memory and skill tools, as the calling chat's teammate. A terminal
-     has none, so it has only `memories` (conn memories <teammate>), which
-     lists one teammate's notes and changes nothing. */
+  /* The memory tools, as the calling chat's teammate. A terminal has none,
+     so it has only `memories` (conn memories <teammate>), which lists one
+     teammate's notes and changes nothing. */
   if (MEMORY_ROUTES.has(tool)) {
     if (!named || !chatProjects.has(named)) throw new Error(memoryTools.notSaved('only a teammate\'s chat has a memory.'));
     const { __toolUseId: toolUseId, ...rest } = args || {};
     const out = memoryToolCall(named, tool, rest, typeof toolUseId === 'string' ? toolUseId : null);
     if (out.isError) throw new Error(out.text);
     return report ? { result: out.text } : out.text;
+  }
+  /* The skill tools (phase 6), as the calling chat's teammate. A terminal
+     belongs to no teammate, so it has only `skills` (conn skills
+     [teammate]), which lists and changes nothing. */
+  if (SKILL_ROUTES.has(tool)) {
+    if (!named || !chatProjects.has(named)) throw new Error(skillTools.notSaved(skillTools.REFUSE.notTeammate()));
+    const { __toolUseId: toolUseId, ...rest } = args || {};
+    const out = skillToolCall(named, tool, rest, typeof toolUseId === 'string' ? toolUseId : null);
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
+  }
+  if (tool === SKILLS_ROUTE) {
+    const out = skillsFromTerminal(args || {});
+    return report ? { result: out } : out;
   }
   if (tool === MEMORIES_ROUTE) {
     const out = memoriesFromTerminal(args || {});
@@ -2291,16 +2348,28 @@ function routinesFromTerminal({ action = 'list', teammate, name } = {}) {
   throw new Error(`conn routine takes run, off or on, not ${action}`);
 }
 
-/* A teammate's memory (memory.js) and its own skills (teammate-skills.js), in
-   Conn's data dir. The window hears every change on memory:changed and asks
-   again; nothing about a note rides in the event but its ids. */
-const teammateSkills = createTeammateSkills({ root: path.join(projects.DIR, 'teammates'), teammates });
+/* A teammate's memory (memory.js), in Conn's data dir. The window hears
+   every change on memory:changed and asks again; nothing about a note rides
+   in the event but its ids. */
 const memory = createMemory({
   file: path.join(projects.DIR, MEMORIES_FILE),
   teammates,
   settings: () => settings.get('memory'),
-  skills: teammateSkills,
-  emit: (event, payload) => toWindow(event === 'skills' ? 'memory:skills' : 'memory:changed', payload),
+  emit: (event, payload) => toWindow('memory:changed', payload),
+});
+
+/* Conn's skill library (phase 6, skills/library.js): skills of Conn's own in
+   its data dir, given to teammates whatever CLI they run on. The window
+   hears skills:changed with the names that changed and skills:proposal when
+   a teammate suggests a change or the person decides one. */
+const library = createLibrary({
+  root: projects.DIR,
+  teammates,
+  settings: () => settings.get('skills'),
+  emit: (event, payload) => {
+    if (event === 'proposal') toWindow('skills:proposal', payload);
+    else toWindow('skills:changed', payload);
+  },
 });
 
 /* Recall (phase 5b): Conn's own copy of every teammate chat (the mirror, in
@@ -2513,28 +2582,66 @@ const sessionSize = createSessionSize({
   log: (line) => console.log(line),
 });
 
-/* A memory or skill tool call from a teammate's chat, as that chat's
-   teammate. What started the turn (the person, a teammate's message, a
-   routine run) is read off main's turn origin, so the Profile can say where
-   a note came from. */
+/* What started a chat's current turn, as memory and skills record it: the
+   person, a teammate's message or a routine run, and who or which. */
+function originOf(chat) {
+  const o = teamMessages.originOf(chat) || {};
+  if (o.request) return { origin: 'teammate', from: teamMessages.entry(o.request)?.from?.label || null };
+  if (o.routine) return { origin: 'routine', from: routines.ledger().find((e) => e.id === o.routine)?.name || null };
+  return { origin: 'person', from: null };
+}
+const turnOrigin = (chat) => originOf(chat).origin;
+
+/* A memory tool call from a teammate's chat, as that chat's teammate. What
+   started the turn (the person, a teammate's message, a routine run) is
+   read off main's turn origin, so the Profile can say where a note came
+   from. */
 function memoryToolCall(chat, tool, args, toolUseId = null) {
   const resume = sessions.get(chat)?.sessionId || null;
   const mate = teammateOfChat(chat, resume);
-  const o = teamMessages.originOf(chat) || {};
-  let origin = 'person';
-  let from = null;
-  if (o.request) {
-    origin = 'teammate';
-    from = teamMessages.entry(o.request)?.from?.label || null;
-  } else if (o.routine) {
-    origin = 'routine';
-    from = routines.ledger().find((e) => e.id === o.routine)?.name || null;
-  }
+  const { origin, from } = originOf(chat);
   return memory.tool({
     name: tool,
     args: args && typeof args === 'object' ? args : {},
     ctx: { mate, chat, session: resume, item: toolUseId ? `row-${toolUseId}` : null, origin, from, mode: modeOfChat(chat) },
   });
+}
+
+/* A skill tool call (list_skills, read_skill, save_skill) from a teammate's
+   chat, as that chat's teammate, on Conn's library. The chat's mode decides
+   whether a save may happen, and its CLI whether read_skill names the
+   folder (Claude and codex can read outside the project). */
+function skillToolCall(chat, tool, args, toolUseId = null) {
+  const resume = sessions.get(chat)?.sessionId || null;
+  const mate = teammateOfChat(chat, resume);
+  const { origin, from } = originOf(chat);
+  return library.tool({
+    name: tool,
+    args: args && typeof args === 'object' ? args : {},
+    ctx: {
+      mate, chat, session: resume, item: toolUseId ? `row-${toolUseId}` : null, origin, from, mode: modeOfChat(chat),
+      provider: sessions.get(chat)?.provider || chatPrefs.providerOf(chat, provider),
+    },
+  });
+}
+
+/* `conn skills [teammate]`: the library, or what one teammate is given,
+   with where each came from. Read only. */
+function skillsFromTerminal({ teammate = '' } = {}) {
+  const want = String(teammate || '').trim().toLowerCase();
+  const nameOf = (id) => teammates.get(id)?.name || 'a teammate';
+  const from = (s) => (s.source === 'teammate' ? `made by ${nameOf(s.owner)}` : s.source === 'imported' ? 'imported' : s.source === 'builtin' ? 'built in' : 'yours');
+  if (!want) {
+    const all = library.list();
+    if (!all.length) return 'Conn\'s skill library is empty.';
+    return all.map((s) => [s.name, from(s), s.enabled ? '' : 'off', s.problem ? 'needs fixing' : '', `v${s.version}`].filter(Boolean).join(' · ')).join('\n');
+  }
+  const mate = teammates.list().find((t) => t.id === teammate || t.name.trim().toLowerCase() === want);
+  if (!mate) throw new Error(`no teammate called "${teammate}".`);
+  if (!library.settings().on) return 'Conn skills are off in Conn\'s settings.';
+  const mine = library.givenTo(mate.id);
+  if (!mine.length) return `${mate.name} is given no skills yet.`;
+  return mine.map((s) => `${s.name} · ${s.yours ? 'its own' : from(s)} · ${s.description}`).join('\n');
 }
 
 /* A recall tool call (search_history, read_history, work) from a teammate's
@@ -2608,7 +2715,7 @@ async function rollOver(chat, { roll, text, session, provider: want }) {
   if (mate && !takesInstructions(runs)) {
     const computer = mate.computer && (await offersComputer(mate)) ? computerInstructions('') : '';
     const parts = memory.parts(mate.id, { prefix: '', recall: recall.isOn(mate) });
-    const told = [computer, teamNoteFor(chat, null, ''), routinesNoteFor(chat, null, ''), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n');
+    const told = [computer, teamNoteFor(chat, null, ''), routinesNoteFor(chat, null, ''), skillsNoteFor(chat, null, ''), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n');
     if (told) said = withInstructions(text, told);
   }
   send('agent:rollover', {
@@ -2687,9 +2794,26 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
     // An ACP agent that compacted (its own or Conn's) kept its preamble only
     // in the first message, so the whole block goes again (section 6.2).
     const compacted = !takesInstructions(agent.provider) && contextWatch.takeAgentCompacted(target);
-    const delta = !mateT || fresh || !agent.sessionId ? ''
+    let delta = !mateT || fresh || !agent.sessionId ? ''
       : compacted ? memory.wholeFor(agent.sessionId, mateT.id) : memory.deltaFor(agent.sessionId, mateT.id);
-    const said = delta ? `${delta}\n\n${text}` : text;
+    // What the person decided on this chat's skill suggestions (phase 6),
+    // said once, on the same channel, never mid-turn.
+    const skillNews = mateT && !fresh && agent.sessionId ? library.noticesFor(target) : [];
+    if (skillNews.length) {
+      delta = delta
+        ? delta.replace(/\n<\/conn-memory-update>$/, `\n${skillNews.join('\n')}\n</conn-memory-update>`)
+        : `<conn-memory-update>\n${skillNews.join('\n')}\n</conn-memory-update>`;
+    }
+    // A message the person started with /<skill> from the composer's menu
+    // goes to the agent as its way of running that Conn skill; the mirror
+    // and the transcript keep what was typed (phase 6, spec section 7.5).
+    let asked = text;
+    if (mateT && !phone) {
+      const pre = /^(\s*<conn-instructions>[\s\S]*?<\/conn-instructions>\s*)?([\s\S]*)$/.exec(text);
+      const run = library.slash({ text: pre[2], teammate: mateT.id, chat: target, provider: agent.provider, origin: runId ? 'routine' : teamId ? 'teammate' : 'person' });
+      if (run) asked = `${pre[1] || ''}${run}`;
+    }
+    const said = delta ? `${delta}\n\n${asked}` : asked;
     // A review waiting for this chat to go idle waits for this turn instead.
     reviewer.busy(target);
     sessionSize.busy(target);
@@ -3538,12 +3662,16 @@ function registerIpc() {
     if (ok) computers.settle().catch(() => {});
     // Its routines go with it; the delete dialog said how many.
     const routinesGone = ok ? routines.removeTeammate(id) : 0;
-    // Its notes and its own skills go too: they were its alone, kept in
-    // Conn's folder. The dialog said how many.
+    // Its notes go too: they were its alone, kept in Conn's folder. The
+    // skills it made go from the library (the owner's decision 3 of phase
+    // 6), and it is taken off every skill it was only given. The dialog said
+    // how many.
     const memoriesGone = ok ? memory.forgetAll(id).forgotten : 0;
-    const skillsGone = ok ? teammateSkills.removeTeammate(id) : 0;
+    const skillsGone = ok ? library.removeTeammate(id) : 0;
     // And the copy Conn kept of its chats (phase 5b); the dialog said how many.
     const history = ok ? mirror.wipe(id) : { chats: 0, bytes: 0 };
+    // What is left of its folder in the data dir (phase 5's skills backup).
+    if (ok && /^tm_[a-z0-9]{6,32}$/.test(id)) try { fs.rmSync(path.join(projects.DIR, 'teammates', id), { recursive: true, force: true }); } catch {}
     return { ok, routines: routinesGone, memories: memoriesGone, skills: skillsGone, history: { chats: history.chats || 0, bytes: history.bytes || 0 } };
   });
 
@@ -3865,14 +3993,10 @@ function registerIpc() {
   ipcMain.handle('team:stopAll', () => teamMessages.stopAll());
   ipcMain.handle('team:ledger', () => teamMessages.ledger());
 
-  // --- memory and skills (memory.js, memory-review.js, teammate-skills.js) ---
+  // --- memory (memory.js, memory-review.js) ---
   const person = { kind: 'person' };
   ipcMain.handle('memory:entries', (_e, { teammate } = {}) => memory.entries(teammate));
-  ipcMain.handle('memory:counts', () => {
-    const skills = {};
-    for (const t of teammates.list()) skills[t.id] = teammateSkills.list(t.id).length;
-    return { memories: memory.counts(), skills };
-  });
+  ipcMain.handle('memory:counts', () => ({ memories: memory.counts() }));
   ipcMain.handle('memory:add', (_e, { teammate, text } = {}) => {
     const res = memory.add({ teammate, text, source: person });
     if (res.memory) memory.changed(teammate, [res.memory.id]);
@@ -3953,26 +4077,79 @@ function registerIpc() {
     return recall.status();
   });
   ipcMain.handle('recall:usage', (_e, { days = 30 } = {}) => usageLedger().byTeammate({ days: Math.min(400, Math.max(1, Number(days) || 30)) }));
-  ipcMain.handle('skills:teammate', (_e, { teammate } = {}) => teammateSkills.list(teammate));
-  ipcMain.handle('skills:all', () => teammateSkills.all());
-  ipcMain.handle('skills:read', (_e, { teammate, name } = {}) => teammateSkills.read(teammate, name));
-  ipcMain.handle('skills:save', (_e, { teammate, skill } = {}) => {
-    const res = teammateSkills.save(teammate, skill || {}, { person: true });
-    if (res.ok) toWindow('memory:skills', { teammate, name: res.name });
-    return res;
+  // --- Conn skills (skills/library.js, phase 6) ---
+  // Every handler answers plain data or { error }; the library says what
+  // changed on skills:changed, so each list asks again rather than merging.
+  const skillName = (n) => (typeof n === 'string' ? n.trim() : '');
+  const failedSkill = (fn) => { try { return fn(); } catch (e) { return { error: e.message }; } };
+  ipcMain.handle('skills:list', () => failedSkill(() => ({ skills: library.list(), proposals: library.proposals(), undone: library.undone(), counts: library.counts(), settings: library.settings() })));
+  ipcMain.handle('skills:get', (_e, { name } = {}) => failedSkill(() => library.get(skillName(name))));
+  ipcMain.handle('skills:file', (_e, { name, file } = {}) => failedSkill(() => library.readFile(skillName(name), file)));
+  ipcMain.handle('skills:save', (_e, { skill, from, create, force } = {}) => failedSkill(() => library.save(skill || {}, { from: from || null, create: create === true, force: force === true })));
+  ipcMain.handle('skills:rename', (_e, { from, to } = {}) => failedSkill(() => library.rename(skillName(from), skillName(to))));
+  ipcMain.handle('skills:remove', (_e, { name } = {}) => failedSkill(() => library.remove(skillName(name))));
+  ipcMain.handle('skills:undo', (_e, { name, version } = {}) => failedSkill(() => (Number.isInteger(version) ? library.undoSave(skillName(name), version) : library.undoRemove(skillName(name)))));
+  ipcMain.handle('skills:enabled', (_e, { name, on } = {}) => failedSkill(() => library.setEnabled(skillName(name), on !== false)));
+  ipcMain.handle('skills:assign', (_e, { name, assign } = {}) => failedSkill(() => library.assign(skillName(name), assign || {})));
+  ipcMain.handle('skills:assignTeammate', (_e, { teammate, names } = {}) => failedSkill(() => library.assignTeammate(teammate, Array.isArray(names) ? names.slice(0, 400) : [])));
+  ipcMain.handle('skills:makeMine', (_e, { name } = {}) => failedSkill(() => library.makeMine(skillName(name))));
+  ipcMain.handle('skills:versions', (_e, { name, version } = {}) => failedSkill(() => (Number.isInteger(version)
+    ? { text: library.version(skillName(name), version) }
+    : library.versions(skillName(name)))));
+  ipcMain.handle('skills:restore', (_e, { name, version } = {}) => failedSkill(() => library.restore(skillName(name), Number(version))));
+  ipcMain.handle('skills:duplicate', (_e, { name } = {}) => failedSkill(() => library.duplicate(skillName(name))));
+  ipcMain.handle('skills:export', async (_e, { name } = {}) => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Export the skill into a folder',
+      buttonLabel: 'Export here',
+      defaultPath: os.homedir(),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return { canceled: true };
+    return failedSkill(() => library.exportTo(skillName(name), res.filePaths[0]));
   });
-  ipcMain.handle('skills:remove', (_e, { teammate, name } = {}) => {
-    const res = teammateSkills.remove(teammate, name);
-    if (res.ok) toWindow('memory:skills', { teammate, name });
-    return res;
+  // The import's review step reads what would come in; nothing is written
+  // until skills:importApply. `pick` is 'folder' or 'file' to ask the person,
+  // or a path (Copy to Conn hands the CLI skill's folder).
+  ipcMain.handle('skills:importScan', async (_e, { pick, path: given } = {}) => {
+    let source = typeof given === 'string' && path.isAbsolute(given) ? given : null;
+    if (!source) {
+      const res = await dialog.showOpenDialog(win, pick === 'file'
+        ? { title: 'Import a SKILL.md', buttonLabel: 'Import', defaultPath: os.homedir(), properties: ['openFile'], filters: [{ name: 'Skill', extensions: ['md'] }] }
+        : { title: 'Import a skill folder, or a folder of skills', buttonLabel: 'Import', defaultPath: os.homedir(), properties: ['openDirectory'] });
+      if (res.canceled || !res.filePaths[0]) return { canceled: true };
+      source = res.filePaths[0];
+    }
+    return failedSkill(() => ({ source, ...skillImport.scan(source, { library }) }));
   });
-  ipcMain.handle('skills:open', async (_e, { teammate, name, reveal } = {}) => {
-    const s = teammateSkills.read(teammate, name);
+  ipcMain.handle('skills:importApply', (_e, { choices } = {}) => failedSkill(() => skillImport.apply(Array.isArray(choices) ? choices.slice(0, 100) : [], { library })));
+  // A file to copy into a skill from the editor's Add file…: only its path
+  // comes back; the copy happens when the skill is saved.
+  ipcMain.handle('skills:pickFile', async () => {
+    const res = await dialog.showOpenDialog(win, { title: 'Add a file to the skill', buttonLabel: 'Add', defaultPath: os.homedir(), properties: ['openFile'] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    try {
+      const st = fs.statSync(res.filePaths[0]);
+      return { path: res.filePaths[0], name: path.basename(res.filePaths[0]), size: st.size };
+    } catch { return null; }
+  });
+  ipcMain.handle('skills:open', async (_e, { name, reveal } = {}) => {
+    const s = library.get(skillName(name));
     if (!s) return { error: 'That skill is gone.' };
-    if (reveal) { shell.showItemInFolder(s.path); return { ok: true }; }
-    const err = await shell.openPath(s.path);
+    const file = path.join(s.path, 'SKILL.md');
+    if (reveal) { shell.showItemInFolder(file); return { ok: true }; }
+    const err = await shell.openPath(file);
     return err ? { error: err } : { ok: true };
   });
+  ipcMain.handle('skills:note', (_e, { teammate, prefix, native } = {}) => failedSkill(() => library.note(teammate, { prefix: typeof prefix === 'string' ? prefix : '', native: native === true })));
+  ipcMain.handle('skills:usage', (_e, { name } = {}) => failedSkill(() => {
+    const u = library.usage.of(skillName(name));
+    return { count: u.count || 0, byTeammate: u.byTeammate || {}, recent: (u.recent || []).slice(-10).reverse() };
+  }));
+  ipcMain.handle('skills:given', (_e, { teammate } = {}) => failedSkill(() => library.givenTo(teammate)));
+  ipcMain.handle('skills:proposals', (_e, filter = {}) => failedSkill(() => library.proposals({ chat: typeof filter?.chat === 'string' ? filter.chat : null, teammate: typeof filter?.teammate === 'string' ? filter.teammate : null })));
+  ipcMain.handle('skills:decide', (_e, { id, action, edits } = {}) => failedSkill(() => library.decide(String(id || ''), action === 'save' ? 'save' : 'discard', edits && typeof edits === 'object' ? edits : null)));
+  ipcMain.handle('skills:search', (_e, { query } = {}) => failedSkill(() => library.search(String(query || '').slice(0, 200))));
 
   // --- routines (routines.js) ---
   ipcMain.handle('routines:list', (_e, range = {}) => routines.list(range || {}));
@@ -4139,6 +4316,7 @@ function registerIpc() {
         dropsCommands: ((segs ? segs.at(-1).provider : owners.get(id)) || provider) === 'claude',
         landsWithin: LANDS_WITHIN,
         instructionsIn: acpMessage(segs ? null : (owners.get(id) || provider)),
+        proposalState: (pid) => library.proposals().find((p) => p.id === pid) || null,
         read: segs
           ? async () => ({ messages: await readStitched(dir, segs) })
           : () => ownerOf(id).readSession(dir, id, { whole: true }),
@@ -4431,6 +4609,9 @@ app.whenReady().then(async () => {
   // lock is tried, and its holder reads older chats into the mirror and
   // indexes.
   memory.migrateNow();
+  // Conn skills (phase 6): phase 5's teammate skills move into the library,
+  // and the uses recorded in the mirror are counted, once.
+  try { library.snapshot(); } catch (e) { console.log(`[conn] skills: the library could not be read (${e.message})`); }
   recall.start();
   background.syncLogin();
   powerMonitor.on('suspend', () => routines.suspend());
