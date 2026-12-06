@@ -47,7 +47,7 @@ export function TeammateWelcome({ mate, onPick }) {
 
   return (
     <div data-slot="teammate-welcome" className="flex flex-col items-center gap-1 pt-8 pb-3 text-center">
-      <TeammateAvatar teammate={mate} size={72} className="mb-3" />
+      <TeammateAvatar teammate={mate} size={96} className="mb-2" />
       <h1 className="font-semibold text-2xl tracking-tight">{mate.name}</h1>
       {mate.role && <p data-slot="welcome-role" className="text-[14px] text-fg-2">{mate.role}</p>}
       {skills.length > 0 && (

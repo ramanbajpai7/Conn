@@ -1,76 +1,15 @@
-/* A teammate's face: a rounded tile in its colour with a soft diagonal
-   gradient, carrying one of twelve geometric marks or its initials. Shape and
-   colour together are who it is. A ring round the tile says what it is doing:
-   a green arc turning while it works, amber while it waits on you; a red dot
-   in the corner when its last run failed. The ring classes live in index.css
+/* A teammate's face: a little bot in its colour whose body is its mark (see
+   teammate-bot.jsx), or, for a teammate that wears its initials, a rounded
+   tile in its colour carrying them. Shape and colour together are who it is.
+   A ring round the face says what it is doing: a green arc turning while it
+   works, amber while it waits on you; a red dot in the corner when its last
+   run failed. The ring classes live in index.css
    (.tm-ring) because the turning arc needs a registered custom property. */
 import { colorOf, hexOf, initials, markOf } from '../../../shared/teammate.js';
 import { CrownIcon } from 'lucide-react';
 import { ProviderLogo } from '@/components/provider-logo';
+import { TeammateBot } from '@/components/teammate-bot';
 import { cn } from '@/lib/utils';
-
-const S = { stroke: 'currentColor', fill: 'none' };
-const F = { fill: 'currentColor', stroke: 'none' };
-
-export const MARK_SHAPES = {
-  ring: <circle cx="12" cy="12" r="6.2" strokeWidth="2.6" {...S} />,
-  halfdisc: (
-    <>
-      <path d="M4.8 14.5a7.2 7.2 0 0 1 14.4 0Z" {...F} />
-      <path d="M5 18h14" strokeWidth="2.2" {...S} />
-    </>
-  ),
-  bars: (
-    <g strokeWidth="2.6" {...S}>
-      <path d="M7.5 17v-6" /><path d="M12 17V7" /><path d="M16.5 17v-4" />
-    </g>
-  ),
-  dots: (
-    <g {...F}>
-      {[7.5, 12, 16.5].flatMap((y) => [7.5, 12, 16.5].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
-    </g>
-  ),
-  wave: (
-    <g strokeWidth="2.3" {...S}>
-      <path d="M4 10c2.67-3 5.33-3 8 0s5.33 3 8 0" /><path d="M4 15.5c2.67-3 5.33-3 8 0s5.33 3 8 0" />
-    </g>
-  ),
-  chevron: <path d="m6 8.5 6 6 6-6" strokeWidth="2.7" {...S} />,
-  cross: (
-    <g strokeWidth="2.7" {...S}>
-      <path d="M12 5.5v13" /><path d="M5.5 12h13" />
-    </g>
-  ),
-  diamond: <path d="M12 4.5 19.5 12 12 19.5 4.5 12Z" {...F} />,
-  arcs: (
-    <g strokeWidth="2.4" {...S}>
-      <path d="M5.5 17a6.5 6.5 0 0 1 13 0" /><path d="M9 17a3 3 0 0 1 6 0" />
-    </g>
-  ),
-  slash: <path d="M8.5 18.5 15.5 5.5" strokeWidth="2.8" {...S} />,
-  sun: (
-    <>
-      <circle cx="12" cy="12" r="3.3" {...F} />
-      <g strokeWidth="2" {...S}>
-        <path d="M12 3.8v1.6" /><path d="M12 18.6v1.6" /><path d="M3.8 12h1.6" /><path d="M18.6 12h1.6" />
-        <path d="m6.2 6.2 1.1 1.1" /><path d="m16.7 16.7 1.1 1.1" /><path d="m6.2 17.8 1.1-1.1" /><path d="m16.7 7.3 1.1-1.1" />
-      </g>
-    </>
-  ),
-  stack: (
-    <g strokeWidth="2.4" {...S}>
-      <path d="M6 7.5h12" /><path d="M8 12h8" /><path d="M6 16.5h12" />
-    </g>
-  ),
-};
-
-export function MarkGlyph({ mark, className }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      {MARK_SHAPES[mark] || MARK_SHAPES.ring}
-    </svg>
-  );
-}
 
 // "220 100% 65%": a hex as the HSL triple the palette's tokens are written in.
 export function hslTriple(hex) {
@@ -138,8 +77,11 @@ function StateMarks({ state, computer, own = false }) {
    `lead` puts a small crown on the top corner, opposite the failed dot: in
    the list the Lead chip would take the room the name needs, so the face
    carries it instead. `ring` draws a resting ring in the teammate's own
-   colour while no state ring is up (Home's cards). */
-export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, ring = false, className }) {
+   colour while no state ring is up (Home's cards), round an initials tile
+   only: a bot at rest already looks like someone. Round a bot big enough for
+   its feet the rings are circles. `lively` lets the bot hop and walk; it
+   does by default from 56px. */
+export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, ring = false, lively, className }) {
   const hex = hexOf(colorOf(teammate?.color, teammate?.id || teammate?.name));
   const mark = markOf(teammate?.mark, teammate?.id || teammate?.name);
   const letters = mark === 'initials' ? initials(teammate?.name) : null;
@@ -147,16 +89,16 @@ export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer =
     <span
       aria-hidden
       data-slot="teammate-avatar"
-      className={cn('tm-tile relative inline-grid shrink-0 place-items-center text-white select-none', className)}
-      style={{ '--s': `${size}px`, '--c': hex }}>
+      className={cn('relative inline-grid shrink-0 place-items-center text-white select-none', letters ? 'tm-tile' : size >= 40 && 'tm-round', className)}
+      style={{ '--s': `${size}px`, '--c': hex, width: size, height: size }}>
       {letters ? (
         <span className="leading-none font-semibold tracking-[-0.02em]" style={{ fontSize: Math.round(size * (letters.length > 1 ? 0.36 : 0.42)) }}>
           {letters}
         </span>
       ) : (
-        <MarkGlyph mark={mark} className="size-[58%] drop-shadow-[0_1px_0_rgba(0,0,0,0.12)]" />
+        <TeammateBot mark={mark} hex={hex} size={size} state={state} lively={lively} />
       )}
-      <StateMarks state={state} computer={computer} own={ring} />
+      <StateMarks state={state} computer={computer} own={ring && !!letters} />
       {lead && (
         <span
           data-slot="lead-badge"
