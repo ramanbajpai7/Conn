@@ -193,6 +193,9 @@ function rows(dir, sessions) {
       // down, and its newest reply before the turn has been saved.
       if (c.teammate) row.teammate = c.teammate;
       if (c.reply) row.reply = c.reply;
+      row.asks = c.asks;
+      row.forWho = c.forWho;
+      row.startedAt = c.startedAt;
       continue;
     }
     fresh.push({
@@ -211,6 +214,9 @@ function rows(dir, sessions) {
       activity: c.activity,
       teammate: c.teammate || null,
       reply: c.reply || '',
+      asks: c.asks,
+      forWho: c.forWho,
+      startedAt: c.startedAt,
     });
   }
 

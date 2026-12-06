@@ -838,6 +838,8 @@ export function runCommand(name, arg) {
     // Routines (teammates phase 4): the Schedule page, a new routine, and
     // Pause routines, which toggles.
     case 'schedule': return window.connChat?.schedule?.(arg);
+    // Home: the team at a glance, the spaces rail's first item.
+    case 'home': return window.connChat?.teamHome?.(arg);
     case 'newRoutine': return window.connChat?.newRoutine?.();
     case 'pauseRoutines': return window.connChat?.pauseRoutines?.();
     // Memory (teammates phase 5): review the chat on screen now, and open a

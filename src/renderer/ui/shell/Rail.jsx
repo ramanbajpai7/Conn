@@ -61,14 +61,14 @@ import {
 } from './rail-store';
 import { toast } from './toast';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
-import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
-import { getRoutinesVersion, loadRoutines, runOfChat, subscribeRoutines, teammateRoutines } from './routines-store.js';
+import { statusTone, teammateStatus } from './teammate-status.js';
+import { getTeamVersion, loadTeam, subscribeTeam } from './team-store.js';
+import { getRoutinesVersion, loadRoutines, subscribeRoutines, teammateRoutines } from './routines-store.js';
 import { getMemoryVersion, loadCounts, memoryCount, startMemory, subscribeMemory } from './memory-store.js';
 import { getSkillsVersion, ownedBy, startSkills, subscribeSkills } from './skills-store.js';
 import {
   bytesLabel, getRecallVersion, loadStatus as loadRecallStatus, startRecall, statusOf as recallStatusOf, subscribeRecall,
 } from './recall-store.js';
-import { andList } from '../../../shared/team-message.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
@@ -186,34 +186,23 @@ function TeammateMenu({ teammate, onDelete, pinFull }) {
   );
 }
 
-/* One teammate, as a messenger draws a contact. The second line is what its
-   chat is doing now, or failing that the last thing the teammate said, or
-   failing that what it runs on, for a teammate nobody has talked to yet. */
+/* One teammate, as a messenger draws a contact. The second line is the
+   status line Home's card shows (teammate-status.js): what its chat is doing
+   now, or the last thing it said, or what it runs next. What it runs on is a
+   config fact, not a status, so it is only the line's tooltip. (The row's
+   own title stays the bare name: scripts read rows by it.) */
 function TeammateRow({ teammate, current, onDelete, pinFull }) {
   useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
   useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
   const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open, so
-  // the row still says when it last spoke and what it said.
+  // the row still says when it last spoke.
   const stored = teammateLatest(teammate.id);
   const latest = chats[0] || (stored ? { ...stored, project: stored.dir } : null);
-  const { state, chat: loud } = teammateState(chats);
-  /* A teammate's messages say where it is when nothing else does: idle while
-     a message it sent is unanswered ("Waiting on Ada", not amber: nothing is
-     needed from the person), or a message for it that has not started yet
-     ("Message from Milo"). */
-  const idle = state !== 'working' && state !== 'waiting';
-  const owed = idle ? waitingOn(teammate.id) : [];
-  const incoming = idle ? waitingFor(teammate.id) : null;
-  const teamLine = owed.length ? `Waiting on ${andList(owed)}`
-    : incoming ? `${incoming.kind === 'reply' ? 'Reply from' : 'Message from'} ${incoming.from?.label || 'a teammate'}` : '';
-  // A routine run going in one of its chats, said before the first output.
-  const run = chats.map((c) => runOfChat(c.key)).find(Boolean) || null;
-  const runLine = run ? `Routine: ${run.name}` : '';
-  const line = (state === 'working' || state === 'waiting') && loud?.activity?.line
-    ? loud.activity.line
-    : runLine || teamLine || latest?.reply || latest?.title || runsOn(teammate);
+  const status = teammateStatus(teammate);
+  const { state } = status;
 
   return (
     <ContextMenu>
@@ -251,9 +240,10 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
               <span className="flex min-w-0 items-center gap-2">
                 <span
                   data-slot="teammate-line"
-                  data-team-line={teamLine && line === teamLine ? (owed.length ? 'waiting-on' : 'message-from') : undefined}
-                  className={cn('min-w-0 flex-1 truncate text-[13px]', LINE_TONE[state] || (state === 'finished' ? 'text-fg' : 'text-fg-2'))}>
-                  {line}
+                  data-team-line={status.team}
+                  title={runsOn(teammate)}
+                  className={cn('min-w-0 flex-1 truncate text-[13px]', statusTone(status))}>
+                  {status.line}
                 </span>
                 <StatusMark state={state} />
               </span>

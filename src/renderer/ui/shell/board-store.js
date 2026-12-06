@@ -24,8 +24,8 @@ export const POLL_MS = 4000;
 const PUBLISH_AFTER_MS = 300;
 
 // The pages that take the chat's place with the rail left up. One value, so
-// two of the Board, Pipelines, Usage and Schedule can never both be up.
-const PAGES = ['board', 'pipelines', 'usage', 'schedule'];
+// two of Home, the Board, Pipelines, Usage and Schedule can never both be up.
+const PAGES = ['home', 'board', 'pipelines', 'usage', 'schedule'];
 
 const state = {
   // null, or one of PAGES.
@@ -182,6 +182,17 @@ export function setPage(next) {
   if (page === 'board') refreshBoard();
   // A run another window let go of since this one started is picked up here.
   if (page) loadRuns();
+}
+
+/* The space the window was last on, 'home' or 'chats', kept across launches
+   so Conn opens where it was left. null before anything was remembered,
+   which App reads as a first launch. */
+const SPACE_KEY = 'conn.space';
+export function lastSpace() {
+  try { return localStorage.getItem(SPACE_KEY); } catch { return null; }
+}
+export function rememberSpace(space) {
+  try { localStorage.setItem(SPACE_KEY, space); } catch {}
 }
 
 // What a command or a chord asks of one page: true opens it, false closes it
