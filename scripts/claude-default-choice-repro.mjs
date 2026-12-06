@@ -19,6 +19,7 @@ const ctx = vm.createContext({
   chosenModels: {}, driverFor: () => ({ current: () => ({ models }) }),
   rowOf: () => ({ driver: { current: () => ({ models }) } }),
   settings: { get: () => settings, patch: (p) => Object.assign(settings, p.agent) },
+  isLong: (value) => String(value || '').endsWith('[1m]'),
 });
 vm.runInContext(body('modelFor'), ctx);
 const failures = [];
@@ -49,4 +50,49 @@ try {
     assert.equal(row.displayName, 'Default (Sonnet 5.5)');
   });
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+if (body('defaultModelNotice')) {
+  vm.runInContext(body('defaultModelNotice'), ctx);
+  const alias = { value: 'default', defaultName: 'Sonnet 5.5', defaultValue: 'sonnet' };
+  models.push(alias);
+  delete settings.modelPicked;
+  ctx.chosenModels.claude = 'opus';
+  check('an unflagged Opus pick offers the known different default', () => {
+    assert.equal(ctx.defaultModelNotice().name, 'Opus 5.5');
+    assert.equal(ctx.defaultModelNotice().defaultName, 'Sonnet 5.5');
+  });
+  check('an unknown default does not guess a migration', () => {
+    delete alias.defaultValue;
+    assert.equal(ctx.defaultModelNotice(), null);
+    alias.defaultValue = 'sonnet';
+  });
+  check('a matching Opus default needs no notice', () => {
+    alias.defaultValue = 'opus';
+    assert.equal(ctx.defaultModelNotice(), null);
+    alias.defaultValue = 'sonnet';
+  });
+  check('a real pick needs no notice', () => {
+    settings.modelPicked = true;
+    assert.equal(ctx.defaultModelNotice(), null);
+    settings.modelPicked = false;
+  });
+  const handlers = new Map();
+  ctx.ipcMain = { handle: (name, fn) => handlers.set(name, fn) };
+  const start = source.indexOf("ipcMain.handle('agent:resolveDefaultModel'");
+  vm.runInContext(source.slice(start, source.indexOf('\n  });', start) + 6), ctx);
+  check('Keep Opus saves an explicit pick and does not switch it', () => {
+    handlers.get('agent:resolveDefaultModel')({}, { keep: true });
+    assert.equal(ctx.chosenModels.claude, 'opus');
+    assert.equal(settings.modelPicked, true);
+    assert.equal(ctx.defaultModelNotice(), null);
+  });
+  check('Use default clears the old choice and acknowledges once', () => {
+    settings.modelPicked = false;
+    settings.defaultModelAcknowledged = false;
+    handlers.get('agent:resolveDefaultModel')({}, { keep: false });
+    assert.equal(ctx.modelFor('claude'), null);
+    assert.equal(settings.defaultModelAcknowledged, true);
+    assert.equal(ctx.defaultModelNotice(), null);
+    assert.equal(handlers.get('agent:resolveDefaultModel')({}, { keep: true }).stale, true);
+  });
+}
 assert.equal(failures.length, 0, failures.join(', '));
