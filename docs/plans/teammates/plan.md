@@ -37,8 +37,8 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 4 | Routines and the schedule | Merged (PR #116, 2026-12-06) | `specs/04-routines.md` |
 | 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
 | 5b | Recall: full history kept, searched locally, sessions kept small | Merged (PR #118, 2026-12-06) | `specs/05b-recall.md`, `research/` |
-| 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | In progress | `specs/06-conn-skills.md` |
-| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | In progress | `docs/plans/ui-pass/` |
+| 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | In review: built and driven | `specs/06-conn-skills.md` |
+| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Home and Profile next | `docs/plans/ui-pass/` |
 | 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | Not started | |
 | 8 | Bot mode: teammates use only Conn's tools, apps and skills, not the CLI's own | Not started | |
 | 9 | Marketplace: Conn apps, skills, plugins and bot templates | Not started | |
@@ -226,6 +226,31 @@ Notes from the implementer (2026-12-06, branch `feat/teammates-p5b-recall`):
   spec's section 15.
 - Not done yet: driving it in the app (spec section 14), the real model download and a paraphrase
   on the real model, and whether an SDK-started Claude sweeps transcripts.
+
+## Phase 6: Conn skills
+
+Notes from the implementer (2026-12-06, branch `feat/conn-skills-build`), built to the spec as
+amended by its section 14 (no built-ins; a teammate's own skills saved directly in every mode but
+Plan; deleting a teammate deletes the skills it made; teammates only):
+- Shared: `conn-skill.js` (limits, names, checks with secret lines, `skillsIndex`, `given`,
+  `resolve` with per-teammate aliases, `mergeLibrary`, `mergeUsage`), `skill-file.js` (SKILL.md
+  read with `js-yaml` JSON_SCHEMA and written; kept and removed keys), `skill-tool.js` (list_skills,
+  read_skill, save_skill; texts, `savedOf`, `proposalOf`, `toolsNote`). `memory-tool.js` lost the
+  skill tools; `memory.js` lost the skills note.
+- Main: `skills/` (`library.js` the folder-is-truth library with versions, proposals, notices,
+  Undo and the tools; `store.js` the lock and atomic writes; `folder.js` the walk, hash and path
+  checks; `usage.js` with the mirror backfill; `migrate.js` from phase 5 with a backup;
+  `plugin-view.js` the per-teammate Claude plugin; `import.js` scan and apply). `index.js` wires the
+  note, plugin, tools on every path (`agent.js`, `mcp/server.js`, the bridge, `conn skills`),
+  `modes.decide`, ACP `OWN_NAME`, the delta lines and the `/<skill>` rewrite in `deliverTurn`, IPC.
+- Window: `skills-store.js`, Customize › Skills with Conn / CLI tabs (`conn-skills.jsx`,
+  `skill-editor.jsx`, `skill-import-dialog.jsx`, Copy to Conn), `SkillLine`,
+  `skill-proposal-card.jsx`, the Profile's Skills and `skill-assign.jsx`, the editor's Skills row,
+  the rail's delete confirm, Settings › Teammates › Skills, the `/` menu's Conn skills, the palette.
+- Stand-in: `request.log` (tools, last user message, reminders). Fast check:
+  `scripts/skills-check.mjs` (28); `browser-cost-check --static` measures the skills' cost.
+  Deviations are in the spec's section 15.
+- Not done yet: driving it in the app (spec section 13).
 
 ## Phase 6: apps, vault and approval rules
 
