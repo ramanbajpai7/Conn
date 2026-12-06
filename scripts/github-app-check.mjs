@@ -135,26 +135,39 @@ test('validates replacement before publishing and clears grants when the reposit
   assert.equal(github.status().connection.repo, 'octo/other');
 });
 
-test('the bridge separates an authenticated session capability from a caller-supplied chat name', async (t) => {
+for (const { app, kind, option, env } of [
+  { app: 'github', kind: 'issues', option: 'githubCapability', env: 'CONN_GITHUB_CAPABILITY' },
+  { app: 'gmail', kind: 'threads', option: 'gmailCapability', env: 'CONN_GMAIL_CAPABILITY' },
+]) {
+  test(`${app} over MCP requires a separate session capability`, async (t) => {
+    await checkMcpAccess(t, { app, kind, option, env });
+  });
+}
+
+async function checkMcpAccess(t, { app, kind, option, env }) {
+  const toolName = `${app}_read`;
+  const header = `x-conn-${app}-capability`;
   t.mock.method(bridgeState, 'write', () => {});
   t.mock.method(bridgeState, 'clear', () => {});
   const cap = randomBytes(32).toString('hex');
-  const bridge = new Bridge({ cwds: [], run: (_tool, _args, _from, chat, opts) => {
-    if (chat !== 'ada-chat' || !capabilityMatches(cap, opts.githubCapability)) throw new Error(DENIED);
+  const bridge = new Bridge({ cwds: [], run: (name, args, _from, chat, opts) => {
+    assert.equal(name, toolName);
+    assert.equal(args.kind, kind);
+    if (chat !== 'ada-chat' || !capabilityMatches(cap, opts[option])) throw new Error(DENIED);
     return { result: 'allowed' };
   } });
   await bridge.start();
   t.after(() => bridge.stop());
   const headers = { 'content-type': 'application/json', 'x-conn-chat': 'ada-chat', 'x-conn-token': bridge.token, 'x-conn-report': '1' };
-  const invoke = (extra) => fetch(`${bridge.url}/tool/github_read`, {
-    method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify({ kind: 'issues' }),
+  const invoke = (extra) => fetch(`${bridge.url}/tool/${toolName}`, {
+    method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify({ kind }),
   });
   assert.equal((await invoke({})).ok, false);
-  assert.equal((await invoke({ 'x-conn-github-capability': cap, 'x-conn-chat': 'other-chat' })).ok, false);
-  assert.deepEqual(await (await invoke({ 'x-conn-github-capability': cap })).json(), { ok: true, result: 'allowed' });
+  assert.equal((await invoke({ [header]: cap, 'x-conn-chat': 'other-chat' })).ok, false);
+  assert.deepEqual(await (await invoke({ [header]: cap })).json(), { ok: true, result: 'allowed' });
 
   async function clientFor(capability) {
-    const client = new Client({ name: 'github-check', version: '1' });
+    const client = new Client({ name: `${app}-check`, version: '1' });
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [fileURLToPath(new URL('../mcp/server.js', import.meta.url))],
@@ -163,7 +176,7 @@ test('the bridge separates an authenticated session capability from a caller-sup
         CONN_BRIDGE_URL: bridge.url,
         CONN_TOKEN: bridge.token,
         CONN_CHAT: 'ada-chat',
-        CONN_GITHUB_CAPABILITY: capability,
+        [env]: capability,
       },
     });
     await client.connect(transport);
@@ -171,12 +184,12 @@ test('the bridge separates an authenticated session capability from a caller-sup
     return client;
   }
   const regular = await clientFor('');
-  assert.ok(!(await regular.listTools()).tools.some((tool) => tool.name === 'github_read'));
+  assert.ok(!(await regular.listTools()).tools.some((tool) => tool.name === toolName));
   const granted = await clientFor(cap);
-  assert.ok((await granted.listTools()).tools.some((tool) => tool.name === 'github_read' && tool.annotations?.readOnlyHint));
-  const result = await granted.callTool({ name: 'github_read', arguments: { kind: 'issues' } });
+  assert.ok((await granted.listTools()).tools.some((tool) => tool.name === toolName && tool.annotations?.readOnlyHint));
+  const result = await granted.callTool({ name: toolName, arguments: { kind } });
   assert.deepEqual(result.content, [{ type: 'text', text: 'allowed' }]);
-});
+}
 
 test('connection settings IPC is available only in the primary local frame', (t) => {
   const { github } = fixture(t);

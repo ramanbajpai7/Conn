@@ -20,6 +20,8 @@ const recallTool = require('../src/shared/recall-tool');
 const skillTool = require('../src/shared/skill-tool');
 const actionTool = require('../src/shared/action-tool');
 const workTool = require('../src/shared/work-tool');
+const gmailTool = require('../src/shared/gmail-tool');
+const gmailCapability = process.env.CONN_CHAT && process.env.CONN_GMAIL_CAPABILITY;
 const githubTool = require('../src/shared/github-tool');
 const githubCapability = process.env.CONN_CHAT && process.env.CONN_GITHUB_CAPABILITY;
 
@@ -118,6 +120,7 @@ async function call(tool, args = {}, signal) {
   // falls back to the chat on screen. Chat keys built from folder names are
   // not header-safe as they are.
   if (process.env.CONN_CHAT) headers['x-conn-chat'] = encodeURIComponent(process.env.CONN_CHAT);
+  if (tool === gmailTool.NAME && gmailCapability) headers['x-conn-gmail-capability'] = gmailCapability;
   if (tool === githubTool.NAME && githubCapability) headers['x-conn-github-capability'] = githubCapability;
   // The window holds a batch's steps to Claude Code's PreToolUse hooks when it
   // is the client.
@@ -258,14 +261,14 @@ if (skills) {
   }
 }
 
-if (githubCapability) {
-  server.registerTool(githubTool.NAME, {
-    description: githubTool.DESCRIPTION,
-    inputSchema: githubTool.schema(z),
+for (const tool of [githubCapability && githubTool, gmailCapability && gmailTool].filter(Boolean)) {
+  server.registerTool(tool.NAME, {
+    description: tool.DESCRIPTION,
+    inputSchema: tool.schema(z),
     annotations: { readOnlyHint: true },
   }, async (args, extra) => {
     try {
-      const { result } = await call(githubTool.NAME, args, extra?.signal);
+      const { result } = await call(tool.NAME, args, extra?.signal);
       return { content: [{ type: 'text', text: result }] };
     } catch (err) {
       return { content: [{ type: 'text', text: err.message }], isError: true };

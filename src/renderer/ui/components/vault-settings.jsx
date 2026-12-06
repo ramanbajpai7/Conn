@@ -142,12 +142,14 @@ export function VaultSettings() {
               <span className="break-words [overflow-wrap:anywhere]">{entry.name}</span>
             </div>
             <div className="flex items-center gap-1">
-              <Button
-                size="xs" variant="ghost" aria-label={`Replace ${entry.name}`}
-                disabled={!result.available || entry.unreadable}
-                onClick={(event) => start(event, { kind: 'replace', entry })}>
-                Replace
-              </Button>
+              {!entry.app && (
+                <Button
+                  size="xs" variant="ghost" aria-label={`Replace ${entry.name}`}
+                  disabled={!result.available || entry.unreadable}
+                  onClick={(event) => start(event, { kind: 'replace', entry })}>
+                  Replace
+                </Button>
+              )}
               <Button size="xs" variant="ghost" aria-label={`Delete ${entry.name}`} onClick={(event) => start(event, { kind: 'delete', entry })}>
                 Delete
               </Button>

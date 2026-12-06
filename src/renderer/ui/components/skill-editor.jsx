@@ -216,7 +216,7 @@ function AppsBox({ apps, onChange }) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      <Hint>Apps connect in a later version. Until then the teammate is told the app is not connected.</Hint>
+      <Hint>Connect supported apps and grant teammate access in Marketplace.</Hint>
     </Box>
   );
 }

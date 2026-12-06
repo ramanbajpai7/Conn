@@ -29,6 +29,7 @@ const S = { ...src('shared/conn-skill.js'), ...src('shared/skill-file.js') };
 const ST = src('shared/skill-tool.js');
 const MT = src('shared/memory-tool.js');
 const { createLibrary } = src('main/skills/library.js');
+const { installInboxTriage } = src('main/skills/inbox-triage.js');
 const { buildPluginView } = src('main/skills/plugin-view.js');
 const skillImport = src('main/skills/import.js');
 const { decide } = src('main/modes.js');
@@ -381,6 +382,19 @@ await check('read-skill-files-paths-aliases-and-apps', () => {
   assert.match(list, /- weekly-report: .* \(yours\)/);
   assert.match(lib.tool({ name: 'list_skills', args: { query: 'refund' }, ctx: ctx() }).text, /^- refund-rules:/);
   assert.match(lib.tool({ name: 'list_skills', args: { query: 'zebra' }, ctx: ctx() }).text, /No skills of yours match "zebra"/);
+});
+
+await check('gmail-inbox-triage-skill', () => {
+  installInboxTriage(lib);
+  const name = 'inbox-triage';
+  assert.equal(lib.get(name).source, 'builtin');
+  const read = (connectedApps) => lib.tool({ name: 'read_skill', args: { name }, ctx: ctx({ connectedApps }) }).text;
+  assert.match(read([]), /gmail app, which is not connected/);
+  assert.doesNotMatch(read(['gmail']), /gmail app, which is not connected/);
+  assert.match(read(['gmail']), /Draft suggested replies in the Conn conversation/);
+  assert.ok(lib.remove(name).ok);
+  installInboxTriage(lib);
+  assert.equal(lib.get(name), null);
 });
 
 await check('usage-read-loaded-asked', () => {

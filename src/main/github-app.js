@@ -1,15 +1,11 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const { randomUUID, timingSafeEqual } = require('crypto');
+const { randomUUID } = require('crypto');
 const { repositoryOf } = require('../shared/github-tool');
-const { localRenderer } = require('./vault');
-const { takeLock, releaseLock } = require('./file-lock');
+const { UUID, capabilityMatches, createConnection, registerAppIpc } = require('./app-connection');
 
 const API = 'https://api.github.com';
 const VERSION = '2022-11-28';
 const PAGE_SIZE = 25;
-const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const DENIED = 'GitHub access is not available in this chat. Check the connection in Marketplace and start a new chat.';
 const CHANGED = 'The GitHub connection changed. Reopen it in Marketplace and try again.';
 
@@ -17,48 +13,12 @@ class GitHubError extends Error {}
 
 function fail(message) { throw new GitHubError(message); }
 
-function capabilityMatches(expected, sent) {
-  return typeof expected === 'string' && typeof sent === 'string' && /^[a-f0-9]{64}$/.test(expected) && /^[a-f0-9]{64}$/.test(sent)
-    && timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sent, 'hex'));
-}
-
 function createGitHubApp({ file, vault, teammate, request = (...args) => fetch(...args) }) {
-  function read() {
-    try {
-      const grant = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (!UUID.test(grant?.id) || !UUID.test(grant?.credential) || !grant?.repo || repositoryOf(grant.repo) !== grant.repo
-        || !Array.isArray(grant.teammates) || grant.teammates.some((id) => typeof id !== 'string') || typeof grant.login !== 'string') {
-        fail('Conn could not read the GitHub connection.');
-      }
-      return grant;
-    } catch (err) {
-      if (err.code === 'ENOENT') return null;
-      fail('Conn could not read the GitHub connection.');
-    }
-  }
-
-  function write(grant) {
-    const temp = `${file}.${randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(temp, JSON.stringify(grant), { mode: 0o600, flag: 'wx' });
-      fs.renameSync(temp, file);
-    } finally {
-      try { fs.unlinkSync(temp); } catch {}
-    }
-  }
-
-  function update(expected, change) {
-    const lock = `${file}.lock`;
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    if (!takeLock(lock, { pid: process.pid })) fail('Another Conn window is updating GitHub. Try again.');
-    try {
-      const grant = read();
-      if ((grant?.id ?? null) !== expected) fail(CHANGED);
-      change(grant);
-    } finally {
-      releaseLock(lock);
-    }
-  }
+  const store = createConnection({
+    file, name: 'GitHub', vault, teammate, fail, changed: CHANGED,
+    valid: (grant) => !!grant.repo && repositoryOf(grant.repo) === grant.repo && typeof grant.login === 'string',
+  });
+  const { read, write, update, grantFor } = store;
 
   function secretOf(id) {
     const { secret, error } = vault.readSecret(id);
@@ -103,17 +63,13 @@ function createGitHubApp({ file, vault, teammate, request = (...args) => fetch(.
   function status() {
     const grant = read();
     if (!grant) return { connection: null };
-    const info = vault.list();
-    const credential = info.entries?.find((entry) => entry.id === grant.credential && !entry.unreadable);
     return {
       connection: {
         id: grant.id,
         credential: grant.credential,
         repo: grant.repo,
         login: grant.login,
-        teammates: grant.teammates.filter((id) => teammate(id)),
-        credentialName: credential?.name,
-        available: !!(credential && info.available),
+        ...store.availability(grant),
       },
     };
   }
@@ -140,32 +96,9 @@ function createGitHubApp({ file, vault, teammate, request = (...args) => fetch(.
     return status();
   }
 
-  function setAccess({ expected, teammate: id, allow } = {}) {
-    if (typeof id !== 'string' || !teammate(id) || typeof allow !== 'boolean') fail('Choose a current teammate.');
-    update(expected, (grant) => {
-      if (!grant) fail(CHANGED);
-      const teammates = new Set(grant.teammates.filter((name) => teammate(name)));
-      if (allow) teammates.add(id);
-      else teammates.delete(id);
-      write({ ...grant, teammates: [...teammates] });
-    });
+  function setAccess(input) {
+    store.setAccess(input);
     return status();
-  }
-
-  function disconnect(expected) {
-    update(expected, (grant) => {
-      if (grant) fs.unlinkSync(file);
-    });
-    return { connection: null };
-  }
-
-  function grantFor(id) {
-    try {
-      const grant = read();
-      return id && grant?.teammates.includes(id) && teammate(id) ? grant.id : null;
-    } catch {
-      return null;
-    }
   }
 
   async function run(id, grantId, args, signal) {
@@ -203,22 +136,11 @@ function createGitHubApp({ file, vault, teammate, request = (...args) => fetch(.
     return JSON.stringify({ repository: grant.repo, items: rows.map(summarize), nextPage: more && page < 1000 ? page + 1 : null });
   }
 
-  return { status, connect, disconnect, setAccess, grantFor, run };
+  return { status, connect, disconnect: store.disconnect, setAccess, grantFor, run };
 }
 
 function registerGitHubIpc(ipcMain, github, getContents, rendererUrl) {
-  const handle = (name, action) => ipcMain.handle(`github-app:${name}`, async (event, input) => {
-    if (!localRenderer(event, getContents(), rendererUrl)) return { error: 'Open Marketplace in the Conn window.' };
-    try {
-      return await action(input);
-    } catch (err) {
-      return { error: err instanceof GitHubError ? err.message : 'Could not update the GitHub connection.' };
-    }
-  });
-  handle('status', github.status);
-  handle('connect', github.connect);
-  handle('disconnect', github.disconnect);
-  handle('set-access', github.setAccess);
+  registerAppIpc(ipcMain, github, getContents, rendererUrl, 'github', 'GitHub', GitHubError);
 }
 
 module.exports = { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED };

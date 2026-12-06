@@ -315,7 +315,7 @@ function createLibrary({
   }
 
   // The skills a teammate is given: names, with what its index needs.
-  function givenTo(teammate, snap = null) {
+  function givenTo(teammate, snap = null, connectedApps = []) {
     if (!settingsOf().on || !mateOf(teammate)) return [];
     const { state, infos } = snap || snapshot();
     const used = usage.recentBy(teammate);
@@ -325,7 +325,7 @@ function createLibrary({
       if (!e || !S.given({ ...e, problem: info.problem }, teammate)) continue;
       out.push({
         name: n, description: info.description, yours: e.source === 'teammate' && e.owner === teammate,
-        apps: info.apps.map((id) => ({ id, connected: false })), used: used[n] || 0, createdAt: e.createdAt,
+        apps: info.apps.map((id) => ({ id, connected: connectedApps.includes(id) })), used: used[n] || 0, createdAt: e.createdAt,
         source: e.source, owner: e.owner, version: e.version,
       });
     }
@@ -545,6 +545,10 @@ function createLibrary({
     store.save((st) => {
       delete st.skills[name];
       st.deleted[name] = { at: now(), was: { entry: e, text } };
+      if (e.source === 'builtin') {
+        const aliases = (e.aliases || []).map((alias) => typeof alias === 'string' ? alias : alias.name);
+        st.dismissed = [...new Set([...st.dismissed, name, ...aliases])];
+      }
       for (const p of st.proposals) if (p.name === name && p.state === 'open') Object.assign(p, { state: 'discarded', decidedAt: now(), gone: true });
       return null;
     });
@@ -801,7 +805,7 @@ function createLibrary({
 
   // ------------------------------------------------------------ the tools
 
-  const listLine = (s) => `- ${s.name}: ${s.description}${s.yours ? ' (yours)' : ''}${s.apps.map((a) => ` (needs ${a.id}: not connected)`).join('')}`;
+  const listLine = (s) => `- ${s.name}: ${s.description}${s.yours ? ' (yours)' : ''}${s.apps.filter((a) => !a.connected).map((a) => ` (needs ${a.id}: not connected)`).join('')}`;
 
   /* One skill tool call, as the calling chat's teammate: nothing in the
      arguments can reach a skill it is not given. `ctx` is { mate, chat,
@@ -813,7 +817,7 @@ function createLibrary({
     if (!mate) return fail(ST.REFUSE.notTeammate());
     if (!settingsOf().on) return fail(ST.REFUSE.off());
     const snap = snapshot();
-    const mine = givenTo(mate.id, snap);
+    const mine = givenTo(mate.id, snap, ctx.connectedApps);
     const mineBy = new Map(mine.map((s) => [s.name, s]));
 
     if (which === ST.LIST) {
@@ -840,7 +844,8 @@ function createLibrary({
         return { text: `${note}${f.text}` };
       }
       const info = snap.infos.get(real);
-      const warn = info.apps.map((a) => `This skill expects the ${a} app, which is not connected. Do what you can without it and say what you could not.\n`).join('');
+      const warn = s.apps.filter((app) => !app.connected).map(({ id }) =>
+        `This skill expects the ${id} app, which is not connected. Do what you can without it and say what you could not.\n`).join('');
       const files = info.files.map((f) => f.path);
       // Claude and codex can read outside the project, so they are told
       // where the folder is; an ACP agent's reads stay inside the project.
@@ -938,10 +943,10 @@ function createLibrary({
 
   /* What a teammate is told about its skills at a session start (spec 2.2):
      the index, or on Claude with the plugin view loaded, one sentence. */
-  function note(teammate, { prefix = '', native = false } = {}) {
+  function note(teammate, { prefix = '', native = false, connectedApps = [] } = {}) {
     const s = settingsOf();
     if (!s.on || !mateOf(teammate)) return '';
-    return S.skillsIndex({ skills: givenTo(teammate), prefix, native, save: s.teammatesSave !== false });
+    return S.skillsIndex({ skills: givenTo(teammate, null, connectedApps), prefix, native, save: s.teammatesSave !== false });
   }
 
   // ------------------------------------------------------------ teammates

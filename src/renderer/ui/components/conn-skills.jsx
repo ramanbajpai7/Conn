@@ -98,12 +98,11 @@ export function GivenTo({ skill }) {
   );
 }
 
-// An app the skill expects. No app connects yet (phase 7), so it is said
-// quietly and does nothing.
+// An app the skill expects. Access is managed separately in Marketplace.
 export function AppChip({ app }) {
   return (
     <span data-slot="skill-app" data-app={app.id} className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] leading-[16px] text-fg-3">
-      {app.known === false ? `${app.id}: unknown app` : `${app.label}: comes with apps`}
+      {app.known === false ? `${app.id}: unknown app` : app.label}
     </span>
   );
 }
