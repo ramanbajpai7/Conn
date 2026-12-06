@@ -23,7 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Switch } from '@/components/ui/switch';
-import { PageHead, PageTop } from '@/components/page';
+import { PAGE_COLUMN, PageHead, PageTop } from '@/components/page';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { setPage } from '../shell/board-store';
@@ -561,7 +561,7 @@ export function SchedulePage() {
       <div data-drag className="flex-none">
         <PageTop />
         <PageHead
-          className="mx-auto w-full max-w-[1240px] px-10 pt-2"
+          className={cn(PAGE_COLUMN, 'pt-2')}
           title="Schedule"
           description={data ? <Background data={data} /> : 'Routines and their runs.'}>
           <Button
@@ -597,7 +597,7 @@ export function SchedulePage() {
         </Empty>
       ) : data && st.weekStart !== null ? (
         <div data-slot="schedule-body" className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 px-10 pb-16">
+          <div className={cn(PAGE_COLUMN, 'flex flex-col gap-7 pb-16')}>
             <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
               <Week data={data} />
               <div className="flex min-w-0 flex-col gap-5">

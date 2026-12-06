@@ -962,6 +962,7 @@ export default function App() {
       <>
         <ChatSheetHead title={agent.title} project={agent.project}>
           {agent.busy && <TurnClock since={agent.startedAt} />}
+          <span data-overview-slot className="flex items-center empty:hidden" />
         </ChatSheetHead>
         {chat}
       </>
@@ -983,6 +984,10 @@ export default function App() {
         </div>
         <ChatPill teammate={teammate} agent={agent} where={agent.folderless ? null : folderName(project, agent.project)} />
         <div className="flex min-w-fit flex-1 basis-0 shrink-0 items-center justify-end gap-1">
+          {/* Where the chat overview's button goes while it is folded
+              (ChatOverview portals into it), up here rather than over the
+              transcript's first bubble. */}
+          <span data-overview-slot className="flex items-center empty:hidden" />
           <Activity />
           {!empty && (
             <Button

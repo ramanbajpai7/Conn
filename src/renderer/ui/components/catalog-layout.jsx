@@ -4,16 +4,15 @@
 import { SearchIcon } from 'lucide-react';
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { PageHead } from '@/components/page';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 
 export function TabHeader({ title, subtitle, children }) {
   return (
     <div className="flex flex-none flex-col gap-4 pb-5">
-      <div>
-        <h1 className="font-semibold text-[22px] tracking-[-0.015em]">{title}</h1>
-        <p className="mt-1 text-[13px] text-fg-3">{subtitle}</p>
-      </div>
+      {/* The same head as every other page, so the title sits where theirs do. */}
+      <PageHead title={title} description={subtitle} className="pb-0" />
       <div className="flex items-center gap-2">{children}</div>
     </div>
   );

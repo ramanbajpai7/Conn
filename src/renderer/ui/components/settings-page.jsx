@@ -3,7 +3,8 @@
    each section is a title over card groups of rows. */
 import { useEffect, useRef } from 'react';
 
-import { NavItem, NavLabel, PageNav, PageTop } from '@/components/page';
+import { NavItem, NavLabel, PageHead, PageNav, PageTop, SETTINGS_COLUMN } from '@/components/page';
+import { cn } from '@/lib/utils';
 import { ABOUT, PROVIDERS, SETTINGS_GROUPS, SettingsPanel, updatesBehind } from '@/components/settings-panel';
 
 const Dot = () => <span className="size-2 shrink-0 rounded-full bg-info" />;
@@ -54,10 +55,10 @@ export function SettingsPage({ section, onSection, onClose, settings, set, reset
       <div className="flex min-w-0 flex-1 flex-col">
         <PageTop />
         <div ref={panel} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[760px] px-10 pt-2 pb-16">
-            <h1 className="pb-6 font-semibold text-[22px] tracking-[-0.015em]">
-              {provider && PROVIDERS[provider] ? PROVIDERS[provider].label : titleOf(section)}
-            </h1>
+          {/* Beside the nav, not centred in what is left of the page: centred,
+              a wide window left a dead band between the nav and the rows. */}
+          <div className={cn(SETTINGS_COLUMN, 'pt-2 pb-16')}>
+            <PageHead title={provider && PROVIDERS[provider] ? PROVIDERS[provider].label : titleOf(section)} />
             <SettingsPanel section={section} settings={settings} set={set} reset={reset} agent={agent} updates={updates} />
           </div>
         </div>

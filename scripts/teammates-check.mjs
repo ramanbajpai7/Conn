@@ -268,6 +268,22 @@ check('avatar-colours-and-marks', () => {
   assert.equal(shared.colorOf('rose', 'tm_x'), 'red');
   assert.equal(shared.colorOf('emerald', 'tm_x'), 'green');
   assert.equal(shared.colorOf('slate', 'tm_x'), 'graphite');
+  // Orange left the twelve (it read as the brand); a saved orange takes olive,
+  // the colour in its slot, and nothing in the twelve sits near the brand.
+  assert.equal(shared.colorOf('orange', 'tm_x'), 'olive');
+  const hue = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    if (!d) return null;
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  for (const c of shared.COLORS) {
+    const h = hue(c.hex);
+    // The brand is #ff5a1f, hue 16; red (358) and amber (40) are its nearest,
+    // and the old orange (24) was the one too close.
+    assert.ok(h === null || Math.min(Math.abs(h - 16), 360 - Math.abs(h - 16)) >= 15, `${c.id} reads as the brand`);
+  }
   // A teammate saved before colours and marks existed gets the same ones on
   // every read.
   const old = { id: 'tm_abcdef99', name: 'Old', dir: DIR };

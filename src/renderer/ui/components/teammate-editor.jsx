@@ -10,12 +10,13 @@
    The checks are shared/teammate.js's, run here as you type once you have
    tried to save, and again by main, which has the last word. */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { FolderIcon } from 'lucide-react';
+import { FolderIcon, InfoIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
 import {
   Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue,
@@ -25,7 +26,7 @@ import { Switch } from '@/components/ui/switch';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
-import { MarkGlyph, TeammateAvatar } from '@/components/teammate-avatar';
+import { MarkGlyph, TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import {
   COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, ROLE_MAX, clip, colorOf, markOf, problems,
@@ -180,248 +181,247 @@ function EditorDialog({ editing }) {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) closeEditor(); }}>
-      <DialogContent className="max-h-[calc(100vh-48px)] overflow-y-auto sm:max-w-[660px]">
-        <form onSubmit={save} className="flex flex-col gap-4" noValidate>
-          <DialogHeader>
+      {/* Header and footer stay put and only the form between them scrolls,
+          so Save is on screen in a 900px window however long the form is.
+          The dialog wears the colour being picked: the selected mark, the
+          switches, focus rings and Save are the teammate's, as in its chat. */}
+      <DialogContent
+        style={tintStyle({ id: editing?.id, color: form.color })}
+        className="flex max-h-[calc(100vh-48px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[660px]">
+        <form onSubmit={save} className="flex min-h-0 flex-1 flex-col" noValidate>
+          <DialogHeader className="flex-none px-6 pt-5 pb-4">
             <DialogTitle>{editing ? `Edit ${editing.name}` : 'New teammate'}</DialogTitle>
             <DialogDescription>
-              A teammate is an agent you talk to by name. Its chats run in one folder, on the agent and model you pick here.
+              An agent you talk to by name, working in one folder on the agent and model you pick.
             </DialogDescription>
           </DialogHeader>
 
-          {/* Who it is, on top: a live preview beside the name, role, colour
-              and mark. What it runs on comes after. */}
-          <div className="grid grid-cols-[176px_minmax(0,1fr)] gap-5">
-            <div
-              data-slot="avatar-preview"
-              className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-list px-3 py-6 text-center">
-              <TeammateAvatar teammate={{ id: editing?.id, name: form.name || '?', color: form.color, mark: form.mark }} size={88} className="mb-2.5" />
-              <b className="max-w-full truncate text-[15px] font-semibold">{form.name.trim() || 'New teammate'}</b>
-              <span className="max-w-full truncate text-[12.5px] text-fg-3">{form.role.trim() || 'Role'}</span>
-            </div>
+          <div data-slot="teammate-editor-body" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-5">
 
-            <div className="flex min-w-0 flex-col gap-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <Field data-invalid={!!errors.name || undefined} className="gap-1.5">
-                  <FieldLabel htmlFor="teammate-name">Name</FieldLabel>
-                  <Input
-                    id="teammate-name"
-                    autoFocus
-                    value={form.name}
-                    placeholder="Ada"
-                    aria-invalid={!!errors.name || undefined}
-                    // Held to the limit in characters, the unit main counts in;
-                    // maxLength counts UTF-16 units and lets half an emoji through.
-                    onChange={(e) => set('name')(clip(e.target.value, NAME_MAX))} />
-                  {errors.name && <FieldError className="text-[12px]">{errors.name}</FieldError>}
-                </Field>
-                <Field data-invalid={!!errors.role || undefined} className="gap-1.5">
-                  <FieldLabel htmlFor="teammate-role">Role</FieldLabel>
-                  <Input
-                    id="teammate-role"
-                    value={form.role || ''}
-                    placeholder="Frontend"
-                    aria-invalid={!!errors.role || undefined}
-                    onChange={(e) => set('role')(clip(e.target.value, ROLE_MAX))} />
-                  {errors.role && <FieldError className="text-[12px]">{errors.role}</FieldError>}
-                </Field>
+            {/* Who it is, on top: a live preview beside the name, role, colour
+                and mark. What it runs on comes after. */}
+            <div className="grid grid-cols-[176px_minmax(0,1fr)] gap-5">
+              <div
+                data-slot="avatar-preview"
+                className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-list px-3 py-6 text-center">
+                <TeammateAvatar teammate={{ id: editing?.id, name: form.name || '?', color: form.color, mark: form.mark }} size={88} className="mb-2.5" />
+                <b className="max-w-full truncate text-[15px] font-semibold">{form.name.trim() || 'New teammate'}</b>
+                <span className="max-w-full truncate text-[12.5px] text-fg-3">{form.role.trim() || 'Role'}</span>
               </div>
 
-              <Field className="gap-1.5">
-                <FieldLabel>Colour</FieldLabel>
-                <div role="radiogroup" aria-label="Avatar colour" className="grid grid-cols-12 gap-2 px-0.5 py-1">
-                  {COLORS.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={form.color === c.id}
-                      aria-label={c.name}
-                      title={c.name}
-                      onClick={() => set('color')(c.id)}
-                      className={cn(
-                        'aspect-square cursor-pointer rounded-full transition-transform hover:scale-110',
-                        form.color === c.id && 'shadow-[0_0_0_2px_hsl(var(--sheet)),0_0_0_4px_var(--c)]',
-                      )}
-                      style={{ '--c': c.hex, backgroundColor: c.hex }} />
-                  ))}
+              <div className="flex min-w-0 flex-col gap-3.5">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field data-invalid={!!errors.name || undefined} className="gap-1.5">
+                    <FieldLabel htmlFor="teammate-name">Name</FieldLabel>
+                    <Input
+                      id="teammate-name"
+                      autoFocus
+                      value={form.name}
+                      placeholder="A first name"
+                      aria-invalid={!!errors.name || undefined}
+                      // Held to the limit in characters, the unit main counts in;
+                      // maxLength counts UTF-16 units and lets half an emoji through.
+                      onChange={(e) => set('name')(clip(e.target.value, NAME_MAX))} />
+                    {errors.name && <FieldError className="text-[12px]">{errors.name}</FieldError>}
+                  </Field>
+                  <Field data-invalid={!!errors.role || undefined} className="gap-1.5">
+                    <FieldLabel htmlFor="teammate-role">Role</FieldLabel>
+                    <Input
+                      id="teammate-role"
+                      value={form.role || ''}
+                      placeholder="What they do"
+                      aria-invalid={!!errors.role || undefined}
+                      onChange={(e) => set('role')(clip(e.target.value, ROLE_MAX))} />
+                    {errors.role && <FieldError className="text-[12px]">{errors.role}</FieldError>}
+                  </Field>
                 </div>
-              </Field>
 
-              <Field className="gap-1.5">
-                <div className="flex items-center justify-between">
-                  <FieldLabel>Mark</FieldLabel>
-                  <div role="radiogroup" aria-label="Avatar shows" className="inline-flex rounded-full border border-line p-0.5 text-[12px]">
-                    {[['Mark', false], ['Initials', true]].map(([label, ini]) => (
+                <Field className="gap-1.5">
+                  <FieldLabel>Colour</FieldLabel>
+                  <div role="radiogroup" aria-label="Avatar colour" className="grid grid-cols-12 gap-2 px-0.5 py-1">
+                    {COLORS.map((c) => (
                       <button
-                        key={label}
+                        key={c.id}
                         type="button"
                         role="radio"
-                        aria-checked={initialsOn === ini}
-                        onClick={() => set('mark')(ini ? 'initials' : lastMark)}
+                        aria-checked={form.color === c.id}
+                        aria-label={c.name}
+                        title={c.name}
+                        onClick={() => set('color')(c.id)}
                         className={cn(
-                          'h-6 cursor-pointer rounded-full px-2.5 transition-colors',
-                          initialsOn === ini ? 'bg-raised text-fg shadow-[inset_0_0_0_1px_hsl(var(--line))]' : 'text-fg-3 hover:text-fg-2',
+                          'aspect-square cursor-pointer rounded-full transition-transform hover:scale-110',
+                          form.color === c.id && 'shadow-[0_0_0_2px_hsl(var(--sheet)),0_0_0_4px_var(--c)]',
+                        )}
+                        style={{ '--c': c.hex, backgroundColor: c.hex }} />
+                    ))}
+                  </div>
+                </Field>
+
+                <Field className="gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <FieldLabel>Mark</FieldLabel>
+                    <div role="radiogroup" aria-label="Avatar shows" className="inline-flex rounded-full border border-line p-0.5 text-[12px]">
+                      {[['Mark', false], ['Initials', true]].map(([label, ini]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          role="radio"
+                          aria-checked={initialsOn === ini}
+                          onClick={() => set('mark')(ini ? 'initials' : lastMark)}
+                          className={cn(
+                            'h-6 cursor-pointer rounded-full px-2.5 transition-colors',
+                            initialsOn === ini ? 'bg-raised text-fg shadow-[inset_0_0_0_1px_hsl(var(--line))]' : 'text-fg-3 hover:text-fg-2',
+                          )}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Avatar mark"
+                    aria-disabled={initialsOn || undefined}
+                    className={cn('grid grid-cols-6 gap-2 transition-opacity', initialsOn && 'opacity-40')}>
+                    {MARKS.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={!initialsOn && form.mark === m}
+                        aria-label={m}
+                        title={m}
+                        onClick={() => pickMark(m)}
+                        className={cn(
+                          'grid h-11 cursor-pointer place-items-center rounded-[10px] border border-line text-fg-2 transition-colors hover:bg-hover hover:text-fg',
+                          !initialsOn && form.mark === m && 'border-switch-on bg-switch-on/10 text-fg',
                         )}>
-                        {label}
+                        <MarkGlyph mark={m} className="size-[22px]" />
                       </button>
                     ))}
                   </div>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label="Avatar mark"
-                  aria-disabled={initialsOn || undefined}
-                  className={cn('grid grid-cols-6 gap-2 transition-opacity', initialsOn && 'opacity-40')}>
-                  {MARKS.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      role="radio"
-                      aria-checked={!initialsOn && form.mark === m}
-                      aria-label={m}
-                      title={m}
-                      onClick={() => pickMark(m)}
-                      className={cn(
-                        'grid h-11 cursor-pointer place-items-center rounded-[10px] border border-line text-fg-2 transition-colors hover:bg-hover hover:text-fg',
-                        !initialsOn && form.mark === m && 'border-brand bg-brand/10 text-fg',
-                      )}>
-                      <MarkGlyph mark={m} className="size-[22px]" />
-                    </button>
-                  ))}
-                </div>
+                </Field>
+              </div>
+            </div>
+
+            <div className="h-px bg-line" />
+
+            <div className="grid grid-cols-3 gap-3">
+              <Field className="gap-1.5">
+                <FieldLabel>Agent</FieldLabel>
+                <Select value={form.provider} onValueChange={pickProvider}>
+                  <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {known.map((id) => (
+                        // One that is not installed is shown and locked, as the
+                        // composer shows it, so the list does not change shape
+                        // from one machine to the next.
+                        <SelectItem key={id} value={id} disabled={!installed.has(id) && id !== form.provider}>
+                          <ProviderLogo id={id} />
+                          {PROVIDERS[id].label}
+                          {!installed.has(id) && <span className="text-muted-foreground text-xs">not installed</span>}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                {errors.provider && <FieldError className="text-[12px]">{errors.provider}</FieldError>}
+              </Field>
+
+              <Field className="gap-1.5">
+                <FieldLabel>Model</FieldLabel>
+                <Select value={form.model || DEFAULT_MODEL} onValueChange={(v) => set('model')(v === DEFAULT_MODEL ? '' : v)}>
+                  <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value={DEFAULT_MODEL}>Default</SelectItem>
+                      {shownModels.map((m) => (
+                        <SelectItem key={m.value} value={m.value}>{m.displayName || m.value}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field className="gap-1.5">
+                <FieldLabel>Permission mode</FieldLabel>
+                <Select value={form.mode} onValueChange={set('mode')}>
+                  <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {MODES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </Field>
             </div>
-          </div>
 
-          <div className="h-px bg-line" />
-
-          <div className="grid grid-cols-3 gap-3">
-            <Field className="gap-1.5">
-              <FieldLabel>Agent</FieldLabel>
-              <Select value={form.provider} onValueChange={pickProvider}>
-                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {known.map((id) => (
-                      // One that is not installed is shown and locked, as the
-                      // composer shows it, so the list does not change shape
-                      // from one machine to the next.
-                      <SelectItem key={id} value={id} disabled={!installed.has(id) && id !== form.provider}>
-                        <ProviderLogo id={id} />
-                        {PROVIDERS[id].label}
-                        {!installed.has(id) && <span className="text-muted-foreground text-xs">not installed</span>}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              {errors.provider && <FieldError className="text-[12px]">{errors.provider}</FieldError>}
+            <Field data-invalid={!!errors.dir || undefined} className="gap-1.5">
+              <FieldLabel>Folder</FieldLabel>
+              <div className="flex items-center gap-2">
+                <span
+                  title={form.dir}
+                  className={cn('min-w-0 flex-1 truncate rounded-md border px-2.5 py-1.5 text-[13px]', !form.dir && 'text-muted-foreground', errors.dir && 'border-destructive')}>
+                  {form.dir ? shortDir(form.dir, home) : 'No folder yet'}
+                </span>
+                <Button type="button" variant="outline" size="sm" onClick={pickFolder}>
+                  <FolderIcon />
+                  Choose
+                </Button>
+              </div>
+              {errors.dir && <FieldError className="text-[12px]">{errors.dir}</FieldError>}
             </Field>
 
             <Field className="gap-1.5">
-              <FieldLabel>Model</FieldLabel>
-              <Select value={form.model || DEFAULT_MODEL} onValueChange={(v) => set('model')(v === DEFAULT_MODEL ? '' : v)}>
-                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={DEFAULT_MODEL}>Default</SelectItem>
-                    {shownModels.map((m) => (
-                      <SelectItem key={m.value} value={m.value}>{m.displayName || m.value}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <FieldLabel htmlFor="teammate-instructions">Instructions</FieldLabel>
+              <Textarea
+                id="teammate-instructions"
+                value={form.instructions}
+                rows={4}
+                placeholder="What this teammate should always know: its role, how terse to be, what to check before it says done."
+                className="max-h-60 resize-none text-[13px]"
+                onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
             </Field>
 
-            <Field className="gap-1.5">
-              <FieldLabel>Permission mode</FieldLabel>
-              <Select value={form.mode} onValueChange={set('mode')}>
-                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {MODES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
+            {/* The switches, one card of rows, each switch on the right as in
+                Settings and the Profile. A row says what it does in one line;
+                the longer story is behind its (i). */}
+            <div data-slot="teammate-switches" className="divide-y divide-line rounded-[10px] border border-line px-3.5">
+              <MemoryRow form={form} set={set} editing={editing} />
 
-          <Field data-invalid={!!errors.dir || undefined} className="gap-1.5">
-            <FieldLabel>Folder</FieldLabel>
-            <div className="flex items-center gap-2">
-              <span
-                title={form.dir}
-                className={cn('min-w-0 flex-1 truncate rounded-md border px-2.5 py-1.5 text-[13px]', !form.dir && 'text-muted-foreground', errors.dir && 'border-destructive')}>
-                {form.dir ? shortDir(form.dir, home) : 'No folder yet'}
-              </span>
-              <Button type="button" variant="outline" size="sm" onClick={pickFolder}>
-                <FolderIcon />
-                Choose
-              </Button>
-            </div>
-            {errors.dir && <FieldError className="text-[12px]">{errors.dir}</FieldError>}
-          </Field>
-
-          <Field className="gap-1.5">
-            <FieldLabel htmlFor="teammate-instructions">Instructions</FieldLabel>
-            <Textarea
-              id="teammate-instructions"
-              value={form.instructions}
-              rows={5}
-              placeholder="What this teammate should always know: its role, how terse to be, what to check before it says done."
-              className="max-h-60 resize-none text-[13px]"
-              onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
-          </Field>
-
-          <MemoryRow form={form} set={set} editing={editing} />
-
-          <Field orientation="horizontal" data-disabled={docker?.ok === false || undefined} className="items-start gap-3">
-            <Switch
-              id="teammate-computer"
-              data-slot="teammate-computer-switch"
-              checked={computerOn}
-              disabled={!docker || docker.ok === false}
-              onCheckedChange={(v) => set('computer')(v === true)}
-              className="mt-0.5" />
-            <div className="flex flex-col gap-0.5">
-              <FieldLabel htmlFor="teammate-computer">Computer</FieldLabel>
-              <p className="text-muted-foreground text-[12px]">
-                {docker?.ok === false
+              <ToggleRow
+                id="teammate-computer"
+                slot="teammate-computer-switch"
+                label="Computer"
+                checked={computerOn}
+                disabled={!docker || docker.ok === false}
+                dim={docker?.ok === false}
+                onChange={set('computer')}
+                line={docker?.ok === false
                   ? <>{docker.reason} <FixText>{docker.fix}</FixText></>
-                  : 'A Linux desktop of its own in Docker, with a browser and your folder, that you can watch and take over.'}
-              </p>
+                  : 'A Linux desktop of its own, in Docker.'}
+                more={docker?.ok === false ? null : 'It has a browser and your folder, and you can watch it work or take over. Needs Docker running on this computer.'} />
+
+              {/* The lead plans and hands out work; there is at most one, so
+                  turning it on here says whom it takes over from, and saving
+                  moves it (main clears it on the other in the same save). */}
+              <ToggleRow
+                id="teammate-lead"
+                slot="teammate-lead-switch"
+                label="Lead"
+                checked={!!form.lead}
+                onChange={set('lead')}
+                line="Plans the work and hands it out. The others report back to it."
+                after={form.lead && others.find((t) => t.lead) && (
+                  <p data-slot="teammate-lead-takes-over" className="text-[12px] text-fg-2">Takes over from {others.find((t) => t.lead).name}</p>
+                )} />
             </div>
-          </Field>
+          </div>
 
-          {/* The lead plans and hands out work; there is at most one, so
-              turning it on here says whom it takes over from, and saving
-              moves it (main clears it on the other in the same save). */}
-          <Field orientation="horizontal" className="items-start gap-3">
-            <Switch
-              id="teammate-lead"
-              data-slot="teammate-lead-switch"
-              checked={!!form.lead}
-              onCheckedChange={(v) => set('lead')(v === true)}
-              className="mt-0.5" />
-            <div className="flex flex-col gap-0.5">
-              <FieldLabel htmlFor="teammate-lead">Lead</FieldLabel>
-              <p className="text-muted-foreground text-[12px]">Plans the work and hands it out. The others report back to it.</p>
-              {form.lead && others.find((t) => t.lead) && (
-                <p data-slot="teammate-lead-takes-over" className="text-[12px] text-fg-2">Takes over from {others.find((t) => t.lead).name}</p>
-              )}
-            </div>
-          </Field>
-
-          {errors.form && <FieldError data-slot="teammate-save-error" className="text-[12px]">{errors.form}</FieldError>}
-
-          <DialogFooter>
+          <DialogFooter data-slot="teammate-editor-footer" className="flex-none items-center border-line border-t px-6 py-3">
+            {errors.form && <FieldError data-slot="teammate-save-error" className="mr-auto text-[12px]">{errors.form}</FieldError>}
             <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>
-            <Button
-              type="submit"
-              disabled={saving || !!mountProblem}
-              style={{ backgroundColor: COLORS.find((c) => c.id === form.color)?.hex }}
-              className="text-white hover:opacity-90">
+            <Button type="submit" disabled={saving || !!mountProblem}>
               {editing ? 'Save' : 'Add teammate'}
             </Button>
           </DialogFooter>
@@ -440,9 +440,55 @@ function reviewWords(provider) {
   return `Every few turns, Conn asks ${name}, on the same model as the chat, what is worth remembering. ${name} may keep that short session in its own history; Conn's lists leave it out.`;
 }
 
-/* The Memory row: notes on or off for this teammate, Learn from chats (the
-   review pass), and the counts, a link to the list in the Profile. The list
-   itself lives there, beside the chat, not in this form. */
+/* A switch row: the label and one line on the left, the switch on the right,
+   as Settings and the Profile have it. `more` is the long version, behind an
+   (i) beside the label, so the form stays one line a row. The switch stays a
+   direct child of the row: scripts read its row's text through it. */
+function ToggleRow({ id, slot, label, line, more, after, aside, checked, disabled, dim = disabled, onChange }) {
+  return (
+    <Field orientation="horizontal" data-disabled={dim || undefined} className="items-center gap-4 py-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex items-center gap-1.5">
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          {more && <MoreInfo label={label}>{more}</MoreInfo>}
+          {aside && <span className="ml-auto">{aside}</span>}
+        </div>
+        <p className="text-muted-foreground text-[12px]">{line}</p>
+        {after}
+      </div>
+      <Switch
+        id={id}
+        data-slot={slot}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(v) => onChange(v === true)} />
+    </Field>
+  );
+}
+
+// The (i) beside a label: the paragraph a row used to carry, on demand.
+function MoreInfo({ label, children }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`About ${label}`}
+          title={`About ${label}`}
+          className="grid size-4 cursor-pointer place-items-center rounded-full text-fg-3 outline-none hover:text-fg-2 focus-visible:ring-2 focus-visible:ring-ring/60">
+          <InfoIcon className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-80 p-3 text-[12.5px] text-fg-2 leading-relaxed">
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/* The Memory rows: notes on or off for this teammate, Learn from chats (the
+   review pass), Keep history, and the counts, a link to the list in the
+   Profile. The list itself lives there, beside the chat, not in this form. */
 function MemoryRow({ form, set, editing }) {
   useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
   useEffect(() => { startMemory(); loadCounts(); }, []);
@@ -451,56 +497,40 @@ function MemoryRow({ form, set, editing }) {
   const skills = editing ? skillCount(editing.id) : 0;
   const counts = `${memories} ${memories === 1 ? 'memory' : 'memories'} · ${skills} ${skills === 1 ? 'skill' : 'skills'}`;
   return (
-    <div data-slot="teammate-memory-row" className="flex flex-col gap-3">
-      <Field orientation="horizontal" className="items-start gap-3">
-        <Switch
-          id="teammate-memory"
-          checked={on}
-          onCheckedChange={(v) => set('memory')(v === true)}
-          className="mt-0.5" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center justify-between gap-2">
-            <FieldLabel htmlFor="teammate-memory">Memory</FieldLabel>
-            {editing ? (
-              <button
-                type="button"
-                data-slot="teammate-memory-counts"
-                className="cursor-pointer text-[12px] text-fg-3 underline-offset-2 hover:text-fg-2 hover:underline"
-                onClick={() => { closeEditor(); window.connChat?.profile?.(editing.id, 'memory'); }}>
-                {counts}
-              </button>
-            ) : (
-              <span data-slot="teammate-memory-counts" className="text-[12px] text-fg-3">{counts}</span>
-            )}
-          </div>
-          <p className="text-muted-foreground text-[12px]">Keeps short notes across chats: your preferences, decisions, where things live. Kept on this computer.</p>
-        </div>
-      </Field>
-      <Field orientation="horizontal" data-disabled={!on || undefined} className="items-start gap-3">
-        <Switch
-          id="teammate-review"
-          checked={on && form.review !== false}
-          disabled={!on}
-          onCheckedChange={(v) => set('review')(v === true)}
-          className="mt-0.5" />
-        <div className="flex flex-col gap-0.5">
-          <FieldLabel htmlFor="teammate-review">Learn from chats</FieldLabel>
-          <p className="text-muted-foreground text-[12px]">{reviewWords(form.provider)}</p>
-        </div>
-      </Field>
-      <Field orientation="horizontal" className="items-start gap-3">
-        <Switch
-          id="teammate-history"
-          checked={form.history !== false}
-          onCheckedChange={(v) => set('history')(v === true)}
-          className="mt-0.5" />
-        <div className="flex flex-col gap-0.5">
-          <FieldLabel htmlFor="teammate-history">Keep history</FieldLabel>
-          <p className="text-muted-foreground text-[12px]">
-            Conn keeps its own copy of every chat, so it can be searched and nothing is lost when an agent cleans up. Off stops new copies; what is kept stays until you delete it.
-          </p>
-        </div>
-      </Field>
+    <div data-slot="teammate-memory-row" className="flex flex-col divide-y divide-line">
+      <ToggleRow
+        id="teammate-memory"
+        label="Memory"
+        checked={on}
+        onChange={set('memory')}
+        line="Keeps short notes across chats, on this computer."
+        more="Your preferences, decisions and where things live, carried from one chat to the next. Kept on this computer; the list is in the Profile."
+        aside={editing ? (
+          <button
+            type="button"
+            data-slot="teammate-memory-counts"
+            className="cursor-pointer text-[12px] text-fg-3 underline-offset-2 hover:text-fg-2 hover:underline"
+            onClick={() => { closeEditor(); window.connChat?.profile?.(editing.id, 'memory'); }}>
+            {counts}
+          </button>
+        ) : (
+          <span data-slot="teammate-memory-counts" className="text-[12px] text-fg-3">{counts}</span>
+        )} />
+      <ToggleRow
+        id="teammate-review"
+        label="Learn from chats"
+        checked={on && form.review !== false}
+        disabled={!on}
+        onChange={set('review')}
+        line="Every few turns, saves what is worth remembering."
+        more={reviewWords(form.provider)} />
+      <ToggleRow
+        id="teammate-history"
+        label="Keep history"
+        checked={form.history !== false}
+        onChange={set('history')}
+        line="Conn's own searchable copy of every chat."
+        more="Nothing is lost when an agent cleans up its own history. Off stops new copies; what is kept stays until you delete it." />
     </div>
   );
 }

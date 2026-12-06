@@ -17,7 +17,7 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { PageHead, PageTop } from '@/components/page';
+import { PAGE_COLUMN, PageHead, PageTop } from '@/components/page';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { stripAnsi } from '@/lib/ansi';
 import { canStop, findSelected, LANES, lineOf, placeOf, RECENT_SHOWN } from '@/lib/board';
@@ -508,7 +508,7 @@ export function BoardPage({ chat = null }) {
       <div data-drag className="flex-none">
         <PageTop />
         <PageHead
-          className="mx-auto w-full max-w-[1280px] px-8 pt-2 pb-5"
+          className={cn(PAGE_COLUMN, 'pt-2')}
           title="Board"
           description={`${reach}${st.outside?.ok ? ', plus Claude Code outside Conn' : ''}, by what it needs from you.`}>
           {/* Esc and the rail's Chats close it. */}
@@ -530,7 +530,7 @@ export function BoardPage({ chat = null }) {
           <div
             ref={lanesBox}
             data-slot="board-lanes"
-            className="mx-auto grid min-h-0 w-full max-w-[1280px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
+            className="grid min-h-0 w-full max-w-[1280px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
             {nothing ? (
               <Empty className="col-span-full row-span-full">
                 <EmptyHeader>

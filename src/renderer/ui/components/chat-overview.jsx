@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BotIcon, GitBranchIcon, GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon,
   LayoutListIcon, PanelRightCloseIcon, PanelRightOpenIcon, SquareTerminalIcon,
@@ -27,6 +28,10 @@ import { useWorktrees } from '../shell/worktrees-store';
 const PANEL_REM = 14;
 const MAX_REM = 20;
 const MARGIN_REM = 1;
+// Extra air between the column and the panel, on top of the margin: at 1rem
+// the card sat against the right edge of the user's bubbles and read as part
+// of the conversation.
+const GAP_REM = 1.5;
 const COLLAPSED_KEY = 'conn.overview.collapsed';
 // chat-outline.jsx listens for the same name.
 const COLUMN_MOVED = 'conn:chat-column-moved';
@@ -92,10 +97,10 @@ function useFits(anchor) {
       const free = Math.max(0, room - column.offsetWidth);
       // What sits right of the box inside the root, a scrollbar for one.
       const beyond = Math.max(0, root.getBoundingClientRect().right - box.getBoundingClientRect().right);
-      const need = (PANEL_REM + 2 * MARGIN_REM) * rem - beyond;
+      const need = (PANEL_REM + 2 * MARGIN_REM + GAP_REM) * rem - beyond;
       if (free < need) { setFit({ fits: false, width: 0, shift: 0 }); return; }
       const right = Math.max(need, free / 2);
-      const width = Math.round(Math.min(right + beyond - 2 * MARGIN_REM * rem, MAX_REM * rem));
+      const width = Math.round(Math.min(right + beyond - (2 * MARGIN_REM + GAP_REM) * rem, MAX_REM * rem));
       // How far left of centre the column has to sit.
       setFit({ fits: true, width, shift: Math.round(right - free / 2) });
     };
@@ -415,11 +420,40 @@ export function ChatOverview({ agent }) {
 
   const mode = modeOf({ fits, collapsed });
   useColumnSeat(anchor, mode === 'panel' ? shift : 0);
+  /* Folded, the overview is a button in the chat's header (App.jsx and the
+     Board's sheet head leave a [data-overview-slot] for it), never in the
+     transcript's corner, where it sat on the first bubble. Without a slot it
+     keeps the corner. */
+  const [slot, setSlot] = useState(null);
+  useLayoutEffect(() => {
+    setSlot(anchor.current?.parentElement?.querySelector('[data-overview-slot]') || null);
+  }, []);
   const asPanel = (
     <Button variant="ghost" size="icon-xs" aria-label="Show as panel" title="Show as panel" className="text-muted-foreground"
       onClick={() => { collapse(false); setOpen(false); }}>
       <PanelRightOpenIcon />
     </Button>
+  );
+
+  const folded = (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          data-slot="overview-button"
+          variant="ghost"
+          size={slot ? 'icon-xs' : 'icon-sm'}
+          aria-label="Chat overview"
+          title="Chat overview"
+          className="text-muted-foreground">
+          <LayoutListIcon />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-72 max-h-[min(var(--radix-popover-content-available-height),32rem)] overflow-y-auto rounded-xl p-1">
+        <OverviewContent sections={sections} action={collapsed && fits ? asPanel : undefined} onAct={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
   );
 
   return (
@@ -440,26 +474,7 @@ export function ChatOverview({ agent }) {
               <PanelRightCloseIcon />
             </Button>
           } />
-      ) : (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              data-slot="overview-button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Chat overview"
-              title="Chat overview"
-              className="text-muted-foreground">
-              <LayoutListIcon />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            className="w-72 max-h-[min(var(--radix-popover-content-available-height),32rem)] overflow-y-auto rounded-xl p-1">
-            <OverviewContent sections={sections} action={collapsed && fits ? asPanel : undefined} onAct={() => setOpen(false)} />
-          </PopoverContent>
-        </Popover>
-      )}
+      ) : slot ? createPortal(folded, slot) : folded}
     </div>
   );
 }

@@ -5,6 +5,7 @@
    in the corner when its last run failed. The ring classes live in index.css
    (.tm-ring) because the turning arc needs a registered custom property. */
 import { colorOf, hexOf, initials, markOf } from '../../../shared/teammate.js';
+import { CrownIcon } from 'lucide-react';
 import { ProviderLogo } from '@/components/provider-logo';
 import { cn } from '@/lib/utils';
 
@@ -89,12 +90,17 @@ export function hslTriple(hex) {
 }
 
 /* The teammate's colour as the chat's brand: what reads --primary or --ring
-   under it (the send button, focus rings) takes the teammate's colour. */
+   under it (the send button, focus rings) takes the teammate's colour, and so
+   does whatever is "on" (switches, the selected tile, meters), which is info
+   blue outside a teammate's surfaces. */
 export function tintStyle(teammate) {
   if (!teammate) return undefined;
   const hex = hexOf(colorOf(teammate.color, teammate.id));
   const on = onColor(hex);
-  return { '--tm': hslTriple(hex), '--on-tm': on, '--primary': 'var(--tm)', '--primary-foreground': on, '--ring': 'var(--tm)' };
+  return {
+    '--tm': hslTriple(hex), '--on-tm': on, '--primary': 'var(--tm)', '--primary-foreground': on, '--ring': 'var(--tm)',
+    '--switch-on': 'var(--tm)',
+  };
 }
 
 /* Text on a teammate's colour: white, except on the light ones (amber, lime),
@@ -127,8 +133,11 @@ function StateMarks({ state, computer }) {
 }
 
 /* `computer` marks a teammate whose computer is awake with a faint ring on
-   the same track the working arc turns on, so the corner stays free. */
-export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, className }) {
+   the same track the working arc turns on, so the corner stays free.
+   `lead` puts a small crown on the top corner, opposite the failed dot: in
+   the list the Lead chip would take the room the name needs, so the face
+   carries it instead. */
+export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, className }) {
   const hex = hexOf(colorOf(teammate?.color, teammate?.id || teammate?.name));
   const mark = markOf(teammate?.mark, teammate?.id || teammate?.name);
   const letters = mark === 'initials' ? initials(teammate?.name) : null;
@@ -146,6 +155,14 @@ export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer =
         <MarkGlyph mark={mark} className="size-[58%] drop-shadow-[0_1px_0_rgba(0,0,0,0.12)]" />
       )}
       <StateMarks state={state} computer={computer} />
+      {lead && (
+        <span
+          data-slot="lead-badge"
+          className="absolute -top-[4px] -right-[4px] grid place-items-center rounded-full bg-sheet text-fg-2 shadow-[0_1px_2px_rgb(0_0_0/.25)] ring-2 ring-sidebar"
+          style={{ width: Math.max(14, Math.round(size * 0.4)), height: Math.max(14, Math.round(size * 0.4)) }}>
+          <CrownIcon className="size-[62%]" strokeWidth={2.2} />
+        </span>
+      )}
     </span>
   );
 }
@@ -165,14 +182,16 @@ export function ProviderTile({ provider, size = 28, state = 'idle', className })
   );
 }
 
-/* "Lead": the teammate that plans the work and hands it out, said beside its
-   role chip in the list and on its Profile. A role, not a rank: it approves
-   nothing for anyone. */
+/* "Lead": the teammate that plans the work and hands it out, said on its
+   Profile (the list says it with the crown on the face). A role, not a rank:
+   it approves nothing for anyone, so the chip is neutral rather than the
+   brand's orange, which beside amber "needs you" read as an alarm. */
 export function LeadChip({ className }) {
   return (
     <span
       data-slot="lead-chip"
-      className={cn('inline-flex h-[18px] shrink-0 items-center rounded-full border border-brand/35 bg-brand/10 px-1.5 text-[11px] text-fg-2', className)}>
+      className={cn('inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full border border-line px-1.5 text-[11px] text-fg-2', className)}>
+      <CrownIcon className="size-3" />
       Lead
     </span>
   );

@@ -11,6 +11,7 @@ import {
   openTab, projectDirs, revealTab, setTabTitle, showPanel, subscribeTabs, tabsOf,
 } from './ui/shell/tabs-store.js';
 import { activeKey, activeProject, liveKeys, subscribeRail } from './ui/shell/rail-store.js';
+import { teammateById, teammatesState } from './ui/shell/teammates-store.js';
 import { DEFAULT_ACCENT, accentOf, hslTriple } from '../shared/accents.js';
 import { chordSteals, findBinding, inTerminal, setOverrides } from './ui/lib/keys.js';
 import { openLink, wantsExternal } from './ui/lib/links.js';
@@ -917,10 +918,11 @@ export function runCommand(name, arg) {
     case 'newChat': return window.connRail?.newChat?.();
     case 'hideRight': return hideRight();
     // The chat header's panel toggle: put the column away, or bring it back on
-    // the tab it had, a preview when it has never had one.
+    // the tab it had. A chat that has never had one opens on the teammate's
+    // Profile when it is a teammate's (whose column it is), else a preview.
     case 'sidePanel':
       if (state.rightOpen) return hideRight();
-      return showRight(activeKind(state.focused) || 'browser');
+      return showRight(activeKind(state.focused) || (teammateById(teammatesState().active) ? 'teammate' : 'browser'));
     case 'newChatNoFolder': return window.conn.project.info().then((i) => window.connChat?.newChat(i.chats));
     case 'exportChat': return window.connChat?.exportChat?.();
     case 'copyLastReply': return window.connChat?.copyLastReply?.();
