@@ -221,7 +221,11 @@ browser, wired in already: no MCP config, no restart, no setup step.
   is closed first.
 - **Mark up a picture**: click an attached image to draw on it with **Pen** or **Box** before you
   send. The marks are saved into the file the agent gets. **Clear** brings back the original.
-- **Model**: with nothing picked, a chat runs your account's default model. Only a model you pick in
+- **Model**: with nothing picked, a Claude chat sends no model override and runs your account's
+  default, including the first message after launch. The picker reads **Default**, then
+  **Default (Sonnet 5.5)** or the default the CLI reports. An old, unflagged Opus setting is kept
+  until you choose **Keep Opus** or **Use default** in the one-time notice, shown only when the
+  account default differs. Only a model you pick in
   the picker is remembered.
 - **Tool calls** collapse to one line each. Click one to see its input and result, including
   screenshots inline.

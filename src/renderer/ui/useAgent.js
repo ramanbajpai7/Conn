@@ -886,7 +886,7 @@ export function useAgent() {
       }
     }));
 
-    offs.push(conn().agent.onReady(({ chat, sessionId, model: m, mode: sessionMode, provider: on }) => {
+    offs.push(conn().agent.onReady(({ chat, sessionId, model: m, modelChoice, mode: sessionMode, provider: on }) => {
       if (!chat) return;
       const unsent = chatsRef.current.find((c) => c.key === chat && !headOf(c) && (!on || c.provider === on));
       if (sessionId && unsent) moveDraft(ownedStorageKey(chatsRef.current, unsent), sessionId);
@@ -903,7 +903,8 @@ export function useAgent() {
         // Which model the window size and the prices are read against.
         usage: m ? { ...c.usage, model: m } : c.usage,
       }));
-      if (m) setModel((cur) => shownModel(cur, m, chat === activeRef.current));
+      if (modelChoice && chat === activeRef.current) setModel(modelChoice);
+      else if (m) setModel((cur) => shownModel(cur, m, chat === activeRef.current));
       window.connRail?.refresh();
     }));
 
@@ -1060,8 +1061,34 @@ export function useAgent() {
   // The model list comes from the driver cache, not from a live session: asking
   // the SDK would spawn the agent binary just to draw a dropdown.
   useEffect(() => {
+    let noticeShown = false;
+    let checking = false;
+    const checkNotice = async () => {
+      if (noticeShown || checking || !conn().agent.defaultModelNotice) return;
+      checking = true;
+      try {
+        const notice = await conn().agent.defaultModelNotice();
+        if (!notice || noticeShown) return;
+        noticeShown = true;
+        const answer = async (keep) => {
+          const result = await conn().agent.resolveDefaultModel(keep);
+          if (result?.stale || keep) return;
+          const chat = chatsRef.current.find((c) => c.key === activeRef.current);
+          if (chat?.teammate || (chat?.provider && chat.provider !== 'claude')) return;
+          const res = await conn().agent.setModel(activeRef.current, 'default', 'claude');
+          setModel(res.model);
+          if (res.models) setModels(res.models);
+          setLongContext({ on: !!res.long, capable: !!res.longCapable });
+        };
+        toast(`You're on ${notice.name}. Your account default is ${notice.defaultName}.`, null, [
+          { label: 'Keep Opus', run: () => answer(true).catch((e) => toast('Could not save that choice', e.message)) },
+          { label: 'Use default', primary: true, run: () => answer(false).catch((e) => toast('Could not change the model', e.message)) },
+        ], { duration: Infinity });
+      } finally { checking = false; }
+    };
     const apply = (d) => {
       if (!d) return;
+      checkNotice().catch(() => {});
       setDriver({
         installed: d.installed, version: d.version, message: d.message,
         endpoint: d.endpoint, binaryPath: d.binaryPath || null,

@@ -267,7 +267,7 @@ function listedValue(models, id) {
   // row that resolves to the same model is the better answer for the label.
   if (models.some((m) => m.value === id && !m.custom)) return id;
   const long = id.endsWith(LONG);
-  const resolves = models.filter((m) => !m.custom && m.resolved === shortOf(id));
+  const resolves = models.filter((m) => !m.custom && m.value !== 'default' && m.resolved === shortOf(id));
   const resolved = resolves.find((m) => m.value.endsWith(LONG) === long) || resolves[0];
   if (resolved) return resolved.value;
   const parts = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(id);
@@ -292,7 +292,7 @@ function prettyModelId(id) {
 }
 
 function ModelPicker({ agent, settings }) {
-  const current = useMemo(() => listedValue(agent.models, agent.model), [agent.models, agent.model]);
+  const current = useMemo(() => listedValue(agent.models, agent.model || (agent.provider === 'claude' ? 'default' : '')), [agent.models, agent.model, agent.provider]);
   const groups = useMemo(
     () => byProvider(agent.models, agent.providers, settings, current),
     [agent.models, agent.providers, settings, current],
@@ -309,7 +309,7 @@ function ModelPicker({ agent, settings }) {
   const row = agent.models.find((m) => m.value === current && m.provider === agent.provider)
     || agent.models.find((m) => m.value === current);
   const label = [
-    row && !row.custom ? cleanModelName(row) : prettyModelId(current) || 'Pick a model',
+    row && !row.custom ? cleanModelName(row) : current === 'default' ? 'Default' : prettyModelId(current) || 'Pick a model',
     agent.effort && effortLabel(agent.effort),
     capable && (long ? '1M' : '200K'),
   ].filter(Boolean).join(' · ');

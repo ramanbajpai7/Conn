@@ -242,6 +242,8 @@ contextBridge.exposeInMainWorld('conn', {
     mode: (chat, mode) => ipcRenderer.invoke('agent:mode', { chat, mode }),
     prefs: (chat, prefs) => ipcRenderer.invoke('agent:prefs', { chat, ...prefs }),
     models: (chat, provider) => ipcRenderer.invoke('agent:models', { chat, provider }),
+    defaultModelNotice: () => ipcRenderer.invoke('agent:defaultModelNotice'),
+    resolveDefaultModel: (keep) => ipcRenderer.invoke('agent:resolveDefaultModel', { keep: !!keep }),
     // `provider` is the CLI the model was picked under: two can share a name.
     setModel: (chat, model, provider) => ipcRenderer.invoke('agent:setModel', { chat, model, provider }),
     // Only what the chat will start its next session on, whatever is running.
