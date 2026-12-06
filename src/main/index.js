@@ -569,8 +569,7 @@ async function transcriptForPhone(dir, id, provider) {
   return { id, messages: phoneMessages(read && read.messages, acpMessage(row?.id || owners.get(id))) };
 }
 
-// A pick made in the picker. Claude's is marked as one, so the clearing
-// below can tell it from a model an older release saved by itself.
+// A pick made in the picker, distinguished from an older automatic choice.
 const rememberModel = (p, model) => {
   const key = rowOf(p)?.modelKey;
   if (key) settings.patch({ agent: { [key]: model || '', ...(p === 'claude' ? { modelPicked: !!model } : {}) } });
@@ -605,31 +604,24 @@ function providerStates() {
   });
 }
 
-// Nothing picked. Passing no model does not mean "no opinion": the CLI runs
-// whatever the account defaults to, and the picker meanwhile says "Pick a
-// model". Two different answers to the same question. Land on the first model
-// the driver lists, which is the account's default when the CLI says what that
-// is, so the label and the session agree from the first message on. It is not
-// written down: saved, it would outlive a change of the account's default and
-// read as a pick nobody made.
+// With no Claude pick, omit the model and let the CLI choose its account
+// default. A stale catalogue must never choose a model for the person.
 function modelFor(p) {
+  if (p === 'claude') return chosenModels[p] === 'default' ? null : chosenModels[p] || null;
   return chosenModels[p] || driverFor(p)?.current({ refresh: false }).models[0]?.value || null;
 }
 
-/* Releases before this one saved the first model listed (opus on today's
-   CLIs) on every launch, so nearly everyone has one saved that they never
-   picked, and it pinned their chats to it rather than to the account's
-   default. Once, a saved Claude model that is exactly what that code would
-   have saved, with no pick behind it, is cleared. At the first launch the
-   driver's cache is still the list that code read, in the order it read it.
-   With no list to compare against, it waits for a launch that has one. */
-function clearAutoModel() {
+// Old unflagged Opus settings can be real picks. Ask rather than clear them.
+function defaultModelNotice() {
   const agent = settings.get('agent');
-  if (agent.modelPicked || agent.autoModelCleared) return;
-  const first = rowOf('claude')?.driver.current({ refresh: false }).models[0]?.value;
-  if (!first) return;
-  if (chosenModels.claude === first) chosenModels.claude = null;
-  settings.patch({ agent: { model: chosenModels.claude || '', autoModelCleared: true } });
+  const saved = chosenModels.claude;
+  if (agent.modelPicked || agent.defaultModelAcknowledged || !/^(?:claude-)?opus(?:$|[-\[])/.test(saved || '')) return null;
+  const models = rowOf('claude')?.driver.current({ refresh: false }).models || [];
+  const alias = models.find((m) => m.value === 'default');
+  if (!alias?.defaultValue || !alias.defaultName || alias.defaultValue === saved) return null;
+  const picked = models.find((m) => m.value === saved);
+  if (picked?.resolved && picked.resolved === alias.resolved && isLong(saved) === isLong(alias.defaultValue)) return null;
+  return { model: saved, name: picked?.displayName || saved, defaultName: alias.defaultName };
 }
 
 // The same question for whichever CLI the picker is pointed at.
@@ -1590,7 +1582,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     skills: skillsOn ? { save: skillsSave } : null,
     github: !!githubAccess,
     ...(plugin && { plugins: [plugin] }),
-    model: prefs.model,
+    model: runs === 'claude' && prefs.model === 'default' ? null : prefs.model,
     mode: prefs.mode,
     effort: prefs.effort || undefined,
     cwd,
@@ -1693,8 +1685,10 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   agent.on('ready', (r) => {
     // A session on a CLI the chat has since left says nothing about the
     // model the chat is on now. The window drops its id for the same reason.
-    if (r?.model && chatPrefs.providerOf(chat, runs) === runs) chatPrefs.setModel(chat, r.model);
-    send('agent:ready', { ...r, chat, provider: runs });
+    if (runs !== 'claude' && r?.model && chatPrefs.providerOf(chat, runs) === runs) chatPrefs.setModel(chat, r.model);
+    send('agent:ready', { ...r, chat, provider: runs,
+      ...(runs === 'claude' ? { modelChoice: chatPrefs.modelOf(chat, modelFor(runs)) || 'default' } : {}),
+    });
     // A running session knows the account's real entitlements; the catalogue in
     // driver.js can only infer them from a version number.
     if (runs === 'claude') agent.models().then((m) => row.driver.learn(m)).catch(() => {});
@@ -3409,10 +3403,10 @@ function registerIpc() {
     }
     const d = { ...activeDriver().current({ refresh: false }), models: allModels() };
     const runs = chat ? chatPrefs.providerOf(chat, isProviderId(hint) ? hint : provider) : provider;
-    const fallback = modelFor(runs) || anySession()?.model || '';
+    const fallback = runs === 'claude' ? modelFor(runs) : modelFor(runs) || anySession()?.model || '';
     const current = (chat
-      ? chatPrefs.modelOf(chat, sessions.get(chat)?.model || fallback)
-      : settleModel() || anySession()?.model || '') || '';
+      ? chatPrefs.modelOf(chat, runs === 'claude' ? fallback : sessions.get(chat)?.model || fallback)
+      : runs === 'claude' ? fallback : settleModel() || anySession()?.model || '') || (runs === 'claude' ? 'default' : '');
     // A name pinned against a proxy is not always one this app can see. Keep it
     // on the list rather than move someone to a different model without saying so.
     // A session reports the id its alias resolved to (claude-opus-5-5 for
@@ -3449,6 +3443,14 @@ function registerIpc() {
   // Resolves with what it sent on 'agent:driver', so the button's spinner has
   // something to await.
   ipcMain.handle('agent:recheck', (_e, { force } = {}) => recheckAgents({ force: !!force }));
+  ipcMain.handle('agent:defaultModelNotice', () => defaultModelNotice());
+  ipcMain.handle('agent:resolveDefaultModel', (_e, { keep } = {}) => {
+    const notice = defaultModelNotice();
+    if (!notice) return { stale: true };
+    if (!keep) chosenModels.claude = null;
+    settings.patch({ agent: { model: chosenModels.claude || '', modelPicked: !!keep, defaultModelAcknowledged: true } });
+    return { model: keep ? notice.model : 'default' };
+  });
 
   /* Effort has no live setter: the SDK takes it when a session starts and there
      is no equivalent of setModel for it. So this chat's idle session is stopped
@@ -3495,13 +3497,14 @@ function registerIpc() {
   });
   ipcMain.handle('agent:setModel', async (_e, { chat, model, provider: picked }) => {
     const key = chat || activeChat.chat;
-    const next = model || null;
+    const choice = model || null;
     // Picking a codex model while claude is running is how someone switches
     // CLI. Doing it here rather than behind a separate control is the whole
     // point of one list: the model is the choice, the CLI follows it. The
     // picker says which CLI, because two can offer the same name; looking it
     // up by name is only for a caller that did not say.
-    const nextProvider = isProviderId(picked) ? picked : next ? providerOf(next) : null;
+    const nextProvider = isProviderId(picked) ? picked : choice ? providerOf(choice) : null;
+    const next = nextProvider === 'claude' && choice === 'default' ? null : choice;
     const had = chatPrefs.providerOf(key, provider);
     const live = sessions.get(key);
     if (live && !live.closed && nextProvider && nextProvider !== had) {
@@ -3513,9 +3516,9 @@ function registerIpc() {
     // The CLI this call is about, fixed now: two picks in quick succession each
     // await applyProvider, and the global moves under the first while it waits.
     const runs = nextProvider || had;
-    if (next) await applyProvider(runs);
+    if (nextProvider) await applyProvider(runs);
     chatPrefs.setModel(key, next);
-    if (next) chatPrefs.setProvider(key, runs);
+    if (nextProvider) chatPrefs.setProvider(key, runs);
     chosenModels[runs] = next;
     rememberModel(runs, next);
     if (runs === 'claude' && next) rowOf('claude').driver.remember(next);
@@ -3527,7 +3530,7 @@ function registerIpc() {
     // The window pills are a property of the name, not a setting on the session,
     // and a codex model has no long twin. Without these the pill keeps whatever
     // the last claude model made it say and offers 1M on a model that has none.
-    return { model: next, provider: runs, models: allModels(), long: isLong(next), longCapable: hasLong(next) };
+    return { model: runs === 'claude' && !next ? 'default' : next, provider: runs, models: allModels(), long: isLong(next), longCapable: hasLong(next) };
   });
   // A switch the window took back after main had moved the chat on. Only the
   // chat's own record changes: a turn may be running, and the next session
@@ -4771,7 +4774,6 @@ app.whenReady().then(async () => {
   registry = createRegistry({ cacheDir: app.getPath('userData'), settings });
   for (const row of registry.all()) chosenModels[row.id] = settings.get('agent')[row.modelKey] || null;
   if (chosenModels.claude === 'default') chosenModels.claude = null;
-  clearAutoModel();
   shellEnv.ready().then(() => applyBinaries()).catch(() => {});
   // Containers a Conn that was killed left running, found by this Conn's own
   // owner label: nothing is in use yet, so every one of them is a leftover.

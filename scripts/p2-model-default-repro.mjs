@@ -1,11 +1,8 @@
 /* With no model picked, a chat runs the account's default, as the claude CLI
    does on its own. Two things kept that from reaching people:
 
-   - Every launch saved the first model listed as if it had been picked, so
-     nearly everyone has `opus` saved and it loads as their choice. Picks the
-     app makes are no longer saved; only one made in the picker is, and it is
-     marked as such. Once, a saved Claude model that is exactly what the old
-     code would have picked, with no such mark, is cleared.
+   - Keep the CLI default alias in the cache and leave ambiguous old Opus
+     choices alone until the user answers the migration notice.
    - The default is matched by the id the CLI says it resolves to, so a
      default that is the 1M-context variant lands on that variant.
 
@@ -41,12 +38,14 @@ const cases = [
   ['default-by-its-id', 'claude-sonnet-5', [row('default', 'Default (recommended)', 'Sonnet 5 · Efficient', 'claude-sonnet-5'), row('opus', 'Opus 5.5', 'x'), row('sonnet', 'Sonnet 5.5', 'y'), row('claude-sonnet-5', 'Sonnet 5', 'Efficient for routine tasks')]],
   ['rows-carry-their-ids', 'sonnet', [row('default', 'Default (recommended)', 'Recommended', 'claude-sonnet-5-5'), row('opus', 'Opus', 'x', 'claude-opus-5-5'), row('sonnet', 'Sonnet', 'y', 'claude-sonnet-5-5')]],
   ['unknown-default-keeps-the-order', 'opus', [row('default', 'Default', 'Mythos 9 · ?'), row('opus', 'Opus 5.5', 'x'), row('sonnet', 'Sonnet 5.5', 'y')]],
+  ['default-in-description', 'opus[1m]', [row('default', 'Default', 'Use the default model (currently Opus 4.8 (1M context)) · Recommended'), row('opus', 'Opus 4.8', 'For complex work · Cost'), row('opus[1m]', 'Opus 4.8 (1M context)', 'For long sessions · Cost')]],
 ];
 for (const [name, want, models] of cases) {
   const d = new Driver({ cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), 'pick-')) });
   d.learn(models);
   const got = d.current({ refresh: false }).models.map((m) => m.value);
-  check(`first-model-${name}`, got[0] === want, got.join(' '));
+  check(`default-row-${name}`, got[0] === 'default' && got[1] === want, got.join(' '));
+  fs.rmSync(path.dirname(path.dirname(d.file)), { recursive: true, force: true });
 }
 
 // --- the saved model, across a launch ---------------------------------------------
@@ -111,13 +110,14 @@ async function launch(agentSettings, act) {
   }
 }
 
+if (!process.argv.includes('--plain')) {
 await launch({ model: 'opus' }, async ({ run, settings }) => {
   const saved = settings();
   const { current, models } = await run("window.conn.agent.models().then((r) => ({ current: r.current, models: r.models.filter((m) => m.provider === 'claude').map((m) => m.value) }))");
   console.log(`saved opus with no pick: settings ${J(saved)}, picker current ${current}, first listed ${models[0]}`);
-  check('auto-saved-opus-is-cleared', saved.model === '', J(saved));
-  check('the-clean-up-runs-once', saved.autoModelCleared === true, J(saved));
-  check('the-chat-runs-what-is-listed-first', current === models[0], `${current} vs ${models[0]}`);
+  check('ambiguous-opus-is-not-cleared', saved.model === 'opus', J(saved));
+  check('no-silent-clean-up-is-recorded', !saved.autoModelCleared, J(saved));
+  check('the-saved-model-stays-until-the-person-decides', current === 'opus', `${current} vs ${models[0]}`);
 });
 
 await launch({ model: 'opus', modelPicked: true }, async ({ run, settings }) => {
@@ -131,6 +131,7 @@ await launch({}, async ({ run, settings }) => {
   await run('window.conn.agent.models()');
   check('nothing-picked-saves-nothing', !settings().model, J(settings()));
 });
+}
 
 if (failures.length) {
   console.log(`\n${failures.length} FAIL(s): ${failures.join(', ')}`);

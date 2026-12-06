@@ -249,26 +249,23 @@ async function probeModels(base, token) {
   }
 }
 
-// `default` is not a model. The CLI lists it as one, resolves it to whatever
-// the account happens to default to, and it arrives first, so the picker shows
-// it at the top of the list reading as a real choice. Picking it sends
-// --model default and the account decides, which is the one thing this picker
-// exists to stop. Drop it and let the models it stands for speak for
-// themselves. Applied on the way out too, so a cache written before this still
-// cannot serve it.
+// Keep the CLI's default alias, including in the cache. It labels an unpicked
+// chat without guessing a model from the order of an old catalogue.
 const ALIAS = 'default';
-//
-// What the alias stood for still matters, though: with nothing picked, the
-// first model here is the one every chat runs on. The CLI on its own runs the
-// account's default, so that model goes first. Taking whatever happened to be
-// listed first instead could put an account whose default is Sonnet on Opus,
-// and spend its usage several times faster than the same work in the CLI.
+const defaultName = (alias) => /((?:opus|sonnet|haiku|fable)\s+\d+(?:\.\d+)?)/i.exec(alias.description || '')?.[1] || versioned(alias);
 const pickable = (models) => {
   const list = (models || []).filter((m) => m && m.value);
   const rest = list.filter((m) => m.value !== ALIAS);
   const alias = list.find((m) => m.value === ALIAS);
   const first = alias && standsFor(alias, rest);
-  return first ? [first, ...rest.filter((m) => m.value !== first.value)] : rest;
+  if (!alias) return rest;
+  const firstName = first && (/^(?:opus|sonnet|haiku|fable)\s+\d/i.test(first.displayName || '')
+    ? first.displayName : versioned(first) || first.displayName);
+  const name = alias.defaultName || (firstName && `${firstName.replace(SUFFIX, '')}${isLong(first.value) ? SUFFIX : ''}`) || defaultName(alias);
+  return [{ ...alias, displayName: name ? `Default (${name})` : 'Default',
+    ...(name ? { defaultName: name } : {}),
+    ...(alias.defaultValue || first ? { defaultValue: alias.defaultValue || first.value } : {}),
+  }, ...(first ? [first, ...rest.filter((m) => m.value !== first.value)] : rest)];
 };
 
 /* The row the alias stands for. The id it resolves to says exactly, the
@@ -277,13 +274,15 @@ const pickable = (models) => {
    window lands on the long twin, which withVariants lists either way. */
 function standsFor(alias, rows) {
   const id = alias.resolvedModel || '';
-  const named = versioned(alias);
+  const named = (alias.defaultName || defaultName(alias) || '').replace(SUFFIX, '');
   const found = [
+    (m) => alias.defaultValue && m.value === alias.defaultValue,
     (m) => id && (m.resolvedModel === id || m.value === id),
     (m) => id && (m.resolvedModel === withoutLong(id) || m.value === withoutLong(id)),
-    (m) => named && (versioned(m) || m.displayName) === named,
+    (m) => named && (versioned(m) === named || m.displayName?.replace(SUFFIX, '') === named),
   ].reduce((hit, test) => hit || rows.find(test), null);
-  if (!found || !isLong(id) || isLong(found.value) || !hasLong(found.value)) return found;
+  const long = isLong(id) || /1M context/i.test(alias.description || alias.defaultName || '');
+  if (!found || !long || isLong(found.value) || !hasLong(found.value)) return found;
   return rows.find((m) => m.value === withLong(found.value)) || { ...found, value: withLong(found.value) };
 }
 
@@ -297,7 +296,8 @@ const blurb = (m) => /·\s*([^·]+)/.exec(m.description || '')?.[1].trim() || nu
 
 const clean = (models) => pickable(models).map((m) => ({
   value: m.value,
-  displayName: versioned(m) || m.displayName || m.value,
+  displayName: m.value === ALIAS ? m.displayName : versioned(m) || m.displayName || m.value,
+  ...(m.defaultName ? { defaultName: m.defaultName, defaultValue: m.defaultValue } : {}),
   ...(blurb(m) ? { blurb: blurb(m) } : {}),
   ...(m.resolvedModel ? { resolved: withoutLong(m.resolvedModel) } : {}),
   ...(m.supportsEffort === undefined ? {} : { supportsEffort: !!m.supportsEffort }),
@@ -390,7 +390,9 @@ class Driver {
           : `Checking which models ${ep} serves…`,
       };
     }
-    return { ...this.snapshot, models: withCustom(withVariants(pickable(this.snapshot.models)), this.#custom(ep)) };
+    const rows = pickable(this.snapshot.models);
+    if (ep === 'anthropic' && !rows.some((m) => m.value === ALIAS)) rows.unshift({ value: ALIAS, displayName: 'Default' });
+    return { ...this.snapshot, models: withCustom(withVariants(rows), this.#custom(ep)) };
   }
 
   // Answers with what the picker should show, hand-typed names included, since
