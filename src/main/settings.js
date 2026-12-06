@@ -131,6 +131,9 @@ const DEFAULTS = {
     done: false,
     step: 0,
     version: 1,
+    // The teammate setup made, so the steps after it (and a resume) are about
+    // that one rather than making another.
+    teammate: '',
   },
   skills: {
     on: true,

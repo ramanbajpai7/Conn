@@ -28,6 +28,8 @@ import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
 import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
+import { TemplateGallery } from '@/components/teammate-templates';
+import { freeName } from '../../../shared/teammate-templates.js';
 import { TeammateBot } from '@/components/teammate-bot';
 import { cn } from '@/lib/utils';
 import {
@@ -95,6 +97,25 @@ function EditorDialog({ editing }) {
     if (editing) return { ...editing, color: colorOf(editing.color, editing.id), mark: markOf(editing.mark, editing.id) };
     return { ...blank(), ...firstFree(teammatesState().list) };
   });
+  // A new teammate opens on the template gallery (audit item 14); a pick
+  // fills the form, Blank keeps it empty.
+  const [picking, setPicking] = useState(!editing);
+  const pick = (t) => {
+    const list = teammatesState().list;
+    if (t.id !== 'blank') {
+      const taken = (k, v) => list.some((m) => m[k] === v);
+      setForm((f) => ({
+        ...f,
+        name: freeName(t, list.map((m) => m.name)),
+        role: t.role,
+        color: t.color && !taken('color', t.color) ? t.color : f.color,
+        mark: t.mark && !taken('mark', t.mark) ? t.mark : f.mark,
+        instructions: t.instructions,
+        lead: !!t.lead && !list.some((m) => m.lead),
+      }));
+    }
+    setPicking(false);
+  };
   // The mark to go back to when Initials is switched off again.
   const [lastMark, setLastMark] = useState(() => (form.mark && form.mark !== 'initials' ? form.mark : MARKS[0]));
   const [catalog, setCatalog] = useState({ providers: [], models: [] });
@@ -195,6 +216,17 @@ function EditorDialog({ editing }) {
       <DialogContent
         style={tintStyle({ id: editing?.id, color: form.color })}
         className="flex max-h-[calc(100vh-48px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[660px]">
+        {picking ? (
+          <div data-slot="teammate-gallery" className="flex min-h-0 flex-1 flex-col">
+            <DialogHeader className="flex-none px-6 pt-5 pb-4">
+              <DialogTitle>New teammate</DialogTitle>
+              <DialogDescription>Start from a role, or from nothing. You can change everything before adding it.</DialogDescription>
+            </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+              <TemplateGallery onPick={pick} />
+            </div>
+          </div>
+        ) : (
         <form onSubmit={save} className="flex min-h-0 flex-1 flex-col" noValidate>
           <DialogHeader className="flex-none px-6 pt-5 pb-4">
             <DialogTitle>{editing ? `Edit ${editing.name}` : 'New teammate'}</DialogTitle>
@@ -437,6 +469,7 @@ function EditorDialog({ editing }) {
             </Button>
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

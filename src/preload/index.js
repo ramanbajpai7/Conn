@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('conn', {
   // First-run setup (specs/08-onboarding.md).
   onboarding: {
     recentRepos: () => ipcRenderer.invoke('onboarding:recentRepos'),
+    ownFolder: (name) => ipcRenderer.invoke('onboarding:ownFolder', { name }),
   },
   project: {
     info: () => ipcRenderer.invoke('project:info'),

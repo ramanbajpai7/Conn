@@ -8,30 +8,36 @@
    kept in settings, so quitting half way resumes there with nothing lost.
    Enter continues, Alt+Left goes back; Esc does nothing, so setup is never
    dropped by a stray key. Skip setup asks once. */
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeftIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { TeammateBot } from '@/components/teammate-bot';
+import { TeammateAvatar } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { useSettings } from '../../useSettings.js';
-import { openEditor } from '../../shell/teammates-store.js';
+import { getTeammatesVersion, openEditor, subscribeTeammates } from '../../shell/teammates-store.js';
 import { runCommand } from '../../../app.js';
 import { AgentStep, FoldersStep, LookStep, ReadyStep, WelcomeStep } from './onboarding-steps';
+import { PowersStep, TeammateStep, setupTeammate } from './onboarding-teammate';
 
 const FooterCtx = createContext(null);
 
 /* The step's own footer: Back, an optional Skip, and Continue, which runs the
    step's save first. Continue is also what Enter presses. */
-function Footer({ continueLabel = 'Continue', canContinue = true, onContinue, skippable = false, first = false, last = false }) {
+function Footer({
+  continueLabel = 'Continue', canContinue = true, onContinue, skippable = false, skipLabel = 'Skip', first = false, last = false,
+  doneLabel = 'Add your first teammate', onDone = () => openEditor(),
+}) {
   const { step, go, finish, cont } = useContext(FooterCtx);
+  // A step's save can refuse (a name already taken): it says why and stays.
   const next = async () => {
     if (!canContinue) return;
-    await onContinue?.();
+    if ((await onContinue?.()) === false) return;
     go(step + 1);
   };
-  cont.current = last ? () => finish(() => openEditor()) : next;
+  cont.current = last ? () => finish(onDone) : next;
   return (
     <div className="mt-9 flex items-center gap-2">
       {!first && (
@@ -43,11 +49,11 @@ function Footer({ continueLabel = 'Continue', canContinue = true, onContinue, sk
       {last ? (
         <>
           <Button variant="ghost" data-slot="onboarding-home" className="text-fg-2" onClick={() => finish(() => runCommand('home'))}>Go to Home</Button>
-          <Button data-slot="onboarding-continue" onClick={() => finish(() => openEditor())}>Add your first teammate</Button>
+          <Button data-slot="onboarding-continue" onClick={() => finish(onDone)}>{doneLabel}</Button>
         </>
       ) : (
         <>
-          {skippable && <Button variant="ghost" data-slot="onboarding-skip-step" className="text-fg-3" onClick={() => go(step + 1)}>Skip</Button>}
+          {skippable && <Button variant="ghost" data-slot="onboarding-skip-step" className="text-fg-3" onClick={() => go(step + 1)}>{skipLabel}</Button>}
           <Button data-slot="onboarding-continue" disabled={!canContinue} onClick={next}>{continueLabel}</Button>
         </>
       )}
@@ -60,8 +66,12 @@ const STEPS = [
   { id: 'agent', View: AgentStep },
   { id: 'look', View: LookStep },
   { id: 'folders', View: FoldersStep },
+  { id: 'teammate', View: TeammateStep },
+  // Only with a teammate from this run: skipped when the person had a team.
+  { id: 'powers', View: PowersStep, needsTeammate: true },
   { id: 'ready', View: ReadyStep },
 ];
+const TEAMMATE_STEP = STEPS.findIndex((s) => s.id === 'teammate');
 
 export default function Onboarding() {
   const { settings, set } = useSettings();
@@ -71,25 +81,36 @@ export default function Onboarding() {
   const [guide, setGuideState] = useState({ state: 'idle', cue: 'hop:start' });
   const [skipping, setSkipping] = useState(false);
   const cont = useRef(null);
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
 
   const ob = settings?.onboarding;
   const showing = !!ob && (again || !ob.done);
   const step = Math.min(Math.max(at ?? (again ? 0 : ob?.step || 0), 0), STEPS.length - 1);
 
   useEffect(() => {
-    window.connOnboarding = { open: () => { setAt(0); setAgain(true); } };
+    // A rerun meets a new teammate, or skips; the last run's is left alone.
+    window.connOnboarding = {
+      open: () => {
+        window.conn.settings.set({ onboarding: { teammate: '' } });
+        setAt(0);
+        setAgain(true);
+      },
+    };
     return () => { delete window.connOnboarding; };
   }, []);
 
-
   const go = useCallback((n) => {
-    const next = Math.min(Math.max(n, 0), STEPS.length - 1);
+    let next = Math.min(Math.max(n, 0), STEPS.length - 1);
+    const way = next >= step ? 1 : -1;
+    // Read fresh: the teammate step may have just made one.
+    const mate = setupTeammate(window.conn.settings.snapshot());
+    while (STEPS[next]?.needsTeammate && !mate) next += way;
     setDir(next >= step ? 1 : -1);
     setAt(next);
     // A new step: the guide hops, and lets go of whatever the last one asked.
     // Set here rather than in an effect, which would run after the new step's
     // own effects and undo what they asked of it.
-    setGuideState({ state: 'idle', cue: `hop:${next}` });
+    setGuideState({ state: 'idle', cue: `hop:${next}`, face: null });
     if (!ob?.done) set({ onboarding: { step: next } });
   }, [step, ob?.done, set]);
 
@@ -120,6 +141,10 @@ export default function Onboarding() {
   }, [showing, step, go]);
 
   const setGuide = useCallback((g) => setGuideState((was) => ({ ...was, ...g })), []);
+  /* From the teammate step on, the big bot is the new teammate's: the face
+     being built while it is, then the saved one. */
+  const made = setupTeammate(settings);
+  const face = step >= TEAMMATE_STEP ? (guide.face || made) : null;
 
   if (!showing) return null;
   const { View, id } = STEPS[step];
@@ -163,10 +188,14 @@ export default function Onboarding() {
           </Button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
         <div className="mx-auto flex w-full max-w-[560px] flex-col px-6 pt-[5vh] pb-12">
           <div className="mb-5 flex justify-center">
-            <TeammateBot mark="guide" hex="hsl(var(--brand))" size={120} state={guide.state} cue={guide.cue} lively />
+            {face ? (
+              <TeammateAvatar teammate={face} size={120} cue={guide.cue} lively />
+            ) : (
+              <TeammateBot mark="guide" hex="hsl(var(--brand))" size={120} state={guide.state} cue={guide.cue} lively />
+            )}
           </div>
           <FooterCtx.Provider value={{ step, go, finish, cont }}>
             <div key={id} data-dir={dir > 0 ? 'next' : 'back'} className="onb-step">

@@ -20,6 +20,7 @@ import { ZOOM_STEPS } from '../../../app.js';
 import { ACCENTS, accentHex, accentOf } from '../../../../shared/accents.js';
 import { AGENT_SETUP, loginLine, setupOf } from '../../../../shared/agent-setup.js';
 import { closeProject, onProject, openFolder, project, shortPath } from '../../../project.js';
+import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from '../../shell/teammates-store.js';
 
 export function StepHead({ title, children }) {
   return (
@@ -372,6 +373,10 @@ export function FoldersStep({ Footer }) {
 
 export function ReadyStep({ settings, guide, Footer }) {
   const projects = useSyncExternalStore(onProject, getProjects, getProjects) || [];
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const mate = teammateById(settings.onboarding?.teammate);
+  // Skipped the teammate step with a team already: no "first" teammate.
+  const team = teammatesState().list.length;
   // Done: once the arrival hop has landed, a twirl.
   useEffect(() => {
     const t = setTimeout(() => guide({ cue: `twirl:${Date.now()}` }), 900);
@@ -383,10 +388,17 @@ export function ReadyStep({ settings, guide, Footer }) {
     ['agent', agent ? `${agent.name} runs your teammates` : 'No agent yet: pick one in Settings › Agents', !!agent],
     ['look', `${theme} theme, ${accentOf(settings.appearance.accent).label.toLowerCase()} accent`, true],
     ['folders', projects.length ? `${projects.length} ${projects.length === 1 ? 'folder' : 'folders'} added` : 'No folders yet: add one from the list any time', projects.length > 0],
+    ...(mate ? [['teammate', `${mate.name}${mate.role ? `, ${mate.role.toLowerCase()},` : ''} works in ${shortPath(mate.dir)}`, true]] : []),
   ];
   return (
     <>
-      <StepHead title="You're set up">Next, meet your first teammate: give it a name, a face and a job.</StepHead>
+      {mate ? (
+        <StepHead title={`${mate.name} is ready`}>Say hello and give it a first job. Everything you set here can be changed later.</StepHead>
+      ) : team ? (
+        <StepHead title="You're set up">Your teammates are on Home, ready for work.</StepHead>
+      ) : (
+        <StepHead title="You're set up">Next, meet your first teammate: give it a name, a face and a job.</StepHead>
+      )}
       <ul data-slot="onboarding-summary" className="flex flex-col gap-2">
         {rows.map(([id, line, ok]) => (
           <li key={id} data-summary={id} className="flex items-center gap-3 rounded-[12px] border border-line bg-sheet px-4 py-3 text-[14px]">
@@ -397,7 +409,11 @@ export function ReadyStep({ settings, guide, Footer }) {
           </li>
         ))}
       </ul>
-      <Footer last />
+      {mate ? (
+        <Footer last doneLabel={`Open ${mate.name}'s chat`} onDone={() => window.connChat?.startTeammate?.(mate)} />
+      ) : (
+        <Footer last doneLabel={team ? 'Add a teammate' : undefined} />
+      )}
     </>
   );
 }

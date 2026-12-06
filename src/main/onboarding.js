@@ -45,4 +45,14 @@ async function recentRepos({ home = os.homedir(), limit = 5, depth = 3, budgetMs
   return found.sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
-module.exports = { recentRepos };
+/* A folder of a teammate's own, for a first teammate with no project to work
+   in: ~/Conn/<name>, made if it is not there. The name is cut to what is
+   safe as one folder name on every system. */
+function ownFolder(name, { home = os.homedir() } = {}) {
+  const safe = String(name || '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 64) || 'Teammate';
+  const dir = path.join(home, 'Conn', safe);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+module.exports = { recentRepos, ownFolder };

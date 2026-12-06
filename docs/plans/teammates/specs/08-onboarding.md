@@ -1,6 +1,6 @@
 # 08 — First-run onboarding
 
-Status: settled 2026-12-06. PR 1 (frame and the setup steps) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
+Status: settled 2026-12-06. PR 1 (frame and the setup steps) merged (PR #125); PR 2 (first teammate, what it can do, template gallery) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
 templates) from `docs/plans/ui-pass/audit.md`, PR 4 of that plan.
 
 ## Why
@@ -116,7 +116,11 @@ updating live as the name, colour and body change.
 - **Bot preview:** the big teammate bot at the top reacts as the fields change. It hops when the
   body changes and looks at the name field while you type.
 - **Continue** creates the teammate through the same `teammates.save` the editor uses, with the
-  template's suggested skills attached.
+  template's suggested skills attached. Conn ships no built-in skills yet, so every template's
+  `skills` is empty for now; the field stays for when it does.
+- Once a template is picked the gallery folds to one row of chips, so the face and the form stay
+  on screen. Going back to this step edits the teammate made, never a second one; a rerun of
+  setup clears it and starts from the gallery, with "Skip, I have a team".
 
 ### 6. How it works with you
 
@@ -187,8 +191,11 @@ updating live as the name, colour and body change.
   - `tasks[]`;
   - `routines[]`, each `{ name, prompt, schedule }`.
 
+  `routines[]` comes with part 3, with the routine step.
+
   The words are Conn's own. Not copied from any other product's templates.
-- No new IPC except `onboarding:recentRepos`, the folder suggestions. It lives in main and is
+- No new IPC except `onboarding:recentRepos`, the folder suggestions, and `onboarding:ownFolder`,
+  which makes `~/Conn/<name>` for a teammate with a folder of its own. The folder walk lives in main and is
   capped at depth 3, 5 results and 1.5s. Everything else uses calls that exist today:
   - `settings:set`;
   - `teammates:save` and `teammates:pickFolder`;

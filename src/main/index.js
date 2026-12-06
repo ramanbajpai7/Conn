@@ -93,7 +93,7 @@ const { ensurePrivateDir } = require('./private-dir');
 const { createUsageLedger } = require('./usage-ledger');
 const { createUsageHistory } = require('./usage-history');
 const { accountFor } = require('./provider-accounts');
-const { recentRepos } = require('./onboarding');
+const { recentRepos, ownFolder } = require('./onboarding');
 const { exportChat } = require('./chat-export');
 const { LANDS_WITHIN } = require('./history');
 const { createAgentSearch } = require('./search-handler');
@@ -4024,6 +4024,10 @@ function registerIpc() {
   // opens it once there is a chat to run there.
   // First-run setup's folder step: recent git work under home, offered in a click.
   ipcMain.handle('onboarding:recentRepos', () => recentRepos().catch(() => []));
+  // A first teammate with no project gets a folder of its own under ~/Conn.
+  ipcMain.handle('onboarding:ownFolder', (_e, { name } = {}) => {
+    try { return { dir: ownFolder(name) }; } catch (e) { return { error: e.message }; }
+  });
   ipcMain.handle('teammates:pickFolder', async (_e, { dir } = {}) => {
     const res = await dialog.showOpenDialog(win, {
       title: 'Folder for this teammate',
