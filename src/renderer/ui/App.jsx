@@ -66,9 +66,10 @@ import { BoardPage, ChatSheetHead } from '@/components/board-page';
 import { PipelinesPage } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
 import { SchedulePage } from '@/components/schedule-page';
+import { HomePage } from '@/components/home-page';
 import { RoutineDialog } from '@/components/routine-dialog';
 import { SkillProposalCard } from '@/components/skill-proposal-card';
-import { boardState, getBoardVersion, setPage, showPage, subscribeBoard } from './shell/board-store.js';
+import { boardState, getBoardVersion, lastSpace, rememberSpace, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
 import { Activity, OpenIn, PanelToggle, SidebarButton } from './shell/HeaderTools';
@@ -354,7 +355,7 @@ export default function App() {
   useEffect(() => publish(agent));
   // Which teammate the chat on screen is with, for the rail's highlight and
   // the right column's label.
-  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const teammatesVersion = useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const teammate = teammateById(agent.teammate);
   useEffect(() => { setActiveTeammate(teammate?.id || null); }, [teammate?.id]);
   // The ledger of teammates' messages, which the lines read their state from.
@@ -395,6 +396,25 @@ export default function App() {
     else if (page) enterFullPage({ keepRail: true });
     else leaveFullPage();
   }, [customizeAt, page]);
+  /* Where the window opens: the space it was last on, Home or the chats.
+     A first launch with a team opens on Home, the place to see it at a
+     glance; with no teammates the chats stay first, as they always were.
+     Decided once, when the team has loaded, and never over a page something
+     else asked for in the meantime (the tray's Schedule, say). */
+  const launched = useRef(false);
+  useEffect(() => {
+    if (launched.current || !teammatesState().loaded) return;
+    launched.current = true;
+    const last = lastSpace();
+    if (teammatesState().list.length && last !== 'chats' && !boardState().page && customizeAtRef.current === null) setPage('home');
+  }, [teammatesVersion]);
+  // Remembered from then on; the other pages are visits, not a space to
+  // come back to.
+  useEffect(() => {
+    if (!launched.current) return;
+    if (page === 'home') rememberSpace('home');
+    else if (!page && customizeAt === null) rememberSpace('chats');
+  }, [page, customizeAt]);
   const customize = useCallback((at) => { setPage(null); setCustomizeAt(at); }, []);
   const closeCustomize = useCallback(() => setCustomizeAt(null), []);
   const customizeAtRef = useRef(customizeAt);
@@ -583,6 +603,13 @@ export default function App() {
       sendTo: agent.sendTo,
       chatOf: agent.chatOf,
       board: (show) => showSpace('board', show),
+      // Home: the whole team at a glance, the spaces rail's first item.
+      // (`home` above is the rail's Chats, named before Home existed.)
+      teamHome: (show) => showSpace('home', show),
+      /* A permission answered away from its chat, from Home's Needs you.
+         Only Allow and Deny: a question or a pause opens its chat, where the
+         full card is. */
+      decide: (key, id, decision) => agent.decide(id, decision, undefined, key),
       pipelines: (show) => showSpace('pipelines', show),
       // The Schedule page, a new routine and Pause routines: the rail, the
       // palette, the tray and a notification all come through here.
@@ -643,7 +670,7 @@ export default function App() {
       },
     };
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
-  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, agent.stopTeamMessages, customize, closeCustomize, showSpace, showChat, dictation.toggle, exportChat, copyLastReply]);
+  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, agent.stopTeamMessages, agent.decide, customize, closeCustomize, showSpace, showChat, dictation.toggle, exportChat, copyLastReply]);
 
   // Escape also stops the turn when focus is nowhere or in the transcript,
   // wherever the transcript is drawn. Customize hides the chat, and its own
@@ -966,6 +993,7 @@ export default function App() {
     </>
   );
 
+  if (page === 'home') return <>{dialogs}<HomePage /></>;
   if (page === 'pipelines') return <>{dialogs}<PipelinesPage /></>;
   if (page === 'schedule') return <>{dialogs}<SchedulePage /></>;
   if (page === 'usage') return <>{dialogs}<UsagePage providers={agent.providers} /></>;

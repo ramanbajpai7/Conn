@@ -15,6 +15,8 @@ const state = {
   chats: new Map(),
   // { [teammate]: { cost, tokens, reviewCost, reviewTokens, priced } }, 30 days
   usage: null,
+  // The same, since midnight: the small number on Home's teammate cards.
+  today: null,
   // The kept chat open read only: { teammate, head, title, turn? }.
   kept: null,
 };
@@ -98,6 +100,14 @@ export async function loadUsage(days = 30) {
 }
 export const usageOf = (teammate) => state.usage?.[teammate] || null;
 
+// One day in main's ledger is today, from midnight.
+export async function loadToday() {
+  if (!conn()?.recall) return;
+  const u = await conn().recall.usage(1).catch(() => null);
+  if (u) { state.today = u; changed(); }
+}
+export const todayOf = (teammate) => state.today?.[teammate] || null;
+
 export const search = (teammate, query, opts) => conn().recall.search(teammate, query, opts).catch((e) => ({ error: e.message, hits: [], notes: [] }));
 export const keptChat = (teammate, head) => conn().recall.kept(teammate, head).catch((e) => ({ error: e.message }));
 export const packetOf = (teammate, head) => conn().recall.packet(teammate, head).catch((e) => ({ error: e.message }));
@@ -159,6 +169,13 @@ export function tokensLabel(n) {
 }
 
 export const money = (n) => `$${(Number(n) || 0).toFixed(2)}`;
+
+/* "$0.42 today", or the tokens unpriced; null with nothing spent yet. */
+export function todayLine(u) {
+  if (!u || (!u.tokens && !u.reviewTokens)) return null;
+  if (!u.priced) return `${tokensLabel((u.tokens || 0) + (u.reviewTokens || 0))} today`;
+  return `${money((u.cost || 0) + (u.reviewCost || 0))} today`;
+}
 
 /* "Last 30 days: $4.10 · reviews $0.22", or the tokens when nothing could
    be priced (an ACP agent that reports no cost). Null with nothing spent. */

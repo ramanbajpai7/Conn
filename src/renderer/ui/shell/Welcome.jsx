@@ -1,20 +1,23 @@
 /* Shown over the chat pane until a folder has been chosen. The shells, the
    files and the changes are all scoped to one folder, so there is little to
    draw before that choice is made. A chat does not need one, so this stands
-   aside for a chat with no folder. */
+   aside for a chat with no folder, and for Home, which is about the team
+   rather than any one folder. */
 import { useEffect, useState } from 'react';
 import { FolderIcon, FolderOpenIcon, MessageSquareIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { needsFolder, onProject, openFolder, openRecent, project, shortPath } from '../../project.js';
 import { subscribeRail } from './rail-store';
+import { boardState, subscribeBoard } from './board-store';
 
 export default function Welcome() {
   const [, bump] = useState(0);
   useEffect(() => onProject(() => bump((n) => n + 1)), []);
   useEffect(() => subscribeRail(() => bump((n) => n + 1)), []);
+  useEffect(() => subscribeBoard(() => bump((n) => n + 1)), []);
 
-  if (!needsFolder()) return null;
+  if (!needsFolder() || boardState().page === 'home') return null;
 
   const recents = project.recents.slice(0, 6);
 

@@ -5,7 +5,7 @@ import './renderer-esm.mjs';
 const require = createRequire(import.meta.url);
 const { z } = require('zod');
 const { browserTools } = require('../src/shared/browser-tools.js');
-const { chatActivity } = await import('../src/renderer/ui/lib/activity.js');
+const { chatActivity, pendingAsks } = await import('../src/renderer/ui/lib/activity.js');
 
 let n = 0;
 const id = () => `i${++n}`;
@@ -282,5 +282,22 @@ for (const t of browserTools(z)) {
 
 const frozen = Object.freeze([user(), Object.freeze(tool('Bash', Object.freeze({ command: 'ls' })))]);
 is(chatActivity(frozen, true, true), { state: 'working', line: 'Running ls', target: null }, 'a frozen transcript reads the same, so chatActivity reads and never writes');
+
+// Home's Needs you strip: every card still open, in order, in the rail's words.
+{
+  const asks = pendingAsks([
+    user(),
+    perm('Bash', { command: 'npm test' }, { decided: 'allow' }),
+    perm('Bash', { command: 'npm run build' }),
+    perm('AskUserQuestion', { questions: [{ question: 'Which colour?', options: [] }] }),
+    { id: 'tp', kind: 'teampause', title: 'Ada and Dex paused' },
+  ]);
+  is(asks.map((a) => [a.kind, a.line]), [
+    ['permission', 'Wants to run npm run build'],
+    ['question', 'Which colour?'],
+    ['pause', 'Ada and Dex paused'],
+  ], 'pendingAsks lists the open cards, skips decided ones and words them as the rail does');
+  is(pendingAsks([]), [], 'a chat with nothing open asks nothing');
+}
 
 console.log('activity-check: all passed');

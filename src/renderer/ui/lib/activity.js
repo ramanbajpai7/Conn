@@ -129,3 +129,35 @@ export function chatActivity(items, busy, seen) {
   if (!seen && edge?.ended) return { state: 'finished', line: edge.error ? 'Ended with an error' : 'Finished' };
   return IDLE;
 }
+
+/**
+ * Every card in a chat still waiting on the person, oldest first, as Home's
+ * Needs you strip draws them away from the chat: a permission (answerable
+ * there with Allow or Deny), a question, or teammates paused on a request
+ * (both opened in the chat, where the full card is). `line` is the same words
+ * the rail's activity line uses, so the two never disagree.
+ *
+ * @param {readonly object[]} items
+ * @returns {{ id: string, kind: 'permission' | 'question' | 'pause', line: string, tool?: string, at?: number }[]}
+ */
+export function pendingAsks(items) {
+  const out = [];
+  for (let i = 0; i < (items || []).length; i++) {
+    const it = items[i];
+    if (it.decided) continue;
+    if (it.kind === 'teampause') {
+      out.push({ id: it.id, kind: 'pause', line: it.title || 'Paused until you say', at: it.at });
+    } else if (it.kind === 'perm') {
+      const question = it.tool === 'AskUserQuestion';
+      const first = question ? it.input?.questions?.[0]?.question : '';
+      out.push({
+        id: it.id,
+        kind: question ? 'question' : 'permission',
+        line: (question && typeof first === 'string' && first.trim()) || wants(items, i),
+        tool: it.tool,
+        at: it.at,
+      });
+    }
+  }
+  return out;
+}

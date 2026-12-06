@@ -1,9 +1,10 @@
 /* The spaces rail: the thin strip on the window's ground, left of the sheet.
 
    The Conn mark opens the app menu, which carries everything the menu bar
-   used to (File, Edit, View, Help). Below it the spaces: Chats, the Board,
-   Pipelines and the Schedule. At the bottom Customize, Settings, the update button while there
-   is one to act on, and Usage.
+   used to (File, Edit, View, Help). Below it the spaces: Home, Chats, the
+   Board, Pipelines and the Schedule. At the bottom whether routines run in
+   the background (once there are routines), Customize, Settings, the update
+   button while there is one to act on, and Usage.
 
    The rail's empty space is part of the window's drag region; its buttons are
    not. Every button says what it does with a native `title`: a Tooltip could
@@ -16,14 +17,17 @@ import {
   DownloadIcon,
   FolderOpenIcon,
   GaugeIcon,
+  HouseIcon,
   LayoutDashboardIcon,
   LoaderCircleIcon,
   MessageSquareIcon,
+  MoonStarIcon,
   RotateCcwIcon,
   SettingsIcon,
   WorkflowIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,7 +54,9 @@ import { getVersion, layout, subscribe } from './layout-store';
 import { syncPaneCover } from './pane-cover';
 import { getRailVersion, grouped, subscribeRail } from './rail-store';
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
-import { getRoutinesVersion, scheduleCounts, subscribeRoutines } from './routines-store';
+import { getRoutinesVersion, loadRoutines, routineById, routinesState, scheduleCounts, subscribeRoutines } from './routines-store';
+import { countdown } from '@/lib/home';
+import { soon, zoneOf } from '../../../shared/routine.js';
 
 const IS_CATALOG = new Set(CATALOG_SECTIONS);
 
@@ -401,6 +407,67 @@ function UpdateButton() {
   );
 }
 
+/* Whether routines go on with the window closed, said where it is always in
+   sight once there is a routine to run: the one fact a team of bots depends
+   on. A moon while they only run with Conn open, the same moon lit green in
+   background mode; the tooltip names the next run, and a click explains and
+   offers Keep running, which is Settings › Startup › Routines' switch. */
+function RoutinesBackground() {
+  const { settings, set } = useSettings();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => syncPaneCover());
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+  const data = routinesState().data;
+  if (!data?.routines?.length) return null;
+  const on = !!(settings?.routines?.background ?? data.settings?.background);
+  const paused = !!data.settings?.paused;
+  const u = (data.upcoming || []).find((x) => !x.skipped);
+  const r = u ? routineById(u.routine) : null;
+  const next = u ? `${r?.name || 'A routine'} ${soon(u.at, data.now, { zone: zoneOf(r?.schedule?.timezone) })} (${countdown(u.at, data.now)})` : '';
+  const state = on ? 'Running in background' : 'Runs while Conn is open';
+  const title = [state, paused ? 'Routines are paused' : next && `Next: ${next}`].filter(Boolean).join(' · ');
+
+  const keepRunning = async () => {
+    await set({ routines: { background: true } });
+    loadRoutines();
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Space label={state} title={title} data-slot="rail-background" data-on={on || undefined} className={on ? 'text-working hover:text-working' : undefined}>
+          <MoonStarIcon />
+          {on && <span className="pointer-events-none absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-working" />}
+        </Space>
+      </PopoverTrigger>
+      <PopoverContent side="right" align="end" sideOffset={8} className="w-72 p-3.5 text-[13px]" data-slot="rail-background-card">
+        <div className="flex items-center gap-2 font-medium">
+          <span className={cn('size-2 rounded-full', on ? 'bg-working' : 'bg-fg-3')} />
+          {state}
+        </div>
+        <p className="mt-1.5 text-[12.5px] text-fg-2 leading-relaxed">
+          {on
+            ? 'Closing the window leaves Conn in the tray, so routines go on. Quit from the tray to stop them.'
+            : 'Routines run only while this window is open. Keep running leaves Conn in the tray when you close the window, so they go on.'}
+        </p>
+        <p className="mt-2 text-[12px] text-fg-3">{paused ? 'Routines are paused.' : next ? `Next: ${next}` : 'Nothing due.'}</p>
+        <div className="mt-3 flex items-center gap-2">
+          {!on && (
+            <Button size="sm" className="rounded-full" data-slot="rail-keep-running" onClick={() => { keepRunning(); setOpen(false); }}>
+              Keep running
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" className="rounded-full text-fg-2" onClick={() => { setOpen(false); window.connChat?.settings('startup'); }}>
+            Startup settings
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function SpacesRail() {
   useSyncExternalStore(subscribe, getVersion, getVersion);
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
@@ -413,7 +480,7 @@ export default function SpacesRail() {
   const at = layout.customizeAt;
   const customizing = at !== null && IS_CATALOG.has(at);
   const setting = at !== null && !IS_CATALOG.has(at);
-  const home = !page && at === null;
+  const chats = !page && at === null;
 
   // Chats waiting on you, across every folder and teammate in this window.
   const waiting = grouped().reduce((n, f) => n + [...f.rows, ...f.done].filter((r) => r.waiting).length, 0);
@@ -434,10 +501,20 @@ export default function SpacesRail() {
       className="flex w-[52px] shrink-0 flex-col items-center gap-1 pt-2 pb-2.5">
       <AppMenu />
       <div className="mt-2 flex flex-col items-center gap-1">
+        {/* The whole team at a glance: what each teammate is doing, what
+            waits on you, what runs next. */}
+        <Space
+          label="Home"
+          title="Home: the whole team at a glance"
+          data-slot="home-space"
+          active={page === 'home'}
+          onClick={() => window.connChat?.teamHome?.(true)}>
+          <HouseIcon />
+        </Space>
         <Space
           label="Chats"
           title={waiting ? `Chats: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Chats'}
-          active={home}
+          active={chats}
           onClick={() => window.connChat?.home?.()}>
           <MessageSquareIcon />
           <Count n={waiting} slot="chats-needs" title={`${waiting} ${waiting === 1 ? 'chat needs' : 'chats need'} you`} />
@@ -478,6 +555,7 @@ export default function SpacesRail() {
       <div className="flex-1" />
 
       <div data-slot="rail-foot" className="flex flex-col items-center gap-1">
+        <RoutinesBackground />
         <UpdateButton />
         {/* Skills, agents and MCP servers for this folder, on a page in the
             chat's place. */}

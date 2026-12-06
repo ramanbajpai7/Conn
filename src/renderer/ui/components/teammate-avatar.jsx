@@ -117,9 +117,10 @@ function onColor(hex) {
 /* The ring and the corner dot, shared by the teammate's tile and the provider
    tile a project chat shows. `state` is the rail's word for it: working,
    waiting (needs you) or failed. */
-function StateMarks({ state, computer }) {
+function StateMarks({ state, computer, own = false }) {
   return (
     <>
+      {own && !computer && state !== 'working' && state !== 'waiting' && <span data-slot="own-ring" className="tm-ring tm-ring-own" />}
       {computer && <span data-slot="computer-on" title="Its computer is awake" className="tm-ring tm-ring-computer" />}
       {state === 'working' && <span data-slot="working-ring" className="tm-ring tm-ring-working" />}
       {state === 'waiting' && <span data-slot="waiting-ring" className="tm-ring tm-ring-needs" />}
@@ -136,8 +137,9 @@ function StateMarks({ state, computer }) {
    the same track the working arc turns on, so the corner stays free.
    `lead` puts a small crown on the top corner, opposite the failed dot: in
    the list the Lead chip would take the room the name needs, so the face
-   carries it instead. */
-export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, className }) {
+   carries it instead. `ring` draws a resting ring in the teammate's own
+   colour while no state ring is up (Home's cards). */
+export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, ring = false, className }) {
   const hex = hexOf(colorOf(teammate?.color, teammate?.id || teammate?.name));
   const mark = markOf(teammate?.mark, teammate?.id || teammate?.name);
   const letters = mark === 'initials' ? initials(teammate?.name) : null;
@@ -154,7 +156,7 @@ export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer =
       ) : (
         <MarkGlyph mark={mark} className="size-[58%] drop-shadow-[0_1px_0_rgba(0,0,0,0.12)]" />
       )}
-      <StateMarks state={state} computer={computer} />
+      <StateMarks state={state} computer={computer} own={ring} />
       {lead && (
         <span
           data-slot="lead-badge"

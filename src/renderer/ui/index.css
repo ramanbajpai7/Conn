@@ -386,6 +386,9 @@
   }
 
   .tm-ring-computer { background: hsl(var(--working) / .4); }
+  /* Resting, on Home's cards: the teammate's own colour, faint, so a face
+     still reads as someone at rest rather than as nothing. */
+  .tm-ring-own { background: color-mix(in oklab, var(--c) 42%, transparent); }
   .tm-ring-needs { background: hsl(var(--needs)); }
   .tm-ring-working {
     background: conic-gradient(from var(--tm-ang), hsl(var(--working)) 0deg 110deg, hsl(var(--working) / .18) 110deg 360deg);

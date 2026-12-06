@@ -45,6 +45,7 @@ const BINDINGS = [
   { id: 'canvas', command: 'canvas', label: 'Design canvas', category: 'View', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'previewFull', command: 'previewFull', label: 'Right pane at full width', category: 'View', keys: 'CmdOrCtrl+Shift+F', owner: 'menu', scope: 'menu', steal: false },
   { id: 'drawer', command: 'drawer', label: 'Console and network', category: 'View', keys: 'CmdOrCtrl+Shift+J', owner: 'renderer', scope: 'app', steal: true },
+  { id: 'home', command: 'home', label: 'Open home', category: 'View', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'board', command: 'board', label: 'Board: every agent at once', category: 'View', keys: 'CmdOrCtrl+Shift+M', owner: 'renderer', scope: 'app', steal: true },
   { id: 'schedule', command: 'schedule', label: 'Open schedule', category: 'View', keys: '', owner: 'renderer', scope: 'app', steal: true },
   { id: 'newRoutine', command: 'newRoutine', label: 'New routine', category: 'Chat', keys: '', owner: 'renderer', scope: 'app', steal: true },

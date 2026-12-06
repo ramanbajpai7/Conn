@@ -318,7 +318,8 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
 /* Pages open inside #agent-root, which carries the open teammate's colour.
    They are the app's, not the teammate's, so they go back to the brand. */
 :is([data-slot="settings-page"], [data-slot="customize-page"], [data-slot="usage-page"],
-    [data-slot="board-page"], [data-slot="pipelines-page"], [data-slot="schedule-page"]) {
+    [data-slot="board-page"], [data-slot="pipelines-page"], [data-slot="schedule-page"],
+    [data-slot="home-page"]) {
   --tm: var(--brand);
   --on-tm: var(--on-brand);
   --primary: var(--brand);

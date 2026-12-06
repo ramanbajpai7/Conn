@@ -5,7 +5,7 @@ import { followsWindowProvider, shownModel } from '../../shared/run-choice';
 import { isInternalAnswerArtifact } from '../../shared/assistant-output.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { chatActivity } from '@/lib/activity';
+import { chatActivity, pendingAsks } from '@/lib/activity';
 import { lastTurnFailed } from '@/lib/board';
 import { chatCovered, subscribeBoard } from './shell/board-store.js';
 import { chatsGone, onTurnEnd, turnEnded } from '@/lib/turn-events';
@@ -1158,6 +1158,11 @@ export function useAgent() {
         activity: chatActivity(c.items, c.busy, !c.endedUnseen),
         teammate: c.teammate || null,
         reply: c.teammate ? lastReply(c.items) : '',
+        // Home's Needs you strip answers these away from the chat, and its
+        // teammate cards say whom a running turn is for and since when.
+        asks: pendingAsks(c.items),
+        forWho: c.busy && c.teamTurn && c.teamTurn.kind !== 'reply' ? (c.teamTurn.terminal ? 'a terminal agent' : c.teamTurn.from || null) : null,
+        startedAt: c.busy ? c.startedAt || null : null,
       })),
     });
   }, [chats, activeKey, skillsVersion]);
@@ -1530,8 +1535,10 @@ export function useAgent() {
     for (const c of chats) if (!c.busy && c.queued.length) flushChat(c.key, c);
   }, [chats, flushChat]);
 
-  const decide = useCallback((id, decision, input) => {
-    const key = activeRef.current;
+  // `chat` is for a card answered away from its chat (Home's Needs you);
+  // the transcript's own cards answer for the chat on screen.
+  const decide = useCallback((id, decision, input, chat = null) => {
+    const key = chat || activeRef.current;
     conn().agent.decide(key, id, decision, input);
     // answers, when there are any, so the settled card can show what was picked
     patch(key, id, { decided: decision, answers: input?.answers });

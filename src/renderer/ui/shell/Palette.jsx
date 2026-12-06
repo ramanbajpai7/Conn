@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookmarkIcon, CalendarClockIcon, ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
-  GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
+  GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, HouseIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
   MessageSquareOffIcon, PauseIcon, PlusIcon, RepeatIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon, ZapIcon,
 } from 'lucide-react';
 import {
@@ -47,6 +47,7 @@ const COMMANDS = [
   { name: 'preview', bind: 'preview', label: 'Preview browser', icon: GlobeIcon },
   { name: 'files', bind: 'files', label: 'Project files', icon: FolderTreeIcon },
   { name: 'changes', bind: 'changes', label: 'Uncommitted changes', icon: GitCompareIcon },
+  { name: 'home', bind: 'home', label: 'Open home', icon: HouseIcon },
   { name: 'board', bind: 'board', label: 'Board', icon: LayoutDashboardIcon },
   { name: 'pipelines', label: 'Pipelines', icon: WorkflowIcon },
   { name: 'runPipeline', label: 'Run pipeline', icon: WorkflowIcon },
