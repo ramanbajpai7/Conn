@@ -80,8 +80,8 @@ function StateMarks({ state, computer, own = false }) {
    colour while no state ring is up (Home's cards), round an initials tile
    only: a bot at rest already looks like someone. Round a bot big enough for
    its feet the rings are circles. `lively` lets the bot hop and walk; it
-   does by default from 56px. */
-export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, ring = false, lively, className }) {
+   does by default from 56px. `cue` plays one move when it changes. */
+export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer = false, lead = false, ring = false, lively, cue, className }) {
   const hex = hexOf(colorOf(teammate?.color, teammate?.id || teammate?.name));
   const mark = markOf(teammate?.mark, teammate?.id || teammate?.name);
   const letters = mark === 'initials' ? initials(teammate?.name) : null;
@@ -96,7 +96,7 @@ export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer =
           {letters}
         </span>
       ) : (
-        <TeammateBot mark={mark} hex={hex} size={size} state={state} lively={lively} />
+        <TeammateBot mark={mark} hex={hex} size={size} state={state} lively={lively} cue={cue} />
       )}
       <StateMarks state={state} computer={computer} own={ring && !!letters} />
       {lead && (
