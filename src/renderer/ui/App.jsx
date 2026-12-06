@@ -28,6 +28,7 @@ import { ReleaseNotesText, PROVIDERS } from '@/components/settings-panel';
 import { UsagePage } from '@/components/usage-page';
 import { TokenInput } from '@/components/token-input';
 import { StarterPrompts } from '@/components/starter-prompts';
+import { TeammateWelcome } from '@/components/teammate-welcome';
 import { NextSteps } from '@/components/next-steps';
 import { nextSteps } from '@/lib/next-steps';
 import { fixWords, vocabulary } from '@/lib/speech-fixes';
@@ -939,7 +940,9 @@ export default function App() {
   const transcript = (
     <Conversation className={!empty ? 'min-h-0 flex-1' : peeking ? 'my-auto min-h-0 flex-initial' : 'mt-auto flex-none'}>
       <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-[792px] gap-3 pt-5 pb-6">
-        {empty ? (
+        {empty && teammate ? (
+          <TeammateWelcome mate={teammate} onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
+        ) : empty ? (
           <>
             <h1 className="pt-6 pb-3 text-center font-medium text-2xl tracking-tight">
               {agent.folderless ? 'What is on your mind?' : 'What should change?'}

@@ -13,16 +13,17 @@
    card opens the large viewer (ComputerViewer.jsx). Recent runs: the
    teammate's newest chats as the rail knows them.
 
-   Library is what the teammate made: its Memory (the notes it keeps across
-   chats, phase 5) and its own Skills, then the screenshots it took and the
-   files in its Downloads, by day, newest first.
+   Knows is what the teammate carries from chat to chat, one row each with
+   its count (open work, project work, memory, skills, history); a row opens
+   that section in the tab, with a way back. Library is what it made: the
+   screenshots it took and the files in its Downloads, by day, newest first.
 
    Like every tab that is not a preview this is HTML in the preview's slot, so
    app.js parks the native view while it is in front, and the strip above is
    untouched. */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  BookmarkIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleMinusIcon, CircleDotIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
+  BookmarkIcon, ChevronLeftIcon, ChevronRightIcon, FolderIcon, InfoIcon, CircleAlertIcon, CircleCheckIcon, CircleMinusIcon, CircleDotIcon, CircleXIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
   HistoryIcon, ImagesIcon, ListTodoIcon, ListTreeIcon, LockIcon, MonitorIcon, MonitorOffIcon, MoonIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, RepeatIcon,
   RotateCcwIcon, SearchIcon, SendIcon, SparklesIcon, Trash2Icon, TriangleAlertIcon, ZapIcon,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { LeadChip, TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { sizeLabel } from '@/lib/attachments';
 import { cn } from '@/lib/utils';
@@ -68,7 +70,14 @@ import {
 } from './skills-store.js';
 import { withTeammate } from '../../../shared/conn-skill.js';
 import { SkillAssignDialog } from '@/components/skill-assign';
-import { openHistoryHit, openMemory } from './team-jump.js';
+import { openHistoryHit, openMemory, openWork as openProjectWork } from './team-jump.js';
+import {
+  LIVE as LIVE_WORK, getWorkVersion as getProjectWorkVersion, loadWork as loadProjectWork, subscribeWork as subscribeProjectWork,
+  workOf as projectWorkOf,
+} from './work-store.js';
+import { STATE_WORDS as WORK_WORDS } from '../../../shared/work-tool.js';
+import { teammateStatus } from './teammate-status.js';
+import { getActionsVersion, subscribeActions } from './actions-store.js';
 import { useSettings } from '../useSettings';
 import { activeKind, openTab, subscribeTabs, tabsOf } from './tabs-store';
 import {
@@ -174,6 +183,9 @@ function Suggested({ mate, onHide }) {
     ...(mate.lead ? [[ListTreeIcon, 'Hand out work', 'Plan this and hand the parts to the team: ']] : []),
     [RepeatIcon, 'Create a routine', 'Set up a routine: every weekday at 9am, '],
     [SendIcon, 'Message another teammate', other ? `Message ${other.name}: ` : 'Message another teammate: '],
+    [ZapIcon, 'Teach a skill', 'Save what we just did as a skill called '],
+    // The palette's own command: the memory review of the chat on screen.
+    ...(mate.memory !== false ? [[BookmarkIcon, 'Review this chat for memories', '', () => runCommand('reviewMemory')]] : []),
   ];
   return (
     <section data-slot="suggested">
@@ -182,13 +194,13 @@ function Suggested({ mate, onHide }) {
         <button type="button" className={SECTION_LINK} title={`Hide suggestions for ${mate.name}`} onClick={onHide}>Hide</button>
       </div>
       <div className={GROUP}>
-        {rows.map(([Icon, label, words]) => (
+        {rows.map(([Icon, label, words, act]) => (
           <button
             key={label}
             type="button"
             data-slot="suggestion"
             className={cn(ROW, 'h-[42px] cursor-pointer hover:bg-hover focus-visible:bg-hover')}
-            onClick={() => prefill(words)}>
+            onClick={() => (act ? act() : prefill(words))}>
             <Icon className="size-4 shrink-0 text-fg-2" />
             <span className="flex-1 truncate font-medium text-[13px]">{label}</span>
             <ChevronRightIcon className="size-3.5 shrink-0 text-fg-3" />
@@ -313,18 +325,36 @@ function ComputerCard({ mate, st, polling }) {
   );
 }
 
+/* No computer: the same card as one that has one, so the Profile reads the
+   same either way, with the state word "Off" and a way to turn it on. */
 function NoComputer({ mate }) {
   return (
-    <section data-slot="computer-card" data-state="off" className="flex items-start gap-3 rounded-[10px] border border-line border-dashed p-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-raised text-fg-3">
-        <MonitorOffIcon className="size-4" />
-      </span>
-      <div className="flex min-w-0 flex-col items-start gap-1">
-        <p className="font-medium text-[13px]">No computer</p>
-        <p className="text-[12.5px] text-fg-3">
-          A Linux desktop of its own, with a browser where sign-ins stick, a terminal and your folder. You can watch it work and take over.
-        </p>
-        <Button size="sm" variant="outline" className="mt-1.5" onClick={() => openEditor(mate)}>Turn it on</Button>
+    <section data-slot="computer-card" data-state="off" className="overflow-hidden rounded-[10px] border border-line">
+      <div className="flex w-full items-center gap-3.5 p-3">
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <span className="truncate font-medium text-[13px]">{mate.name}'s computer</span>
+          <span className="flex min-w-0 items-center gap-1 text-[12.5px] text-fg-3">
+            <span data-slot="computer-state" data-state="off" className="flex items-center gap-1.5">
+              <span className="size-[7px] shrink-0 rounded-full bg-fg-3/60" />
+              Off
+            </span>
+            <span>·</span>
+            <button
+              type="button"
+              data-slot="computer-turn-on"
+              title="A Linux desktop of its own, with a browser, a terminal and your folder"
+              className="cursor-pointer rounded-sm text-fg-2 underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              onClick={() => openEditor(mate)}>
+              Turn on
+            </button>
+          </span>
+        </span>
+        <span data-slot="computer-thumb" className="relative block h-16 w-[104px] shrink-0 overflow-hidden rounded-lg border border-line bg-raised">
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-fg-3">
+            <MonitorOffIcon className="size-3.5" />
+            <span className="text-[10.5px]">Off</span>
+          </span>
+        </span>
       </div>
     </section>
   );
@@ -342,7 +372,7 @@ function runOf(chat) {
 
 const RUNS_SHOWN = 5;
 
-function RecentRuns({ mate }) {
+function RecentRuns({ mate, cost }) {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
   const chats = teammateChats(mate.id).slice(0, RUNS_SHOWN);
   return (
@@ -377,6 +407,7 @@ function RecentRuns({ mate }) {
           );
         })}
       </div>
+      {cost && <p data-slot="teammate-cost" className="mt-2 px-0.5 text-[12px] text-fg-3 tabular-nums">{cost}</p>}
     </section>
   );
 }
@@ -426,7 +457,7 @@ function Routines({ mate }) {
   );
 }
 
-function Activity({ mate, st, polling }) {
+function Activity({ mate, st, polling, cost }) {
   const [hidden, setHidden] = useState(readHidden);
   const hide = () => {
     const next = new Set(hidden).add(mate.id);
@@ -439,8 +470,27 @@ function Activity({ mate, st, polling }) {
       <Routines mate={mate} />
       <div className={SECTION_HEAD}><span>Computer</span></div>
       {mate.computer ? <ComputerCard mate={mate} st={st} polling={polling} /> : <NoComputer mate={mate} />}
-      <RecentRuns mate={mate} />
+      <RecentRuns mate={mate} cost={cost} />
     </>
+  );
+}
+
+/* A section's small print, one (i) beside its heading rather than a
+   paragraph under it. */
+function Policy({ label, children }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-slot="section-policy"
+          aria-label={label}
+          className="grid size-4 cursor-pointer place-items-center rounded-full text-fg-3 outline-none hover:text-fg focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <InfoIcon className="size-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 text-[12.5px] leading-relaxed text-fg-2">{children}</PopoverContent>
+    </Popover>
   );
 }
 
@@ -734,7 +784,9 @@ function MemorySection({ mate, showing }) {
   return (
     <section data-slot="teammate-memory" className="mt-[22px]">
       <div className={cn(SECTION_HEAD, 'mt-0 gap-2')}>
-        <span className="flex items-center gap-1.5"><BookmarkIcon className="size-3.5" />Memory · {mine.length - ended.length}</span>
+        <span className="flex items-center gap-1.5"><BookmarkIcon className="size-3.5" />Memory · {mine.length - ended.length}
+          <Policy label={`Where ${mate.name}'s memory goes`}>Kept on this computer. Essential notes go to {mate.name}'s agent ({agentName}) with each new chat; searchable ones only when {mate.name} searches. Changes reach a running chat with its next message.</Policy>
+        </span>
         <div className="flex items-center gap-1">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-fg-3" />
@@ -811,9 +863,6 @@ function MemorySection({ mate, showing }) {
           {q && !any && <p className="mt-2 px-0.5 text-[13px] text-fg-3">No notes match “{query.trim()}”.</p>}
         </>
       )}
-      <p className="mt-2 px-0.5 text-[12px] text-fg-3 leading-relaxed">
-        Kept on this computer. Essential notes go to {mate.name}'s agent ({agentName}) with each new chat; searchable ones only when {mate.name} searches. Changes reach a running chat with its next message.
-      </p>
 
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent role="alertdialog" className="sm:max-w-sm">
@@ -919,7 +968,9 @@ function HistorySection({ mate, showing }) {
   return (
     <section data-slot="teammate-history" className="mt-[22px]">
       <div className={cn(SECTION_HEAD, 'mt-0 gap-2')}>
-        <span className="flex items-center gap-1.5"><HistoryIcon className="size-3.5" />History · {total} {total === 1 ? 'chat' : 'chats'}</span>
+        <span className="flex items-center gap-1.5"><HistoryIcon className="size-3.5" />History · {total} {total === 1 ? 'chat' : 'chats'}
+          <Policy label={`Where ${mate.name}'s history goes`}>Kept on this computer only, readable only by you. When {mate.name} searches, the passages it finds are sent to {mate.name}'s agent ({providerLabel(mate.provider)}), including passages from chats {mate.name} had on another agent.</Policy>
+        </span>
         <DropdownMenu open={menu} onOpenChange={setMenu}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-xs" aria-label="More for history" title="More" className="text-fg-3">
@@ -1013,9 +1064,6 @@ function HistorySection({ mate, showing }) {
           </button>
         )}
       </div>
-      <p className="mt-2 px-0.5 text-[12px] text-fg-3 leading-relaxed">
-        Kept on this computer only, readable only by you. When {mate.name} searches, the passages it finds are sent to {mate.name}'s agent ({providerLabel(mate.provider)}), including passages from chats {mate.name} had on another agent.
-      </p>
 
       <Dialog open={!!confirm} onOpenChange={(v) => { if (!v) setConfirm(null); }}>
         <DialogContent role="alertdialog" className="sm:max-w-sm">
@@ -1417,11 +1465,158 @@ function Library({ mate, st, showing }) {
   );
 }
 
+// ------------------------------------------------------------------- Knows
+
+const ago = (t) => {
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+};
+
+/* Project work (teammates phase 6c): the projects this teammate may hand
+   work to, and the work it handed out, live first. A row opens the project
+   chat at the task. */
+function ProjectWorkSection({ mate }) {
+  useSyncExternalStore(subscribeProjectWork, getProjectWorkVersion, getProjectWorkVersion);
+  useEffect(() => { loadProjectWork(); }, []);
+  const projects = mate.projects || [];
+  const all = projectWorkOf(mate.id);
+  const live = all.filter((e) => LIVE_WORK.has(e.state));
+  const shown = [...live, ...all.filter((e) => !LIVE_WORK.has(e.state))].slice(0, 12);
+  return (
+    <section data-slot="teammate-project-work" className="mt-[22px]">
+      <div className={cn(SECTION_HEAD, 'mt-0')}>
+        <span className="flex items-center gap-1.5"><FolderIcon className="size-3.5" />Project work · {live.length} running</span>
+        <button type="button" className={SECTION_LINK} onClick={() => openEditor(mate)}>Edit projects</button>
+      </div>
+      <p data-slot="teammate-projects-line" className="-mt-1 mb-2 px-0.5 text-[12px] text-fg-3">
+        {projects.length
+          ? `${mate.name} can start work in ${projects.map((x) => x.name).join(', ')}.`
+          : `No projects yet. Add one in the editor and ${mate.name} can hand engineering work to it.`}
+      </p>
+      <div className={GROUP}>
+        {!shown.length && <p className="px-3 py-2.5 text-[13px] text-fg-3">Nothing handed out yet.</p>}
+        {shown.map((e) => {
+          const on = LIVE_WORK.has(e.state);
+          const tone = e.state === 'waiting' ? 'text-needs' : e.state === 'failed' ? 'text-failed' : on ? 'text-working' : 'text-fg-3';
+          return (
+            <button
+              key={e.id}
+              type="button"
+              data-project-work={e.id}
+              data-state={e.state}
+              title={e.task}
+              className={cn(ROW, 'h-[46px] cursor-pointer hover:bg-hover focus-visible:bg-hover')}
+              onClick={() => openProjectWork(e)}>
+              {on && e.state !== 'waiting' ? <Spinner className={cn('size-4 shrink-0', tone)} /> : <FolderIcon className={cn('size-4 shrink-0', tone)} />}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium text-[13px]">{e.title}</span>
+                <span className="truncate text-[12px] text-fg-3">
+                  {e.project?.name} · <span className={tone}>{WORK_WORDS[e.state] || e.state}</span> · {ago(e.at)}
+                </span>
+              </span>
+              <ChevronRightIcon className="size-3.5 shrink-0 text-fg-3" />
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+const KNOWS = [
+  ['work', ListTodoIcon, 'Open work'],
+  ['projects', FolderIcon, 'Project work'],
+  ['memory', BookmarkIcon, 'Memory'],
+  ['skills', ZapIcon, 'Skills'],
+  ['history', HistoryIcon, 'History'],
+];
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/* What the teammate carries from chat to chat, one row each with what is in
+   it on the right; a row opens the section in place, with Back. */
+function Knows({ mate, showing, drill, setDrill }) {
+  useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
+  useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
+  useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useSyncExternalStore(subscribeProjectWork, getProjectWorkVersion, getProjectWorkVersion);
+  useEffect(() => { startMemory(); startSkills(); startRecall(); loadProjectWork(); }, []);
+  useEffect(() => {
+    if (!showing) return;
+    loadWork(mate.id);
+    loadMemory(mate.id);
+    loadStatus();
+    loadChats(mate.id);
+  }, [showing, mate.id]);
+
+  if (drill) {
+    const label = KNOWS.find(([k]) => k === drill)?.[2] || '';
+    return (
+      <div data-slot="knows-section" data-section={drill}>
+        <button
+          type="button"
+          data-slot="knows-back"
+          onClick={() => setDrill(null)}
+          className="mt-[18px] -mb-2 flex cursor-pointer items-center gap-1 rounded-sm text-[12px] text-fg-3 outline-none hover:text-fg focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <ChevronLeftIcon className="size-3.5" />
+          Knows
+          <span className="sr-only">, back from {label}</span>
+        </button>
+        {drill === 'work' && <WorkSection mate={mate} showing={showing} />}
+        {drill === 'projects' && <ProjectWorkSection mate={mate} />}
+        {drill === 'memory' && <MemorySection mate={mate} showing={showing} />}
+        {drill === 'skills' && <SkillsSection mate={mate} />}
+        {drill === 'history' && <HistorySection mate={mate} showing={showing} />}
+      </div>
+    );
+  }
+
+  const open = (workOf(mate.id) || []).filter((w) => w.state === 'open').length;
+  const notes = (entriesOf(mate.id) || []).filter((m) => !m.deleted && !m.archived).length;
+  const skills = givenTo(mate.id).length;
+  const waiting = proposalsOf({ teammate: mate.id, open: true }).length;
+  const chats = chatsOf(mate.id)?.total ?? statusOf(mate.id)?.chats ?? 0;
+  const out = projectWorkOf(mate.id).filter((e) => LIVE_WORK.has(e.state)).length;
+  const projects = (mate.projects || []).length;
+  const value = {
+    work: open ? `${open} open` : 'Nothing open',
+    projects: out ? `${out} running` : projects ? plural(projects, 'project') : 'None',
+    memory: mate.memory === false ? 'Off' : `${notes} saved`,
+    skills: waiting ? `${skills} · ${waiting} to review` : `${skills} given`,
+    history: mate.history === false ? 'Off' : plural(chats, 'chat'),
+  };
+  const loud = { projects: out > 0, skills: waiting > 0 };
+  return (
+    <section data-slot="knows" className="mt-[22px]">
+      <div className={GROUP}>
+        {KNOWS.map(([key, Icon, label]) => (
+          <button
+            key={key}
+            type="button"
+            data-knows={key}
+            className={cn(ROW, 'h-[44px] cursor-pointer hover:bg-hover focus-visible:bg-hover')}
+            onClick={() => setDrill(key)}>
+            <Icon className="size-4 shrink-0 text-fg-2" />
+            <span className="flex-1 truncate font-medium text-[13px]">{label}</span>
+            <span data-slot="knows-value" className={cn('shrink-0 text-[12.5px] tabular-nums', loud[key] ? (key === 'skills' ? 'text-needs' : 'text-working') : 'text-fg-3')}>{value[key]}</span>
+            <ChevronRightIcon className="size-3.5 shrink-0 text-fg-3" />
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ------------------------------------------------------------------- panel
 
+// The header's state, a dot and a word.
 const STATE_WORD = {
-  working: ['working', 'text-working'],
-  waiting: ['needs you', 'text-needs'],
+  working: ['Working', 'text-working', 'bg-working'],
+  waiting: ['Needs you', 'text-needs', 'bg-needs'],
+  failed: ['Failed', 'text-failed', 'bg-failed'],
 };
 
 const SEG_LIST = 'mx-auto mt-[18px] mb-1 h-auto gap-0.5 rounded-full border border-line bg-raised p-0.5';
@@ -1431,22 +1626,23 @@ const SEG_TAB = cn(
   'dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-sheet dark:data-[state=active]:shadow-[0_1px_2px_rgb(0_0_0/.25),inset_0_0_0_1px_hsl(var(--line))]',
 );
 
-function Profile({ mate, st, showing, polling, tab, setTab }) {
+function Profile({ mate, st, showing, polling, tab, setTab, drill, setDrill }) {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
   const memoryVersion = useSyncExternalStore(subscribeMemory, getMemoryVersion, getMemoryVersion);
   // Asked to open at a section (the editor's counts, the palette's Open
-  // Ada's memory): Library, scrolled to it.
+  // Ada's memory): Knows, at that section.
   useEffect(() => {
     const f = takeFocus(mate.id);
-    if (!f) return undefined;
-    setTab('library');
-    const t = setTimeout(() => {
-      document.querySelector(`#teammate-panel [data-slot=teammate-${f.section === 'skills' ? 'skills' : 'memory'}]`)?.scrollIntoView({ block: 'start' });
-    }, 60);
-    return () => clearTimeout(t);
-  }, [memoryVersion, mate.id, setTab]);
-  const { state } = teammateState(teammateChats(mate.id));
-  const [word, tone] = STATE_WORD[state] || ['idle', ''];
+    if (!f) return;
+    setTab('knows');
+    setDrill(f.section === 'skills' ? 'skills' : 'memory');
+  }, [memoryVersion, mate.id, setTab, setDrill]);
+  // The same status the rail and Home read, so project work out or a card
+  // waiting on the person says so here too.
+  useSyncExternalStore(subscribeProjectWork, getProjectWorkVersion, getProjectWorkVersion);
+  useSyncExternalStore(subscribeActions, getActionsVersion, getActionsVersion);
+  const { state } = teammateStatus(mate);
+  const [word, tone, dot] = STATE_WORD[state] || ['Idle', 'text-fg-3', 'bg-fg-3/60'];
   // What the teammate spent in the last 30 days, its reviews included.
   useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
   useEffect(() => { startRecall(); if (showing) loadUsage(30); }, [showing, mate.id]);
@@ -1467,22 +1663,25 @@ function Profile({ mate, st, showing, polling, tab, setTab }) {
         <h3 data-slot="teammate-panel-name" className="max-w-full truncate font-semibold text-[18px] tracking-[-0.01em]">{mate.name}</h3>
         <p data-slot="teammate-panel-role" className="flex max-w-full items-center justify-center gap-1.5 truncate text-[13px] text-fg-3">
           {mate.lead && <LeadChip />}
-          <span className="truncate">{mate.role || runsOn(mate)} · <span data-slot="teammate-panel-state" className={tone}>{word}</span></span>
+          <span className="truncate">{mate.role || runsOn(mate)}</span>
         </p>
-        {cost && <p data-slot="teammate-cost" className="max-w-full truncate text-[12px] text-fg-3 tabular-nums">{cost}</p>}
+        <p data-slot="teammate-panel-state" data-state={state} className={cn('flex items-center gap-1.5 text-[12.5px]', tone)}>
+          <span aria-hidden="true" className={cn('size-[7px] rounded-full', dot)} />
+          {word}
+        </p>
         <TabsList className={SEG_LIST}>
           <TabsTrigger value="activity" className={SEG_TAB}>Activity</TabsTrigger>
+          <TabsTrigger value="knows" className={SEG_TAB} onClick={() => tab === 'knows' && setDrill(null)}>Knows</TabsTrigger>
           <TabsTrigger value="library" className={SEG_TAB}>Library</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="activity">
-        <Activity mate={mate} st={st} polling={polling} />
+        <Activity mate={mate} st={st} polling={polling} cost={cost} />
+      </TabsContent>
+      <TabsContent value="knows">
+        <Knows mate={mate} showing={showing && tab === 'knows'} drill={drill} setDrill={setDrill} />
       </TabsContent>
       <TabsContent value="library">
-        <WorkSection mate={mate} showing={showing && tab === 'library'} />
-        <MemorySection mate={mate} showing={showing && tab === 'library'} />
-        <SkillsSection mate={mate} showing={showing && tab === 'library'} />
-        <HistorySection mate={mate} showing={showing && tab === 'library'} />
         <Library mate={mate} st={st} showing={showing && tab === 'library'} />
       </TabsContent>
     </Tabs>
@@ -1496,11 +1695,14 @@ export default function TeammatePanel() {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
   const [tab, setTab] = useState('activity');
+  // Which of Knows' sections is open, if any; a teammate change closes it.
+  const [drill, setDrill] = useState(null);
   const showing = rightOpen && top;
   const mate = teammateById(teammatesState().active);
   const st = (mate && computerOf(mate.id)) || { state: 'absent' };
 
   useEffect(() => { if (mate?.computer) loadComputer(mate.id); }, [mate?.id, mate?.computer]);
+  useEffect(() => { setDrill(null); }, [mate?.id]);
 
   const polling = showing && visible && tab === 'activity' && !viewerOn();
 
@@ -1512,7 +1714,7 @@ export default function TeammatePanel() {
           Activity | Library tabs would otherwise sit in the column's DOM as
           if they were the strip's, in chats that never opened it. */}
       {!top ? null : mate ? (
-        <Profile mate={mate} st={st} showing={showing} polling={polling} tab={tab} setTab={setTab} />
+        <Profile mate={mate} st={st} showing={showing} polling={polling} tab={tab} setTab={setTab} drill={drill} setDrill={setDrill} />
       ) : (
         <Empty className="flex-1">
           <EmptyHeader>
