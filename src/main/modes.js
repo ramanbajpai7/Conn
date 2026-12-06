@@ -7,6 +7,7 @@ const { teamTool } = require('../shared/team-message');
 const { routineTool, LIST: LIST_ROUTINES } = require('../shared/routine-tool');
 const { memoryTool } = require('../shared/memory-tool');
 const { skillTool, SAVE: SAVE_SKILL } = require('../shared/skill-tool');
+const { githubTool } = require('../shared/github-tool');
 const { recallTool } = require('../shared/recall-tool');
 const { actionTool } = require('../shared/action-tool');
 const { workTool, STATUS: WORK_STATUS } = require('../shared/work-tool');
@@ -176,7 +177,7 @@ function decide(mode, tool, input) {
   // Recall (phase 5b): search_history and read_history read the teammate's
   // own history and work writes Conn's own list, never the project, so all
   // three go in every mode, Plan included.
-  if (recallTool(tool)) return ALLOW;
+  if (recallTool(tool) || githubTool(tool)) return ALLOW;
   // The messenger (phase 6c). A card only asks the person, so it goes in
   // every mode, Plan included. Project work's status only reads. Starting
   // or stopping work hands it on rather than doing any here, like a message

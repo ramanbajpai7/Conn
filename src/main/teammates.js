@@ -65,6 +65,9 @@ class Teammates extends EventEmitter {
 
   list() { return clone(this.data); }
 
+  // Access checks also have to see removals made in another window.
+  hasSaved(id) { return readList(this.file).list.some((teammate) => teammate.id === id); }
+
   get(id) {
     const t = this.data.find((x) => x.id === id);
     return t ? clone(t) : null;

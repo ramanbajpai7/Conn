@@ -131,12 +131,15 @@ function createVault(dir, safeStorage, platform = process.platform) {
   return { list, save, remove, readSecret };
 }
 
+function localRenderer(event, contents, rendererUrl) {
+  const frame = event.senderFrame;
+  return !!contents && !contents.isDestroyed() && event.sender === contents
+    && !!frame && frame === contents.mainFrame && frame.url === rendererUrl;
+}
+
 function registerVaultIpc(ipcMain, vault, getContents, rendererUrl) {
   const handle = (name, action) => ipcMain.handle(`vault:${name}`, (event, input) => {
-    const contents = getContents();
-    const frame = event.senderFrame;
-    if (!contents || contents.isDestroyed() || event.sender !== contents
-      || !frame || frame !== contents.mainFrame || frame.url !== rendererUrl) {
+    if (!localRenderer(event, getContents(), rendererUrl)) {
       return { error: 'The vault is only available in Conn Settings.' };
     }
     return action(input);
@@ -146,4 +149,4 @@ function registerVaultIpc(ipcMain, vault, getContents, rendererUrl) {
   handle('remove', vault.remove);
 }
 
-module.exports = { createVault, registerVaultIpc };
+module.exports = { createVault, registerVaultIpc, localRenderer };

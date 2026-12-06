@@ -15,6 +15,7 @@ const workTools = require('../shared/work-tool');
 const memoryTools = require('../shared/memory-tool');
 const recallTools = require('../shared/recall-tool');
 const skillTools = require('../shared/skill-tool');
+const githubTool = require('../shared/github-tool');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
@@ -31,7 +32,7 @@ const OWNER_WAIT = 400;
 const { COMPACT_PROMPT } = require('../shared/context-policy');
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, skills, plugins, actions, work }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, skills, plugins, actions, work, github }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -81,6 +82,7 @@ class AgentSession extends EventEmitter {
     // Conn's library, so it is offered list_skills and read_skill, and
     // save_skill unless saving is off. The skills themselves come as the
     // conn-skills local plugin in `plugins`, which the CLI loads natively.
+    this.github = !!github;
     this.skills = skills && typeof skills === 'object' ? { save: skills.save !== false } : null;
     // Whether Conn keeps the teammate's history (phase 5b), so it is offered
     // search_history, read_history and work.
@@ -305,6 +307,20 @@ class AgentSession extends EventEmitter {
         }
       },
     })) : [];
+    const github = this.github ? [{
+      name: githubTool.NAME,
+      description: githubTool.DESCRIPTION,
+      schema: githubTool.schema(z),
+      alwaysLoad: true,
+      handler: async (args, extra) => {
+        try {
+          const { result } = await this.invoke(githubTool.NAME, args, null, { report: true, signal: extra?.signal });
+          return { content: [{ type: 'text', text: result }] };
+        } catch (err) {
+          return { content: [{ type: 'text', text: err.message }], isError: true };
+        }
+      },
+    }] : [];
     // The history tools (phase 5b). search_history and read_history are
     // always loaded: reading the passage a search found is the next step, and
     // having to find its schema first cost a failed call. work loads on demand.
@@ -358,7 +374,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread, ...computer, ...team, ...routines, ...memory, ...skills, ...recall, ...actions, ...work];
+    })), thread, ...computer, ...team, ...routines, ...memory, ...skills, ...recall, ...actions, ...work, ...github];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through

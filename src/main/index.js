@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme, powerMonitor, safeStorage } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { randomBytes } = require('crypto');
 const { spawn } = require('child_process');
 const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
 const { abortAll: abortAllRecordings } = require('./recorder');
@@ -19,6 +20,8 @@ const { AppServer } = require('./codex-rpc');
 const { AcpRpc } = require('./providers/acp-rpc');
 const { Settings } = require('./settings');
 const { createVault, registerVaultIpc } = require('./vault');
+const { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED: GITHUB_DENIED } = require('./github-app');
+const githubTool = require('../shared/github-tool');
 const { Updates } = require('./updates');
 const shellEnv = require('./shell-env');
 const { applyMenu } = require('./menu');
@@ -118,6 +121,7 @@ const HOME_URL = 'about:blank';
 const isDev = process.argv.includes('--dev');
 
 let win = null;
+let github = null;
 let mobileGate = {
   card() { return { status: 'off', note: 'Phone link is off.' }; },
   follow() {},
@@ -1541,6 +1545,12 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // its memory note, then its own instructions, which keep the last word.
   // Claude also loads the skills it is given as the conn-skills plugin view.
   const mate = teammateOfChat(chat, resume);
+  const githubGrant = github?.grantFor(mate?.id);
+  const githubAccess = githubGrant ? {
+    grant: githubGrant,
+    teammate: mate.id,
+    capability: runs === 'claude' ? null : randomBytes(32).toString('hex'),
+  } : null;
   const skillsOn = !!mate && library.settings().on;
   const plugin = runs === 'claude' && skillsOn ? skillsPluginFor(mate) : null;
   const skillsNote = skillsOn ? skillsNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '', !!plugin) : '';
@@ -1578,6 +1588,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     memory: memoryOn,
     recall: recallOn,
     skills: skillsOn ? { save: skillsSave } : null,
+    github: !!githubAccess,
     ...(plugin && { plugins: [plugin] }),
     model: prefs.model,
     mode: prefs.mode,
@@ -1590,6 +1601,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     bridgeEnv: {
       ...bridge.env(),
       CONN_CHAT: chat,
+      ...(githubAccess?.capability && { CONN_GITHUB_CAPABILITY: githubAccess.capability }),
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
       ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
@@ -1603,6 +1615,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     shared: mcpRegistry.launchList(nodeBin()),
     invoke: (tool, args, actor, opts) => (tool === THREAD_ROUTE
       ? threadRead(chat, args).then((result) => (opts?.report ? { result } : result))
+      : tool === githubTool.NAME
+        ? githubForChat(chat, githubAccess, args, opts?.signal).then((result) => (opts?.report ? { result } : result))
       : tool === TEAM_ROUTE
         ? teamMessages.send({ chat, args }).then((result) => (opts?.report ? { result } : result))
       : ROUTINE_ROUTES.has(tool)
@@ -1620,6 +1634,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
   });
   agent.provider = runs;
+  agent.githubAccess = githubAccess;
   sessions.set(chat, agent);
 
   agent.on('message', (m) => {
@@ -1919,12 +1934,30 @@ function askBridge(chat, tool, args, { reason, signal, batch }) {
   });
 }
 
+async function githubForChat(chat, access, args, signal) {
+  const authorized = () => {
+    const session = sessions.get(chat);
+    return access && session && !session.closed && session.githubAccess === access
+      && teammateOfChat(chat, session.sessionId || session.resume)?.id === access.teammate;
+  };
+  if (!authorized()) throw new Error(GITHUB_DENIED);
+  const result = await github.run(access.teammate, access.grant, args, signal);
+  if (!authorized()) throw new Error(GITHUB_DENIED);
+  return result;
+}
+
 /* `named` is the chat whose MCP server is calling, when the app started that
    server. That chat's mode judges the call and that chat's tabs take it. A name
    this window has never seen is a stale or hand-started server and is refused
    rather than guessed at. No name is a terminal, which drives the chat on
    screen as it always has. */
-async function runBridgeTool(tool, args, from, named = null, { report = false, signal = null, ask = false, batch, claudeCode = false } = {}) {
+async function runBridgeTool(tool, args, from, named = null, { report = false, signal = null, ask = false, batch, claudeCode = false, githubCapability } = {}) {
+  if (tool === githubTool.NAME) {
+    const access = named && sessions.get(named)?.githubAccess;
+    if (!capabilityMatches(access?.capability, githubCapability)) throw new Error(GITHUB_DENIED);
+    const result = await githubForChat(named, access, args, signal);
+    return report ? { result } : result;
+  }
   // Read only the chat the calling server was started for, never one on screen.
   if (tool === THREAD_ROUTE) {
     const result = await threadRead(named, args);
@@ -3580,7 +3613,15 @@ function registerIpc() {
   ipcMain.on('settings:sync', (e) => { e.returnValue = settings.all(); });
   ipcMain.handle('settings:get', () => settings.all());
   const vault = createVault(path.join(app.getPath('userData'), 'vault'), safeStorage);
-  registerVaultIpc(ipcMain, vault, () => win?.webContents, pathToFileURL(RENDERER_FILE).href);
+  const contents = () => win?.webContents;
+  const rendererUrl = pathToFileURL(RENDERER_FILE).href;
+  registerVaultIpc(ipcMain, vault, contents, rendererUrl);
+  github = createGitHubApp({
+    file: path.join(app.getPath('userData'), 'apps', 'github.json'),
+    vault,
+    teammate: (id) => teammates.hasSaved(id),
+  });
+  registerGitHubIpc(ipcMain, github, contents, rendererUrl);
   // Where all of this actually lives, for the About panel and for anyone who
   // would rather edit the file than click.
   ipcMain.handle('settings:paths', () => ({

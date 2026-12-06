@@ -16,8 +16,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { BrandTile } from '@/components/brand-tile';
-import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
+import { AppCard, Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
 import { MCP_GALLERY } from '../../../shared/mcp-gallery';
+import { GithubCard, GithubDialog } from '@/components/github-app';
 // Signing in to a CLI's own server happens in a shell, and the shells are the
 // vanilla half's.
 import { runCommand } from '../../app.js';
@@ -213,51 +214,34 @@ function GalleryRow({ entry, row, pending, catalog, featured = false }) {
   const signedOut = state === 'cli-signed-out' && `Run ${entry.token.login} to sign in again.`;
   const note = pending?.error || row?.error || signedOut;
   return (
-    <article
-      data-app={entry.id}
-      data-app-state={state}
-      className={cn(
-        'flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-line px-3.5 py-3',
-        featured ? 'bg-list @[820px]/catalog:flex-col @[820px]/catalog:items-start @[820px]/catalog:p-4' : 'bg-sheet',
-      )}>
-      <div className={cn('flex min-w-0 flex-1 items-start gap-3', featured && '@[820px]/catalog:flex-col')}>
-        <BrandTile icon={entry.icon} name={entry.name} />
-        <div className="min-w-0">
-          <h3 className={cn('break-words font-semibold text-[14px]', featured && 'text-base')}>{entry.name}</h3>
-          <p className={cn('mt-0.5 text-[13px] leading-snug', note ? 'text-failed' : 'text-fg-2')} title={note || entry.description}>
-            {note || entry.description}
-          </p>
-        </div>
-      </div>
-      <div className={cn('ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5', featured && '@[820px]/catalog:mt-1 @[820px]/catalog:ml-0')}>
-        {state === 'available' && (
-          <Button size="sm" variant={featured ? 'outline' : 'secondary'} aria-label={`Add ${entry.name}`} onClick={add}>
-            <PlusIcon data-icon="inline-start" /> Add
-          </Button>
-        )}
-        {state === 'adding' && <Button size="sm" variant="secondary" disabled><Spinner data-icon="inline-start" /> Adding</Button>}
-        {state === 'needs-sign-in' && (
-          <Button size="sm" variant="outline" onClick={() => catalog.authMcp(entry.id)}>
-            <KeyRoundIcon data-icon="inline-start" /> Sign in
-          </Button>
-        )}
-        {state === 'signing-in' && <SigningIn />}
-        {state === 'cli-signed-out' && <span className="text-xs text-needs">Signed out</span>}
-        {state === 'failed' && (
-          <Button size="sm" variant="outline" onClick={() => catalog.reconnectMcp(entry.id)}>
-            <TriangleAlertIcon data-icon="inline-start" className="text-needs" /> Reconnect
-          </Button>
-        )}
-        {(state === 'connected' || state === 'added') && (
-          <span className="flex items-center gap-1.5 text-xs text-fg-2">
-            <CheckIcon className={cn('size-3.5', state === 'connected' && 'text-working')} />
-            {state === 'connected' ? 'Connected' : 'Added'}
-          </span>
-        )}
-        {row && !pending?.busy && <RemoveButton name={entry.name} onClick={() => catalog.removeMcp(entry.id, 'conn')} />}
-      </div>
+    <AppCard entry={entry} state={state} featured={featured} note={note}>
+      {state === 'available' && (
+        <Button size="sm" variant={featured ? 'outline' : 'secondary'} aria-label={`Add ${entry.name}`} onClick={add}>
+          <PlusIcon data-icon="inline-start" /> Add
+        </Button>
+      )}
+      {state === 'adding' && <Button size="sm" variant="secondary" disabled><Spinner data-icon="inline-start" /> Adding</Button>}
+      {state === 'needs-sign-in' && (
+        <Button size="sm" variant="outline" onClick={() => catalog.authMcp(entry.id)}>
+          <KeyRoundIcon data-icon="inline-start" /> Sign in
+        </Button>
+      )}
+      {state === 'signing-in' && <SigningIn />}
+      {state === 'cli-signed-out' && <span className="text-xs text-needs">Signed out</span>}
+      {state === 'failed' && (
+        <Button size="sm" variant="outline" onClick={() => catalog.reconnectMcp(entry.id)}>
+          <TriangleAlertIcon data-icon="inline-start" className="text-needs" /> Reconnect
+        </Button>
+      )}
+      {(state === 'connected' || state === 'added') && (
+        <span className="flex items-center gap-1.5 text-xs text-fg-2">
+          <CheckIcon className={cn('size-3.5', state === 'connected' && 'text-working')} />
+          {state === 'connected' ? 'Connected' : 'Added'}
+        </span>
+      )}
+      {row && !pending?.busy && <RemoveButton name={entry.name} onClick={() => catalog.removeMcp(entry.id, 'conn')} />}
       {pasting && <TokenDialog entry={entry} catalog={catalog} onClose={() => setPasting(false)} />}
-    </article>
+    </AppCard>
   );
 }
 
@@ -352,7 +336,7 @@ const CATEGORIES = [
 ];
 const CATEGORY_OF = new Map(CATEGORIES.flatMap(([category, , ids]) => ids.map((id) => [id, category])));
 const FILTERS = [['all', 'All apps'], ...CATEGORIES.map(([id, label]) => [id, label])];
-const GALLERY_IDS = new Set(MCP_GALLERY.map((g) => g.id));
+const GALLERY_IDS = new Set(MCP_GALLERY.filter((app) => app.id !== 'github').map((app) => app.id));
 
 function AppSection({ title, children, featured = false }) {
   return (
@@ -368,11 +352,19 @@ function AppSection({ title, children, featured = false }) {
 export function Servers({ catalog, query, setQuery }) {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('all');
+  const [github, setGithub] = useState(null);
+  const [githubOpen, setGithubOpen] = useState(false);
+
+  async function refreshGithub() {
+    setGithub(await window.conn.githubApp.status().catch(() => ({ error: 'Could not read the GitHub connection.' })));
+  }
+  useEffect(() => { refreshGithub(); }, []);
 
   const ours = new Map(catalog.mcp.filter((server) => server.scope === 'conn').map((server) => [server.name, server]));
-  const gallery = MCP_GALLERY.filter((entry) => matches(query, entry.name, entry.description));
-  const added = gallery.filter((entry) => ours.has(entry.id));
-  const available = gallery.filter((entry) => !ours.has(entry.id) && (filter === 'all' || CATEGORY_OF.get(entry.id) === filter));
+  const gallery = MCP_GALLERY.filter((entry) => matches(query, entry.name, entry.description, entry.id === 'github' ? github?.connection?.repo : ''));
+  const isAdded = (entry) => entry.id === 'github' ? !!github?.connection : ours.has(entry.id);
+  const added = gallery.filter(isAdded);
+  const available = gallery.filter((entry) => !isAdded(entry) && (filter === 'all' || CATEGORY_OF.get(entry.id) === filter));
   const featured = !query.trim() && filter === 'all'
     ? FEATURED.map((id) => available.find((entry) => entry.id === id)).filter(Boolean)
     : [];
@@ -381,7 +373,9 @@ export function Servers({ catalog, query, setQuery }) {
     .filter((server) => !(server.scope === 'conn' && GALLERY_IDS.has(server.name)))
     .filter((server) => matches(query, server.name, server.target));
 
-  const app = (entry, standout = false) => (
+  const app = (entry, standout = false) => entry.id === 'github' ? (
+    <GithubCard key={entry.id} entry={entry} info={github} featured={standout} onOpen={() => setGithubOpen(true)} />
+  ) : (
     <GalleryRow key={entry.id} entry={entry} row={ours.get(entry.id)} pending={catalog.pending[entry.id]} catalog={catalog} featured={standout} />
   );
   const browseTitle = filter === 'all' ? 'Browse apps' : CATEGORIES.find(([id]) => id === filter)?.[1];
@@ -392,7 +386,7 @@ export function Servers({ catalog, query, setQuery }) {
         <Button size="sm" variant="outline" aria-expanded={adding} onClick={() => setAdding((open) => !open)}>
           <PlusIcon data-icon="inline-start" /> Add custom
         </Button>
-        <Button size="icon-sm" variant="ghost" title="Refresh app statuses" aria-label="Refresh app statuses" onClick={catalog.refresh}>
+        <Button size="icon-sm" variant="ghost" title="Refresh app statuses" aria-label="Refresh app statuses" onClick={() => { catalog.refresh(); refreshGithub(); }}>
           <RefreshCwIcon />
         </Button>
       </TabHeader>
@@ -428,6 +422,7 @@ export function Servers({ catalog, query, setQuery }) {
           )}
         </div>
       </div>
+      {githubOpen && <GithubDialog connection={github?.connection} onChange={setGithub} onClose={() => setGithubOpen(false)} />}
     </>
   );
 }

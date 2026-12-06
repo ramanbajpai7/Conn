@@ -5,6 +5,7 @@ import { SearchIcon } from 'lucide-react';
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { PageHead } from '@/components/page';
+import { BrandTile } from '@/components/brand-tile';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 
@@ -54,3 +55,28 @@ export const matches = (query, ...fields) => {
   const q = query.trim().toLowerCase();
   return !q || fields.some((f) => (f || '').toLowerCase().includes(q));
 };
+
+export function AppCard({ entry, state, featured, note, children }) {
+  return (
+    <article
+      data-app={entry.id}
+      data-app-state={state}
+      className={cn(
+        'flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-line px-3.5 py-3',
+        featured ? 'bg-list @[820px]/catalog:flex-col @[820px]/catalog:items-start @[820px]/catalog:p-4' : 'bg-sheet',
+      )}>
+      <div className={cn('flex min-w-0 flex-1 items-start gap-3', featured && '@[820px]/catalog:flex-col')}>
+        <BrandTile icon={entry.icon} name={entry.name} />
+        <div className="min-w-0">
+          <h3 className={cn('break-words font-semibold text-[14px]', featured && 'text-base')}>{entry.name}</h3>
+          <p className={cn('mt-0.5 break-words text-[13px] leading-snug', note ? 'text-failed' : 'text-fg-2')}>
+            {note || entry.description}
+          </p>
+        </div>
+      </div>
+      <div className={cn('ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5', featured && '@[820px]/catalog:mt-1 @[820px]/catalog:ml-0')}>
+        {children}
+      </div>
+    </article>
+  );
+}

@@ -565,6 +565,12 @@ contextBridge.exposeInMainWorld('conn', {
     onBuild: on('computers:build'),
   },
 
+  githubApp: {
+    status: () => ipcRenderer.invoke('github-app:status'),
+    connect: (connection) => ipcRenderer.invoke('github-app:connect', connection),
+    disconnect: (id) => ipcRenderer.invoke('github-app:disconnect', id),
+    setAccess: (grant) => ipcRenderer.invoke('github-app:set-access', grant),
+  },
   vault: {
     list: () => ipcRenderer.invoke('vault:list'),
     save: (entry) => ipcRenderer.invoke('vault:save', entry),
