@@ -22,6 +22,7 @@ import { runCommand } from '../../../app.js';
 import { AgentStep, FoldersStep, LookStep, ReadyStep, WelcomeStep } from './onboarding-steps';
 import { PowersStep, TeammateStep, setupTeammate } from './onboarding-teammate';
 import { FirstThingStep, KeepRunningStep } from './onboarding-running';
+import { useSetupScale } from './setup-scale';
 
 const FooterCtx = createContext(null);
 
@@ -83,6 +84,7 @@ export default function Onboarding() {
   const [dir, setDir] = useState(1);
   const [guide, setGuideState] = useState({ state: 'idle', cue: 'hop:start' });
   const [skipping, setSkipping] = useState(false);
+  const scale = useSetupScale();
   const cont = useRef(null);
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
 
@@ -192,7 +194,7 @@ export default function Onboarding() {
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
-        <div className="mx-auto flex w-full max-w-[560px] flex-col px-6 pt-[5vh] pb-12">
+        <div data-slot="onboarding-column" className="mx-auto flex w-full max-w-[560px] flex-col px-6 pt-[5vh] pb-12" style={{ zoom: scale }}>
           <div className="mb-5 flex justify-center">
             {face ? (
               <TeammateAvatar teammate={face} size={120} cue={guide.cue} lively />

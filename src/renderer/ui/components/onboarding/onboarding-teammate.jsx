@@ -15,6 +15,7 @@ import { TeammateBot } from '@/components/teammate-bot';
 import { TemplateGallery } from '@/components/teammate-templates';
 import { tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
+import { SETUP_POPUP } from './setup-scale';
 import { StepHead } from './onboarding-steps';
 import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../../shell/computers-store.js';
 import { getTeammatesVersion, loadTeammates, subscribeTeammates, teammateById, teammatesState } from '../../shell/teammates-store.js';
@@ -210,7 +211,7 @@ export function TeammateStep({ settings, set, guide, Footer }) {
             Works in
             <Select value={form.dir} onValueChange={chooseFolder}>
               <SelectTrigger data-slot="onboarding-folder" aria-label="Works in" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent style={SETUP_POPUP}>
                 <SelectGroup>
                   {projects.map((p) => <SelectItem key={p.dir} value={p.dir}>{p.name} <span className="text-fg-3">{shortPath(p.dir)}</span></SelectItem>)}
                   {form.dir && form.dir !== OWN && !projects.some((p) => p.dir === form.dir) && (

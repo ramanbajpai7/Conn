@@ -15,6 +15,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { ProviderLogo } from '@/components/provider-logo';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
+import { SETUP_POPUP } from './setup-scale';
 import { LoginTerminal } from './login-terminal';
 import { ZOOM_STEPS } from '../../../app.js';
 import { ACCENTS, accentHex, accentOf } from '../../../../shared/accents.js';
@@ -289,7 +290,7 @@ export function LookStep({ settings, set, Footer }) {
           <span className="text-[14px]">Interface size</span>
           <Select value={String(a.zoom)} onValueChange={(z) => set({ appearance: { zoom: Number(z) } })}>
             <SelectTrigger size="sm" className="min-w-28" aria-label="Interface size"><SelectValue /></SelectTrigger>
-            <SelectContent>
+            <SelectContent style={SETUP_POPUP}>
               <SelectGroup>
                 {ZOOM_STEPS.map((z) => (
                   <SelectItem key={z} value={String(z)}>{Math.round(z * 100)}%</SelectItem>
