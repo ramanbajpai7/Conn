@@ -37,11 +37,13 @@ const data = {
 };
 const next = comingUp(data, 5);
 assert.deepEqual(next.map((u) => [u.routine, u.at - NOW]), [
-  ['r1', H], ['r3', 3 * H], ['r1', 25 * H], ['r3', 27 * H], ['r1', 49 * H],
-], 'the next five runs of routines that are on, soonest first, a skipped one kept in its place');
+  ['r1', H], ['r3', 3 * H],
+], 'each routine that is on, once, at its next run, soonest first');
 assert.equal(next[0].name, 'Morning sweep');
 assert.equal(next[0].teammate, 'ada');
 assert.equal(next[1].skipped, true, 'a skipped run says so');
+const later = comingUp({ routines: [{ id: 'w', name: 'Weekly', teammate: 'sana', on: true, next: [new Date(NOW + 100 * H).toISOString()] }], upcoming: [] });
+assert.deepEqual(later.map((u) => [u.routine, u.at - NOW]), [['w', 100 * H]], 'a routine past the list falls back to its own next time');
 assert.deepEqual(comingUp(null), [], 'nothing loaded, nothing coming up');
 
 const done = recentlyDone({

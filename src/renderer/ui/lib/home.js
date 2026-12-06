@@ -25,16 +25,22 @@ export function countdown(ms, now) {
   return `in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
-/* The next `n` runs across the team, from the scheduler's own list: the
-   routines that are on, soonest first. A skipped one stays in its place, so
-   the skip can be taken back where it was made. */
+/* What comes next across the team: each routine that is on, once, at its
+   next run, soonest first, at most `n`. One row a routine, not the next `n`
+   runs, or a daily routine fills the list and a weekly one never shows. The
+   scheduler's own list gives the run (and whether it is skipped, so the skip
+   can be taken back where it was made); a routine whose next run is past
+   that list's end falls back to its own next time. */
 export function comingUp(data, n = 5) {
   if (!data) return [];
-  const on = new Map((data.routines || []).filter((r) => r.on).map((r) => [r.id, r]));
-  return (data.upcoming || [])
-    .filter((u) => on.has(u.routine))
-    .slice(0, n)
-    .map((u) => ({ ...u, name: on.get(u.routine).name, teammate: on.get(u.routine).teammate }));
+  const out = [];
+  for (const r of (data.routines || []).filter((x) => x.on)) {
+    const run = (data.upcoming || []).find((u) => u.routine === r.id);
+    const at = run ? run.at : Date.parse(r.next?.[0] || '') || Number(r.next?.[0]) || 0;
+    if (!at) continue;
+    out.push({ ...(run || { routine: r.id, at }), name: r.name, teammate: r.teammate });
+  }
+  return out.sort((a, b) => a.at - b.at).slice(0, n);
 }
 
 const RUN_ENDED = new Set(['done', 'failed', 'stopped']);
