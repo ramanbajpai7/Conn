@@ -110,6 +110,44 @@ check('mcp-tool-list-no-larger', listChars <= BEFORE.mcpList);
   check('recall-claude-cost-about-250-tokens', claudeCost / 4 <= 350, `${Math.round(claudeCost / 4)} tokens`);
 }
 
+// Conn skills (teammates phase 6, spec 06 section 2.2): what a teammate's
+// skills add to every session start. On codex and the ACP agents, the three
+// tool definitions, the server's tool sentence and the index of six
+// typical skills; on Claude with the plugin view, read_skill's definition
+// (always loaded) and the one native sentence, while Claude's own skill
+// listing counts against its own skill budget.
+{
+  const skillTool = require(path.join(ROOT, 'src/shared/skill-tool.js'));
+  const connSkill = require(path.join(ROOT, 'src/shared/conn-skill.js'));
+  const skillsClient = new Client({ name: 'browser-cost-check', version: '0' });
+  await skillsClient.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [path.join(ROOT, 'mcp/server.js')],
+    env: { ...process.env, CONN_BRIDGE_URL: 'http://127.0.0.1:9', CONN_TOKEN: 'unused', CONN_CHAT: 'c1', CONN_SKILLS: '1', CONN_SKILLS_NOTE: skillTool.toolsNote() },
+  }));
+  const withSkills = (await skillsClient.listTools()).tools.filter((t) => skillTool.NAMES.includes(t.name));
+  const skillsInstr = (skillsClient.getInstructions() || '').length - serverInstructions.length;
+  await skillsClient.close();
+  const six = [
+    ['daily-digest', 'Use when asked for a digest of the day\'s work, or when a routine asks for one.'],
+    ['status-report', 'Use when a weekly or project status report is due: progress, risks, decisions needed.'],
+    ['repo-changes', 'Use when asked to summarise a repository\'s changes since a date, tag or branch.'],
+    ['handoff-brief', 'Use when handing work to another teammate: goal, context, constraints, done-when.'],
+    ['meeting-notes', 'Use when turning a transcript or rough notes into decisions, actions and questions.'],
+    ['triage-inbox', 'Use when asked to sort messages into reply now, delegate, read later or archive.'],
+  ].map(([name, description]) => ({ name, description, apps: name === 'triage-inbox' ? [{ id: 'gmail', connected: false }] : [] }));
+  const index = connSkill.skillsIndex({ skills: six, prefix: 'mcp__conn__' });
+  const tools = J(withSkills).length + skillsInstr;
+  const native = connSkill.skillsIndex({ skills: six, native: true });
+  const read = { name: skillTool.READ, description: skillTool.DESCRIPTIONS[skillTool.READ], schema: skillTool.schema(skillTool.READ, z) };
+  const claudeCost = defSize(read) + native.length;
+  console.log(`skills: codex and ACP index ${index.length} chars (~${Math.round(index.length / 4)} tokens) + ${withSkills.length} tools and sentence ${tools} chars (~${Math.round(tools / 4)} tokens); Claude ${claudeCost} chars (~${Math.round(claudeCost / 4)} tokens)`);
+  check('skills-three-tools', withSkills.length === 3);
+  check('skills-index-about-250-tokens', index.length / 4 <= 300, `${Math.round(index.length / 4)} tokens`);
+  check('skills-tools-about-450-tokens', tools / 4 <= 500, `${Math.round(tools / 4)} tokens`);
+  check('skills-claude-sentence-about-60-tokens', native.length / 4 <= 100, `${Math.round(native.length / 4)} tokens`);
+}
+
 // --- what the prose names --------------------------------------------------------
 
 const mentionBlock = async (provider) => {
@@ -132,6 +170,13 @@ for (const [where, text] of [
 ]) {
   const named = onDemand(text);
   check(`${where}-names-only-always-loaded-tools`, named.length === 0, named.length ? `names ${named.join(', ')}, which load on demand` : '');
+}
+
+// `--static` stops here: the definitions and notes only, with no app booted,
+// for a quick check while building.
+if (process.argv.includes('--static')) {
+  console.log(failures.length ? `\nFAILED: ${failures.join(', ')}` : '\nstatic part passed (the scenario was not run)');
+  process.exit(failures.length ? 1 : 0);
 }
 
 // --- the scenario, through the real handlers -----------------------------------

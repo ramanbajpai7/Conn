@@ -85,7 +85,6 @@ function createMemory({
   file,
   teammates,
   settings = () => ({}),
-  skills = null,
   now = Date.now,
   emit = () => {},
 } = {}) {
@@ -469,23 +468,22 @@ function createMemory({
 
   // ------------------------------------------------------------ what it is told
 
-  /* The memory note, the skills note and the recall note (stable: they
-     change only when a feature is turned on or off, or a skill is added),
-     and apart from them the essential <conn-memory> block and the
-     <conn-work> list (volatile), so the caller can put the teammate's own
-     instructions between the two (section 6.1): the prompt cache hashes from
-     the start, so what changes most goes last. */
-  function parts(teammate, { prefix = '', native = false, recall = false } = {}) {
+  /* The memory note and the recall note (stable: they change only when a
+     feature is turned on or off), and apart from them the essential
+     <conn-memory> block and the <conn-work> list (volatile), so the caller
+     can put the teammate's own instructions between the two (section 6.1):
+     the prompt cache hashes from the start, so what changes most goes last.
+     The skills note is its own part since phase 6 (skills/library.js), so
+     Conn skills work with memory off. */
+  function parts(teammate, { prefix = '', recall = false } = {}) {
     const mate = mateOf(teammate);
     if (!isOn(mate)) return { notes: recall ? RT.recallNote(prefix) : '', blocks: '' };
     archiveAll();
-    const mine = skills ? skills.list(teammate) : [];
     const notes = list(teammate);
     return {
       notes: [
         T.memoryNote(prefix),
         recall ? RT.recallNote(prefix) : '',
-        T.skillsNote({ skills: mine, prefix, native: native && mine.length > 0 }),
       ].filter(Boolean).join('\n\n'),
       blocks: [
         M.memoryBlock({ me: mate, memories: notes }),
@@ -599,19 +597,6 @@ function createMemory({
       if (res.error) return fail(res.error);
       changed(mate.id, [id], { chat: ctx.chat });
       return { text: T.RESULT.updated(res.memory), ids: [id] };
-    }
-
-    if (which === T.SAVE_SKILL || which === T.READ_SKILL) {
-      if (!skills) return fail('skills are not available here.');
-      if (which === T.READ_SKILL) {
-        const sk = skills.read(mate.id, args.name);
-        return sk ? { text: sk.text } : fail(T.SKILL_REFUSE.unknown(args.name));
-      }
-      if (ctx.mode === 'plan') return fail(T.SKILL_REFUSE.plan());
-      const res = skills.save(mate.id, args);
-      if (res.error) return fail(res.error);
-      emit('skills', { teammate: mate.id, name: res.name });
-      return { text: T.skillSaved(res.name, res.replaced) };
     }
 
     return fail(`there is no memory tool called ${name}.`);

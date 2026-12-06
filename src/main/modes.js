@@ -5,7 +5,8 @@ const { BRIDGE_TOOL } = require('../shared/browser-tools');
 const { computerTool, LOOKS: COMPUTER_LOOKS } = require('../shared/computer-tools');
 const { teamTool } = require('../shared/team-message');
 const { routineTool, LIST: LIST_ROUTINES } = require('../shared/routine-tool');
-const { memoryTool, SAVE_SKILL } = require('../shared/memory-tool');
+const { memoryTool } = require('../shared/memory-tool');
+const { skillTool, SAVE: SAVE_SKILL } = require('../shared/skill-tool');
 const { recallTool } = require('../shared/recall-tool');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
@@ -161,13 +162,15 @@ function decide(mode, tool, input) {
 
   // Memory (teammates phase 5). The notes are Conn's own, not the project's,
   // and every save is shown with Undo, so they go in every mode, Plan
-  // included: asking would only teach people to click Allow unread. A skill
-  // is kept in the teammate's own folder in Conn's data dir, never the
-  // project, so it needs no card either; Plan still refuses it, being a
-  // write.
-  const memory = memoryTool(tool);
-  if (memory === SAVE_SKILL) return mode === 'plan' ? deny('plan mode only reads') : ALLOW;
-  if (memory) return ALLOW;
+  // included: asking would only teach people to click Allow unread.
+  if (memoryTool(tool)) return ALLOW;
+  // Conn skills (phase 6). Listing and reading one change nothing. A save
+  // writes Conn's library, never the project, and is shown with Undo, or is
+  // a proposal the person decides on Conn's own card, so it asks for no CLI
+  // card either (a card is never two cards); Plan refuses it, being a write.
+  const skill = skillTool(tool);
+  if (skill === SAVE_SKILL) return mode === 'plan' ? deny('plan mode only reads') : ALLOW;
+  if (skill) return ALLOW;
   // Recall (phase 5b): search_history and read_history read the teammate's
   // own history and work writes Conn's own list, never the project, so all
   // three go in every mode, Plan included.
@@ -211,5 +214,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool, teamTool, routineTool, memoryTool, recallTool,
+  browserTool, computerTool, teamTool, routineTool, memoryTool, skillTool, recallTool,
 };

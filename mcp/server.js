@@ -17,6 +17,7 @@ const teamMessage = require('../src/shared/team-message');
 const routineTool = require('../src/shared/routine-tool');
 const memoryTool = require('../src/shared/memory-tool');
 const recallTool = require('../src/shared/recall-tool');
+const skillTool = require('../src/shared/skill-tool');
 
 // The app starts this server for a teammate's chat with CONN_COMPUTER set when
 // that teammate has a computer Docker can run. Only then are its tools listed.
@@ -32,7 +33,7 @@ const teamNote = process.env.CONN_CHAT ? String(process.env.CONN_TEAM_NOTE || ''
 // the one sentence a teammate is told about them.
 const routines = process.env.CONN_ROUTINES === '1' && !!process.env.CONN_CHAT;
 const routinesNote = routines ? String(process.env.CONN_ROUTINES_NOTE || '').trim() : '';
-// The memory and skill tools: a teammate's chat with memory on only
+// The memory tools: a teammate's chat with memory on only
 // (CONN_MEMORY). CONN_MEMORY_NOTE carries the tool sentences alone; the notes
 // themselves never ride in an environment variable.
 const memory = process.env.CONN_MEMORY === '1' && !!process.env.CONN_CHAT;
@@ -41,6 +42,13 @@ const memoryNote = memory ? String(process.env.CONN_MEMORY_NOTE || '').trim() : 
 // (CONN_RECALL). CONN_RECALL_NOTE is the paragraph it is told about them.
 const recall = process.env.CONN_RECALL === '1' && !!process.env.CONN_CHAT;
 const recallNote = recall ? String(process.env.CONN_RECALL_NOTE || '').trim() : '';
+// Conn skills (phase 6): a teammate's chat while Conn skills are on
+// (CONN_SKILLS), whatever its memory setting. CONN_SKILLS_SAVE=0 leaves
+// save_skill out. CONN_SKILLS_NOTE is the tool sentence alone; the index of
+// skills rides the stable notes, never an environment variable.
+const skills = process.env.CONN_SKILLS === '1' && !!process.env.CONN_CHAT;
+const skillsSave = skills && process.env.CONN_SKILLS_SAVE !== '0';
+const skillsNote = skills ? String(process.env.CONN_SKILLS_NOTE || '').trim() : '';
 
 /* The flags that hand the claude CLI permission rules, hooks, or the skills
    and agents that declare hooks, none of which is in a settings file the
@@ -122,6 +130,7 @@ const server = new McpServer(
     ...(routinesNote ? [routinesNote] : []),
     ...(memoryNote ? [memoryNote] : []),
     ...(recallNote ? [recallNote] : []),
+    ...(skillsNote ? [skillsNote] : []),
   ].join(' ') },
 );
 
@@ -200,7 +209,7 @@ if (routines) {
   }
 }
 
-// Notes and skills, as the calling chat's teammate. A refusal reads "Not
+// Notes, as the calling chat's teammate. A refusal reads "Not
 // saved: …", as on every other path.
 if (memory) {
   for (const name of memoryTool.NAMES) {
@@ -212,6 +221,24 @@ if (memory) {
       } catch (e) {
         const said = String(e?.message || e);
         return { content: [{ type: 'text', text: memoryTool.isRefusal(said) ? said : memoryTool.notSaved(said) }], isError: true };
+      }
+    });
+  }
+}
+
+// The skill tools, as the calling chat's teammate. A refusal reads "Not
+// saved: …", as on every other path.
+if (skills) {
+  for (const name of skillTool.NAMES) {
+    if (name === skillTool.SAVE && !skillsSave) continue;
+    server.registerTool(name, { description: skillTool.DESCRIPTIONS[name], inputSchema: skillTool.schema(name, z) }, async (a, extra) => {
+      try {
+        const id = extra?._meta?.['claudecode/toolUseId'];
+        const { result } = await call(name, { ...(a || {}), ...(typeof id === 'string' && { __toolUseId: id }) }, extra?.signal);
+        return { content: [{ type: 'text', text: String(result ?? '') }] };
+      } catch (e) {
+        const said = String(e?.message || e);
+        return { content: [{ type: 'text', text: skillTool.isRefusal(said) ? said : skillTool.notSaved(said) }], isError: true };
       }
     });
   }

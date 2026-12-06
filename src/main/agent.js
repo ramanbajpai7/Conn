@@ -12,6 +12,7 @@ const teamTool = require('../shared/team-message');
 const routineTools = require('../shared/routine-tool');
 const memoryTools = require('../shared/memory-tool');
 const recallTools = require('../shared/recall-tool');
+const skillTools = require('../shared/skill-tool');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
@@ -28,7 +29,7 @@ const OWNER_WAIT = 400;
 const { COMPACT_PROMPT } = require('../shared/context-policy');
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, plugins }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, skills, plugins }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -72,9 +73,13 @@ class AgentSession extends EventEmitter {
     // (teammates phase 4); a teammate alone on its team has them too.
     this.routines = routines === true;
     // Whether the chat's teammate keeps notes (phase 5), so it is offered the
-    // memory and skill tools; and its own skills as a local plugin, which the
-    // CLI loads natively. Both settled when the session starts.
+    // memory tools. Settled when the session starts.
     this.memory = memory === true;
+    // Conn skills (phase 6): null, or { save } while the teammate is given
+    // Conn's library, so it is offered list_skills and read_skill, and
+    // save_skill unless saving is off. The skills themselves come as the
+    // conn-skills local plugin in `plugins`, which the CLI loads natively.
+    this.skills = skills && typeof skills === 'object' ? { save: skills.save !== false } : null;
     // Whether Conn keeps the teammate's history (phase 5b), so it is offered
     // search_history, read_history and work.
     this.recall = recall === true;
@@ -256,10 +261,10 @@ class AgentSession extends EventEmitter {
         }
       },
     })) : [];
-    // A teammate's own notes and skills. Main knows which teammate from the
-    // chat; the call's id rides along so the note can name the row it was
-    // saved from. remember is always loaded, so a session with tool search
-    // on need not find it; the rest load on demand.
+    // A teammate's own notes. Main knows which teammate from the chat; the
+    // call's id rides along so the note can name the row it was saved from.
+    // remember is always loaded, so a session with tool search on need not
+    // find it; the rest load on demand.
     const memory = this.memory ? memoryTools.NAMES.map((name) => ({
       name,
       description: memoryTools.DESCRIPTIONS[name],
@@ -272,6 +277,25 @@ class AgentSession extends EventEmitter {
           return { content: [{ type: 'text', text: String(result?.text ?? '') }], ...(result?.isError && { isError: true }) };
         } catch (e) {
           return { content: [{ type: 'text', text: memoryTools.notSaved(e.message) }], isError: true };
+        }
+      },
+    })) : [];
+    // Conn skills (phase 6), from Conn's library. read_skill is always
+    // loaded, since the skills note tells the teammate to read a skill before
+    // following it, and a session with tool search on should not have to go
+    // looking for it first; the other two load on demand.
+    const skills = this.skills ? skillTools.NAMES.filter((name) => name !== skillTools.SAVE || this.skills.save).map((name) => ({
+      name,
+      description: skillTools.DESCRIPTIONS[name],
+      schema: skillTools.schema(name, z),
+      alwaysLoad: name === skillTools.READ,
+      handler: async (args, extra) => {
+        const actor = await this.#actorFor(extra);
+        try {
+          const { result } = await this.invoke(name, args, actor, { report: true, toolUseId: extra?._meta?.['claudecode/toolUseId'] || null });
+          return { content: [{ type: 'text', text: String(result?.text ?? '') }], ...(result?.isError && { isError: true }) };
+        } catch (e) {
+          return { content: [{ type: 'text', text: skillTools.notSaved(e.message) }], isError: true };
         }
       },
     })) : [];
@@ -308,7 +332,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread, ...computer, ...team, ...routines, ...memory, ...recall];
+    })), thread, ...computer, ...team, ...routines, ...memory, ...skills, ...recall];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through
