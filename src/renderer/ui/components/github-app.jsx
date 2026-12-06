@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { CheckIcon, ExternalLinkIcon, LockKeyholeIcon, PlusIcon } from 'lucide-react';
+import { CheckIcon, ExternalLinkIcon, LockKeyholeIcon, PlusIcon, RefreshCwIcon } from 'lucide-react';
 
 import { AppCard } from '@/components/catalog-layout';
+import { PageHead } from '@/components/page';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,15 +19,17 @@ import { repositoryOf } from '../../../shared/github-tool.js';
 const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
 const LOAD_ERROR = 'Could not read the GitHub connection.';
 
-export function GithubCard({ info, entry, featured, onOpen }) {
+function GithubCard({ info, onOpen }) {
   const connection = info?.connection;
   const note = info?.error || (connection && !connection.available ? 'The Vault credential is unavailable.' : '');
   return (
     <AppCard
-      entry={{ ...entry, description: connection?.repo || 'Read issues and pull requests from one repository.' }}
+      entry={{
+        id: 'github', icon: 'siGithub', name: 'GitHub',
+        description: connection?.repo || 'Read issues and pull requests from one repository.',
+      }}
       state={connection ? connection.available ? 'connected' : 'unavailable' : 'available'}
-      note={note}
-      featured={featured}>
+      note={note}>
       {connection?.available && (
         <span className="flex items-center gap-1 text-xs text-fg-2"><CheckIcon className="size-3.5 text-working" /> Connected</span>
       )}
@@ -43,7 +46,7 @@ export function GithubCard({ info, entry, featured, onOpen }) {
   );
 }
 
-export function GithubDialog({ connection, onChange, onClose }) {
+function GithubDialog({ connection, onChange, onClose }) {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const [setup, setSetup] = useState(!connection);
   const [vault, setVault] = useState(null);
@@ -197,5 +200,30 @@ export function GithubDialog({ connection, onChange, onClose }) {
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function Apps() {
+  const [github, setGithub] = useState(null);
+  const [open, setOpen] = useState(false);
+
+  async function refresh() {
+    setGithub(await window.conn.githubApp.status().catch(() => ({ error: LOAD_ERROR })));
+  }
+
+  useEffect(() => { refresh(); }, []);
+
+  return (
+    <>
+      <PageHead title="Apps" className="max-w-xl">
+        <Button size="icon-sm" variant="ghost" title="Refresh app status" aria-label="Refresh app status" onClick={refresh}>
+          <RefreshCwIcon />
+        </Button>
+      </PageHead>
+      <div className="w-full max-w-xl">
+        <GithubCard info={github} onOpen={() => setOpen(true)} />
+      </div>
+      {open && <GithubDialog connection={github?.connection} onChange={setGithub} onClose={() => setOpen(false)} />}
+    </>
   );
 }

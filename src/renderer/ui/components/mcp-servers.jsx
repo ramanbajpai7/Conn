@@ -1,13 +1,9 @@
-/* Marketplace apps and their existing MCP connection controls. */
-import { useEffect, useState } from 'react';
-import { CheckIcon, KeyRoundIcon, PlusIcon, RefreshCwIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+/* Manage MCP servers that are already configured, or add one by hand. */
+import { useState } from 'react';
+import { KeyRoundIcon, PlusIcon, RefreshCwIcon, RotateCwIcon, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
-import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
   Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue,
@@ -16,9 +12,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { BrandTile } from '@/components/brand-tile';
-import { AppCard, Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
-import { MCP_GALLERY } from '../../../shared/mcp-gallery';
-import { GithubCard, GithubDialog } from '@/components/github-app';
+import { Empty, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
 // Signing in to a CLI's own server happens in a shell, and the shells are the
 // vanilla half's.
 import { runCommand } from '../../app.js';
@@ -127,126 +121,12 @@ function AddServer({ catalog, onDone }) {
   );
 }
 
-// Where a gallery server stands. An add or a sign-in in flight comes first,
-// since the listing only changes once it finishes.
-function galleryState(entry, row, pending) {
-  if (pending?.busy) return row ? 'signing-in' : 'adding';
-  if (!row) return 'available';
-  if (entry.auth === 'oauth' && (!row.signedIn || row.status === 'needs-auth')) return 'needs-sign-in';
-  if (row.config?.tokenFrom && !row.signedIn) return 'cli-signed-out';
-  if (row.status === 'failed') return 'failed';
-  return row.status === 'connected' ? 'connected' : 'added';
-}
-
-function RemoveButton({ name, onClick }) {
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="size-7 p-0 text-muted-foreground hover:text-destructive"
-      aria-label={`Remove ${name}`}
-      title="Remove"
-      onClick={onClick}>
-      <XIcon className="size-3.5" />
-    </Button>
-  );
-}
-
 const SigningIn = () => (
   <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
     <Spinner className="size-3.5" /> Finish in your browser
   </span>
 );
 
-function TokenDialog({ entry, onClose, catalog }) {
-  const [busy, setBusy] = useState(false);
-  const [token, setToken] = useState('');
-  const save = async (event) => {
-    event.preventDefault();
-    if (!token.trim() || busy) return;
-    setBusy(true);
-    setToken('');
-    await catalog.addTokenMcp(entry.id, token);
-    onClose();
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent showCloseButton={!busy}>
-        <DialogHeader>
-          <DialogTitle>Add {entry.name}</DialogTitle>
-          <DialogDescription>Use a token to set up the MCP connection for this app.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={save} className="flex flex-col gap-4">
-          <Field className="gap-1.5">
-            <FieldLabel htmlFor="marketplace-app-token">{entry.name} token</FieldLabel>
-            <Input id="marketplace-app-token" type="password" value={token} autoComplete="off"
-              onChange={(event) => setToken(event.target.value)} disabled={busy} required />
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="ghost" className="sm:mr-auto" onClick={() => catalog.openTokenPage(entry.id)}>Create a token</Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !token.trim()}>Add app</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function GalleryRow({ entry, row, pending, catalog, featured = false }) {
-  const state = galleryState(entry, row, pending);
-  const [viaCli, setViaCli] = useState(false);
-  const [pasting, setPasting] = useState(false);
-
-  useEffect(() => {
-    if (!entry.token || state !== 'available') return undefined;
-    let active = true;
-    catalog.cliSignedIn(entry.id).then((signedIn) => { if (active) setViaCli(signedIn); }).catch(() => {});
-    return () => { active = false; };
-  }, [entry, state]);
-
-  const add = () => {
-    if (!entry.token) return catalog.addGalleryMcp(entry.id, { type: entry.type || 'http', url: entry.url });
-    if (viaCli) return catalog.addTokenMcp(entry.id);
-    setPasting(true);
-  };
-  const signedOut = state === 'cli-signed-out' && `Run ${entry.token.login} to sign in again.`;
-  const note = pending?.error || row?.error || signedOut;
-  return (
-    <AppCard entry={entry} state={state} featured={featured} note={note}>
-      {state === 'available' && (
-        <Button size="sm" variant={featured ? 'outline' : 'secondary'} aria-label={`Add ${entry.name}`} onClick={add}>
-          <PlusIcon data-icon="inline-start" /> Add
-        </Button>
-      )}
-      {state === 'adding' && <Button size="sm" variant="secondary" disabled><Spinner data-icon="inline-start" /> Adding</Button>}
-      {state === 'needs-sign-in' && (
-        <Button size="sm" variant="outline" onClick={() => catalog.authMcp(entry.id)}>
-          <KeyRoundIcon data-icon="inline-start" /> Sign in
-        </Button>
-      )}
-      {state === 'signing-in' && <SigningIn />}
-      {state === 'cli-signed-out' && <span className="text-xs text-needs">Signed out</span>}
-      {state === 'failed' && (
-        <Button size="sm" variant="outline" onClick={() => catalog.reconnectMcp(entry.id)}>
-          <TriangleAlertIcon data-icon="inline-start" className="text-needs" /> Reconnect
-        </Button>
-      )}
-      {(state === 'connected' || state === 'added') && (
-        <span className="flex items-center gap-1.5 text-xs text-fg-2">
-          <CheckIcon className={cn('size-3.5', state === 'connected' && 'text-working')} />
-          {state === 'connected' ? 'Connected' : 'Added'}
-        </span>
-      )}
-      {row && !pending?.busy && <RemoveButton name={entry.name} onClick={() => catalog.removeMcp(entry.id, 'conn')} />}
-      {pasting && <TokenDialog entry={entry} catalog={catalog} onClose={() => setPasting(false)} />}
-    </AppCard>
-  );
-}
-
-// A server set up some other way: from .mcp.json, ~/.claude.json, a plugin, or
-// by hand into Conn's own list.
 function ConfiguredRow({ s, pending, catalog }) {
   const [dot, label] = STATUS[s.status] || STATUS.configured;
   const error = pending?.error || s.error;
@@ -326,103 +206,34 @@ function ConfiguredRow({ s, pending, catalog }) {
   );
 }
 
-const FEATURED = ['github', 'notion', 'linear'];
-const CATEGORIES = [
-  ['workspace', 'Work and planning', ['notion', 'linear', 'atlassian', 'clickup', 'todoist', 'airtable', 'granola', 'zapier']],
-  ['build', 'Development', ['github', 'gitlab', 'sentry', 'jam', 'netlify', 'cloudflare-docs', 'context7', 'deepwiki']],
-  ['data', 'Data and research', ['supabase', 'neon', 'prisma', 'huggingface', 'posthog', 'exa']],
-  ['design', 'Design and files', ['canva', 'miro', 'webflow', 'wix', 'dropbox']],
-  ['business', 'Sales and support', ['intercom', 'stripe', 'paypal', 'square']],
-];
-const CATEGORY_OF = new Map(CATEGORIES.flatMap(([category, , ids]) => ids.map((id) => [id, category])));
-const FILTERS = [['all', 'All apps'], ...CATEGORIES.map(([id, label]) => [id, label])];
-const GALLERY_IDS = new Set(MCP_GALLERY.filter((app) => app.id !== 'github').map((app) => app.id));
-
-function AppSection({ title, children, featured = false }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <div className={cn('grid gap-2.5', featured ? '@[820px]/catalog:grid-cols-3' : '@[640px]/catalog:grid-cols-2')}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
 export function Servers({ catalog, query, setQuery }) {
   const [adding, setAdding] = useState(false);
-  const [filter, setFilter] = useState('all');
-  const [github, setGithub] = useState(null);
-  const [githubOpen, setGithubOpen] = useState(false);
+  const configured = catalog.mcp.filter((server) => matches(query, server.name, server.target));
 
-  async function refreshGithub() {
-    setGithub(await window.conn.githubApp.status().catch(() => ({ error: 'Could not read the GitHub connection.' })));
-  }
-  useEffect(() => { refreshGithub(); }, []);
-
-  const ours = new Map(catalog.mcp.filter((server) => server.scope === 'conn').map((server) => [server.name, server]));
-  const gallery = MCP_GALLERY.filter((entry) => matches(query, entry.name, entry.description, entry.id === 'github' ? github?.connection?.repo : ''));
-  const isAdded = (entry) => entry.id === 'github' ? !!github?.connection : ours.has(entry.id);
-  const added = gallery.filter(isAdded);
-  const available = gallery.filter((entry) => !isAdded(entry) && (filter === 'all' || CATEGORY_OF.get(entry.id) === filter));
-  const featured = !query.trim() && filter === 'all'
-    ? FEATURED.map((id) => available.find((entry) => entry.id === id)).filter(Boolean)
-    : [];
-  const browse = available.filter((entry) => !featured.includes(entry));
-  const configured = catalog.mcp
-    .filter((server) => !(server.scope === 'conn' && GALLERY_IDS.has(server.name)))
-    .filter((server) => matches(query, server.name, server.target));
-
-  const app = (entry, standout = false) => entry.id === 'github' ? (
-    <GithubCard key={entry.id} entry={entry} info={github} featured={standout} onOpen={() => setGithubOpen(true)} />
-  ) : (
-    <GalleryRow key={entry.id} entry={entry} row={ours.get(entry.id)} pending={catalog.pending[entry.id]} catalog={catalog} featured={standout} />
-  );
-  const browseTitle = filter === 'all' ? 'Browse apps' : CATEGORIES.find(([id]) => id === filter)?.[1];
   return (
     <>
-      <TabHeader title="Apps" subtitle="Add the tools and services you use in Conn chats.">
-        <SearchBox value={query} onChange={setQuery} placeholder="Search apps" className="ml-0 w-auto flex-1" />
+      <TabHeader title="MCP servers" subtitle="Manage servers configured for your chats.">
+        <SearchBox value={query} onChange={setQuery} placeholder="Search servers" className="ml-0 w-auto flex-1" />
         <Button size="sm" variant="outline" aria-expanded={adding} onClick={() => setAdding((open) => !open)}>
           <PlusIcon data-icon="inline-start" /> Add custom
         </Button>
-        <Button size="icon-sm" variant="ghost" title="Refresh app statuses" aria-label="Refresh app statuses" onClick={() => { catalog.refresh(); refreshGithub(); }}>
+        <Button size="icon-sm" variant="ghost" title="Refresh server statuses" aria-label="Refresh server statuses" onClick={catalog.refresh}>
           <RefreshCwIcon />
         </Button>
       </TabHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1 pb-5">
-        <div className="flex flex-col gap-6">
-          {adding && <AddServer catalog={catalog} onDone={() => setAdding(false)} />}
-          {!!added.length && <AppSection title="Your apps">{added.map((entry) => app(entry))}</AppSection>}
-          {!!featured.length && <AppSection title="Featured apps" featured>{featured.map((entry) => app(entry, true))}</AppSection>}
-          <div className="flex flex-col gap-3">
-            <Pills value={filter} onChange={setFilter} options={FILTERS} />
-            {browse.length > 0 ? (
-              <AppSection title={browseTitle}>
-                {browse.map((entry) => app(entry))}
-              </AppSection>
-            ) : <Empty>{added.length ? 'No additional apps match these filters.' : 'No apps match these filters.'}</Empty>}
-          </div>
-          {(!query.trim() || configured.length > 0) && (
-            <section aria-label="MCP servers" className="flex flex-col gap-3 border-t border-line pt-4">
-              <h2 className="text-sm font-semibold">MCP servers</h2>
-              {!!configured.length && (
-                <RowList>
-                  {configured.map((server) => <ConfiguredRow key={`${server.scope}:${server.name}`} s={server} pending={catalog.pending[server.name]} catalog={catalog} />)}
-                </RowList>
-              )}
-              {!query.trim() && (
-                <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
-                  <Checkbox checked={catalog.connectors} onCheckedChange={(on) => catalog.setConnectors(on === true)} />
-                  Use connectors from your Claude account
-                </label>
-              )}
-            </section>
-          )}
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1 pb-5">
+        {adding && <AddServer catalog={catalog} onDone={() => setAdding(false)} />}
+        {configured.length ? (
+          <RowList>
+            {configured.map((server) => <ConfiguredRow key={`${server.scope}:${server.name}`} s={server} pending={catalog.pending[server.name]} catalog={catalog} />)}
+          </RowList>
+        ) : <Empty>{query.trim() ? 'No servers match this search.' : 'No MCP servers configured.'}</Empty>}
+        <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
+          <Checkbox checked={catalog.connectors} onCheckedChange={(on) => catalog.setConnectors(on === true)} />
+          Use connectors from your Claude account
+        </label>
       </div>
-      {githubOpen && <GithubDialog connection={github?.connection} onChange={setGithub} onClose={() => setGithubOpen(false)} />}
     </>
   );
 }

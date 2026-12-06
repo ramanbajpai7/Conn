@@ -14,7 +14,7 @@ export function TabHeader({ title, subtitle, children }) {
     <div className="flex flex-none flex-col gap-4 pb-5">
       {/* The same head as every other page, so the title sits where theirs do. */}
       <PageHead title={title} description={subtitle} className="pb-0" />
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
 }
@@ -56,25 +56,22 @@ export const matches = (query, ...fields) => {
   return !q || fields.some((f) => (f || '').toLowerCase().includes(q));
 };
 
-export function AppCard({ entry, state, featured, note, children }) {
+export function AppCard({ entry, state, note, children }) {
   return (
     <article
       data-app={entry.id}
       data-app-state={state}
-      className={cn(
-        'flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-line px-3.5 py-3',
-        featured ? 'bg-list @[820px]/catalog:flex-col @[820px]/catalog:items-start @[820px]/catalog:p-4' : 'bg-sheet',
-      )}>
-      <div className={cn('flex min-w-0 flex-1 items-start gap-3', featured && '@[820px]/catalog:flex-col')}>
+      className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-line bg-sheet px-3.5 py-3">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
         <BrandTile icon={entry.icon} name={entry.name} />
         <div className="min-w-0">
-          <h3 className={cn('break-words font-semibold text-[14px]', featured && 'text-base')}>{entry.name}</h3>
+          <h2 className="break-words font-semibold text-[14px]">{entry.name}</h2>
           <p className={cn('mt-0.5 break-words text-[13px] leading-snug', note ? 'text-failed' : 'text-fg-2')}>
             {note || entry.description}
           </p>
         </div>
       </div>
-      <div className={cn('ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5', featured && '@[820px]/catalog:mt-1 @[820px]/catalog:ml-0')}>
+      <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
         {children}
       </div>
     </article>

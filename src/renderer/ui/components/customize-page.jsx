@@ -3,14 +3,14 @@
    chat's place rather than floating over it, so the preview and the terminals
    beside it stay where they are, and a server that needs signing in to can do
    it in a shell you can see. How the app itself behaves is on Settings. */
-import { BotIcon, LayoutGridIcon, LockKeyholeIcon, SettingsIcon, UsersRoundIcon, ZapIcon } from 'lucide-react';
+import { BotIcon, LayoutGridIcon, LockKeyholeIcon, PlugIcon, SettingsIcon, UsersRoundIcon, ZapIcon } from 'lucide-react';
 
 import { NavItem, NavLabel, PAGE_COLUMN, PageNav, PageTop } from '@/components/page';
 import { cn } from '@/lib/utils';
 import { CatalogPanel } from '@/components/catalog-panel';
 
 const SECTIONS = [
-  ['mcp', 'Apps', LayoutGridIcon],
+  ['apps', 'Apps', LayoutGridIcon],
   ['skills', 'Skills', ZapIcon],
   ['templates', 'Teammate templates', UsersRoundIcon],
 ];
@@ -31,6 +31,7 @@ export function CustomizePage({ section, onSection, onClose, catalog, provider }
           ))}
         </div>
         <NavLabel>Developer tools</NavLabel>
+        <NavItem on={section === 'mcp'} icon={PlugIcon} label="MCP servers" onClick={() => onSection('mcp')} />
         <NavItem on={section === 'agents'} icon={BotIcon} label="CLI helpers" onClick={() => onSection('agents')} />
         <div className="flex-1" />
         <div className="mt-3 border-line border-t pt-2">

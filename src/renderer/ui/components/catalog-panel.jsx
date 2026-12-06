@@ -17,6 +17,7 @@ import { providerLabel } from '../shell/teammates-store.js';
 import { cn } from '@/lib/utils';
 import { GlyphTile, HUES } from '@/components/brand-tile';
 import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
+import { Apps } from '@/components/github-app';
 import { Servers } from '@/components/mcp-servers';
 import { MarketplaceTemplates } from '@/components/teammate-templates';
 
@@ -227,7 +228,7 @@ function Agents({ catalog, query, setQuery }) {
 }
 
 // The section IDs are also used by shortcuts that open a Marketplace page.
-const TABS = { mcp: Servers, skills: Skills, templates: MarketplaceTemplates, agents: Agents };
+const TABS = { apps: Apps, mcp: Servers, skills: Skills, templates: MarketplaceTemplates, agents: Agents };
 export const CATALOG_SECTIONS = Object.keys(TABS);
 
 // Keep each Marketplace section’s search when the person switches sections.
@@ -235,11 +236,11 @@ export function CatalogPanel({ catalog, section, provider }) {
   const [queries, setQueries] = useState({});
   const query = queries[section] || '';
   const setQuery = (value) => setQueries((prev) => ({ ...prev, [section]: value }));
-  const Tab = TABS[section] || Servers;
+  const Tab = TABS[section] || Apps;
 
   return (
     <div className="@container/catalog flex h-full min-h-0 flex-col">
-      {catalog.error && (
+      {section !== 'apps' && catalog.error && (
         <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-destructive text-xs">
           {catalog.error}
         </p>
