@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { GlyphTile, HUES } from '@/components/brand-tile';
 import { Empty, Pills, ROW, RowList, SearchBox, TabHeader, matches } from '@/components/catalog-layout';
 import { Servers } from '@/components/mcp-servers';
+import { MarketplaceTemplates } from '@/components/teammate-templates';
 
 const SOURCES = [
   ['project', 'This project'],
@@ -175,8 +176,8 @@ function Skills({ catalog, query, setQuery, provider }) {
     <>
       <Tabs value={tab} onValueChange={setSkillsTab} className="mb-4 flex-none">
         <TabsList data-slot="skills-tabs">
-          <TabsTrigger value="conn" data-tab="conn">Conn</TabsTrigger>
-          <TabsTrigger value="cli" data-tab="cli">{cliLabel} in this folder</TabsTrigger>
+          <TabsTrigger value="conn" data-tab="conn">Your library</TabsTrigger>
+          <TabsTrigger value="cli" data-tab="cli">From {cliLabel}</TabsTrigger>
         </TabsList>
       </Tabs>
       {tab === 'cli'
@@ -198,7 +199,7 @@ function Agents({ catalog, query, setQuery }) {
 
   return (
     <>
-      <TabHeader title="Agents" subtitle={`${list.length} on disk. Helpers the agent can hand part of a task to.`}>
+      <TabHeader title="CLI helpers" subtitle="Subagents available to project chats.">
         <Pills value={source} onChange={setSource} options={pills} />
         <SearchBox value={query} onChange={setQuery} placeholder="Search agents" />
       </TabHeader>
@@ -225,22 +226,19 @@ function Agents({ catalog, query, setQuery }) {
   );
 }
 
-// The marketplace tabs. Their ids are the sections Customize can be opened at.
-const TABS = [
-  ['skills', 'Skills', Skills],
-  ['agents', 'Agents', Agents],
-  ['mcp', 'MCP servers', Servers],
-];
-export const CATALOG_SECTIONS = TABS.map(([id]) => id);
+// The section IDs are also used by shortcuts that open a Marketplace page.
+const TABS = { mcp: Servers, skills: Skills, templates: MarketplaceTemplates, agents: Agents };
+export const CATALOG_SECTIONS = Object.keys(TABS);
 
-// One search text for every tab, so switching tabs keeps what was typed. The
-// tabs themselves are the Customize page's nav.
+// Keep each Marketplace section’s search when the person switches sections.
 export function CatalogPanel({ catalog, section, provider }) {
-  const [query, setQuery] = useState('');
-  const Tab = (TABS.find(([id]) => id === section) || TABS[2])[2];
+  const [queries, setQueries] = useState({});
+  const query = queries[section] || '';
+  const setQuery = (value) => setQueries((prev) => ({ ...prev, [section]: value }));
+  const Tab = TABS[section] || Servers;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container/catalog flex h-full min-h-0 flex-col">
       {catalog.error && (
         <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-destructive text-xs">
           {catalog.error}

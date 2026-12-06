@@ -3,16 +3,16 @@
    chat's place rather than floating over it, so the preview and the terminals
    beside it stay where they are, and a server that needs signing in to can do
    it in a shell you can see. How the app itself behaves is on Settings. */
-import { BotIcon, PlugIcon, SettingsIcon, ZapIcon } from 'lucide-react';
+import { BotIcon, LayoutGridIcon, LockKeyholeIcon, SettingsIcon, UsersRoundIcon, ZapIcon } from 'lucide-react';
 
 import { NavItem, NavLabel, PAGE_COLUMN, PageNav, PageTop } from '@/components/page';
 import { cn } from '@/lib/utils';
 import { CatalogPanel } from '@/components/catalog-panel';
 
 const SECTIONS = [
+  ['mcp', 'Apps', LayoutGridIcon],
   ['skills', 'Skills', ZapIcon],
-  ['agents', 'Agents', BotIcon],
-  ['mcp', 'MCP servers', PlugIcon],
+  ['templates', 'Teammate templates', UsersRoundIcon],
 ];
 
 export function CustomizePage({ section, onSection, onClose, catalog, provider }) {
@@ -24,15 +24,17 @@ export function CustomizePage({ section, onSection, onClose, catalog, provider }
 
   return (
     <div data-slot="customize-page" className="flex h-full min-h-0 bg-sheet text-foreground" onKeyDown={onKeyDown}>
-      <PageNav title="Customize" onBack={onClose}>
-        <NavLabel>Marketplace</NavLabel>
+      <PageNav title="Marketplace" onBack={onClose}>
         <div className="flex flex-col gap-px">
           {SECTIONS.map(([id, label, icon]) => (
             <NavItem key={id} on={section === id} icon={icon} label={label} onClick={() => onSection(id)} />
           ))}
         </div>
+        <NavLabel>Developer tools</NavLabel>
+        <NavItem on={section === 'agents'} icon={BotIcon} label="CLI helpers" onClick={() => onSection('agents')} />
         <div className="flex-1" />
         <div className="mt-3 border-line border-t pt-2">
+          <NavItem icon={LockKeyholeIcon} label="Vault" onClick={() => window.connChat?.settings('vault')} />
           <NavItem icon={SettingsIcon} label="Settings" onClick={() => window.connChat?.settings('appearance')} />
         </div>
       </PageNav>

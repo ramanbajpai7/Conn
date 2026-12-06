@@ -44,8 +44,8 @@ export function setActiveTeammate(id) {
   changed();
 }
 
-export function openEditor(teammate = null) {
-  state.editor = { teammate };
+export function openEditor(teammate = null, { template = null } = {}) {
+  state.editor = { teammate, template };
   changed();
 }
 

@@ -779,11 +779,11 @@ function MemoryPrefs({ settings, set }) {
 
 /* Conn skills (phase 6): whether teammates use Conn's skill library at all,
    and whether they may save their own and suggest changes. Off, the library
-   stays in Customize › Skills; only what the teammates are told changes. */
+   stays in Marketplace › Skills; only what the teammates are told changes. */
 function SkillsPrefs({ settings, set }) {
   const skills = settings.skills || { on: true, teammatesSave: true };
   return (
-    <Section title="Skills" note="Teammates follow the skills from Conn's library they are given, on whatever agent they run. Customize › Skills lists them and who has each.">
+    <Section title="Skills" note="Teammates follow the skills from Conn's library they are given, on whatever agent they run. Marketplace › Skills lists them and who has each.">
       <Row
         label="Teammates use Conn skills"
         hint="Off, no teammate is told about its skills or offered the skill tools, and Claude loads none. The library stays.">
