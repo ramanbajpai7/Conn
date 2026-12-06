@@ -124,6 +124,14 @@ const DEFAULTS = {
   // and offered the skills they are given; off, they get no index, no tools
   // and no plugin view, and the library stays. `teammatesSave`: save_skill
   // is offered; off, list_skills and read_skill stay.
+  // First-run setup (docs/plans/teammates/specs/08-onboarding.md). `step` is
+  // the screen it was on, so a quit mid-way resumes there; `version` lets a
+  // later release show only the steps added since.
+  onboarding: {
+    done: false,
+    step: 0,
+    version: 1,
+  },
   skills: {
     on: true,
     teammatesSave: true,
@@ -277,6 +285,9 @@ class Settings extends EventEmitter {
     let raw = null;
     try { raw = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch {}
     this.data = normalize(raw);
+    // A settings file from before first-run setup existed is someone already
+    // using Conn: they are not walked through it on the update.
+    if (raw && typeof raw === 'object' && !raw.onboarding) this.data.onboarding.done = true;
   }
 
   all() { return clone(this.data); }
@@ -297,8 +308,9 @@ class Settings extends EventEmitter {
   }
 
   reset() {
-    this.data = clone(DEFAULTS);
-    try { fs.unlinkSync(this.file); } catch {}
+    // Resetting the settings is not a new install: setup stays done.
+    this.data = { ...clone(DEFAULTS), onboarding: { ...DEFAULTS.onboarding, done: true } };
+    try { fs.writeFileSync(this.file, JSON.stringify({ onboarding: this.data.onboarding }, null, 2)); } catch {}
     this.emit('changed', this.all(), null);
     return this.all();
   }

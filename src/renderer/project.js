@@ -31,7 +31,9 @@ export const shortPath = (p) => {
 export async function openFolder(opts = {}) {
   const res = await window.conn.project.open(opts);
   if (res?.error) toast('Could not open that folder', res.error, [{ label: 'ok', primary: true }]);
-  else if (res?.focused) toast('Already open', 'Raised the window already on that folder.', [{ label: 'ok', primary: true }]);
+  // `focused: true` is another window raised on that folder. A folder added
+  // here answers with the project info, whose `focused` is a path.
+  else if (res?.focused === true) toast('Already open', 'Raised the window already on that folder.', [{ label: 'ok', primary: true }]);
   return res;
 }
 

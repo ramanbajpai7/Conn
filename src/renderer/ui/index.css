@@ -531,3 +531,15 @@
 @media (prefers-reduced-motion: reduce) {
   .conn-typing > span { animation: none; opacity: .6; }
 }
+
+/* First-run setup (components/onboarding): each step slides in from the side
+   it came from. With reduced motion it only fades. */
+.onb-step { animation: onb-in .22s ease-out; }
+.onb-step[data-dir='back'] { --onb-from: -24px; }
+@keyframes onb-in {
+  from { opacity: 0; transform: translateX(var(--onb-from, 24px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .onb-step { animation: onb-fade .22s ease-out; }
+}
+@keyframes onb-fade { from { opacity: 0; } }

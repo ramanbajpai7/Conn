@@ -57,6 +57,7 @@ import FilesView from './FilesView';
 import Palette from './Palette';
 import Rail from './Rail';
 import Welcome from './Welcome';
+import Onboarding from '@/components/onboarding/onboarding';
 import { previewOf, subscribeBrowser, getBrowserVersion } from './browser-store';
 import { getVersion, layout, relayoutNow, setLayout, subscribe } from './layout-store';
 import { syncPaneCover, watchPaneOverlays } from './pane-cover';
@@ -538,6 +539,7 @@ export default function Shell() {
           </ResizablePanelGroup>
         </ResizablePanel>
       </ResizablePanelGroup>
+      <Onboarding />
       <WindowControls />
       </div>
       </div>

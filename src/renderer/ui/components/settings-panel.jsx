@@ -1521,6 +1521,9 @@ function Startup({ settings, set }) {
           checked={s.checkUpdates}
           onCheckedChange={(checkUpdates) => set({ startup: { checkUpdates } })} />
       </Row>
+      <Row label="First-run setup" hint="Walk through the agent, the look and your folders again.">
+        <Button variant="outline" size="sm" data-slot="run-setup" onClick={() => runCommand('setup')}>Run setup again</Button>
+      </Row>
     </Section>
     <RoutinePrefs settings={settings} set={set} />
     </>
