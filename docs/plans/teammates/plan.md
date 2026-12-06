@@ -36,13 +36,26 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 3 | Teammates message each other | Merged (PR #115, 2026-12-06) | `specs/03-messaging.md` |
 | 4 | Routines and the schedule | Merged (PR #116, 2026-12-06) | `specs/04-routines.md` |
 | 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
-| 5b | Recall: full history kept, searched locally, sessions kept small | In review: built and driven | `specs/05b-recall.md`, `research/` |
-| 6 | Apps, vault and approval rules | Not started | |
-| 7 | Self-hosted: computers and routines on your own server | Not started | |
-| 8 | Reach: voice, phone companion, inbound triggers, usage | Not started | |
-| 9 | Polish: run trace, backup models | Not started | |
+| 5b | Recall: full history kept, searched locally, sessions kept small | Merged (PR #118, 2026-12-06) | `specs/05b-recall.md`, `research/` |
+| 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | In progress | `specs/06-conn-skills.md` |
+| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | In progress | `docs/plans/ui-pass/` |
+| 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | Not started | |
+| 8 | Bot mode: teammates use only Conn's tools, apps and skills, not the CLI's own | Not started | |
+| 9 | Marketplace: Conn apps, skills, plugins and bot templates | Not started | |
+| 10 | Watchers: Conn checks sources itself at no usage cost and wakes a teammate on change | Later | |
+| 11 | Reach me beyond the desktop: phone push, then other channels | Later, to discuss | |
+| 12 | API-key providers: OpenRouter and others | Later, plan only | |
+| 13 | Self-hosted on a VPS: computers, routines and teammates running 24/7 | Later | |
+| 14 | Voice, run trace, backup models | Later | |
 
-Phase order is a recommendation. 3 and 4 can swap; 7 needs 2 and 4.
+Phase order is a recommendation.
+
+**Direction set by the owner on 2026-12-06.** Teammates are bots: they work on their own while the
+laptop is on (routines now, watchers later), and later on a VPS around the clock. The agent CLIs and
+subscriptions the person connects (Claude, Codex, OpenCode, Grok, Copilot, later OpenRouter) are only
+the model: send something, get something back. Everything else a bot uses (apps such as GitHub and
+Gmail, skills, plugins, and ready-made bots) comes from Conn's own marketplace, never from what each
+CLI has installed. Apps are added one at a time. The name stays "teammates" for now.
 
 Paused on 2026-12-05 for the full redesign in `docs/plans/redesign/plan.md`. Phases 3 and on are built
 on the new shell once it has landed.
