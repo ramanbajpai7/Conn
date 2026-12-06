@@ -113,7 +113,47 @@ function problems(input, others = []) {
   if (!dir) out.dir = 'Pick the folder its chats run in.';
   else if (!isAbsolute(dir)) out.dir = 'Pick the folder by its full path.';
   if (input?.provider !== undefined && !AGENTS.includes(input.provider)) out.provider = 'Pick an agent Conn can run.';
+  // Its projects (phase 6c): names unique within the list, folders by full path.
+  const projectsIn = Array.isArray(input?.projects) ? input.projects : [];
+  const seen = new Set();
+  for (const p of projectsIn) {
+    const pname = projectName(p).toLowerCase();
+    if (!isAbsolute(String(p?.dir || '').trim())) { out.projects = 'Pick each project folder by its full path.'; break; }
+    if (seen.has(pname)) { out.projects = `Two projects are called ${projectName(p)}.`; break; }
+    seen.add(pname);
+  }
+  if (!out.projects && projectsIn.length > PROJECTS_MAX) out.projects = `A teammate has at most ${PROJECTS_MAX} projects.`;
   return Object.keys(out).length ? out : null;
+}
+
+/* Project work (phase 6c): the folders a teammate may hand work to, each
+   with its name and, optionally, the agent, model, mode and effort its
+   sessions run on (else the teammate's own). */
+const PROJECTS_MAX = 12;
+const folderName = (dir) => String(dir || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+const projectName = (p) => clip(String(p?.name || '').trim(), NAME_MAX) || folderName(p?.dir);
+function normalizeProjects(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const p of Array.isArray(raw) ? raw : []) {
+    if (!p || typeof p !== 'object') continue;
+    const dir = clean(p.dir, 4096);
+    if (!isAbsolute(dir) || out.some((x) => x.dir === dir)) continue;
+    let name = projectName({ ...p, dir });
+    // A second project with the same name gets the folder's own, then a number.
+    for (let n = 2; seen.has(name.toLowerCase()); n += 1) name = `${projectName({ dir })} ${n}`;
+    seen.add(name.toLowerCase());
+    out.push({
+      dir,
+      name,
+      ...(AGENTS.includes(p.provider) && { provider: p.provider }),
+      ...(typeof p.model === 'string' && p.model.trim() && { model: clean(p.model, 200) }),
+      ...(MODES.has(p.mode) && { mode: p.mode }),
+      ...(typeof p.effort === 'string' && p.effort.trim() && { effort: clean(p.effort, 40) }),
+    });
+    if (out.length >= PROJECTS_MAX) break;
+  }
+  return out;
 }
 
 /* A teammate as it may be stored: every field present, every value of the
@@ -158,6 +198,8 @@ function normalize(raw) {
     // Recall (phase 5b): Conn keeps its own copy of the teammate's chats,
     // on unless turned off for this teammate alone.
     history: raw.history !== false,
+    // Project work (phase 6c): none until the person adds one.
+    projects: normalizeProjects(raw.projects),
     createdAt: Number(raw.createdAt) || 0,
   };
 }
@@ -196,6 +238,7 @@ function splitInstructions(text) {
 }
 
 module.exports = {
+  PROJECTS_MAX, normalizeProjects, projectName, folderName,
   COLORS, MARKS, hexOf, colorOf, markOf, NAME_MAX, ROLE_MAX, INSTRUCTIONS_MAX, ID, AGENTS, isAbsolute, initials, problems, normalize, clip,
   NATIVE_INSTRUCTIONS, takesInstructions, withInstructions, splitInstructions,
   INSTRUCTIONS_OPEN: OPEN, INSTRUCTIONS_CLOSE: CLOSE, escapeClose, unescapeClose,

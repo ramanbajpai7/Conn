@@ -34,8 +34,14 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE, TEAM_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE, ACTION_ROUTE, WORK_ROUTES, WORK_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE } = require('./bridge');
 const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
+// The messenger (teammates phase 6c): cards for the person and project work.
+const { createActions, FILE_NAME: ACTIONS_FILE } = require('./actions');
+const { createDelegations, FILE_NAME: DELEGATIONS_FILE } = require('./delegations');
+const chatDelegations = require('./chat-delegations');
+const actionTools = require('../shared/action-tool');
+const workTools = require('../shared/work-tool');
 const { teamInstructions } = require('../shared/team-message');
 const { createRoutines, FILE_NAME: ROUTINES_FILE, LEDGER_NAME: ROUTINE_RUNS_FILE, LOCK_NAME: ROUTINES_LOCK } = require('./routines');
 const { createBackground } = require('./background');
@@ -1185,10 +1191,13 @@ function roomFor() {
 
 // `focus: false` opens it without moving the window to it: a teammate
 // message reaching a chat in a folder the window has not got.
-function addProject(dir, { focus = true } = {}) {
+function addProject(dir, { focus = true, evict = true } = {}) {
   const target = path.resolve(dir);
   if (!projects.isDir(target)) return { error: `${target} is not a folder` };
   if (open.has(target)) return focus ? focusProject(target) : projectInfo();
+  // A folder opened in the background for a teammate's project work never
+  // pushes out one the person has open (phase 6c): refused instead.
+  if (evict === false && open.size >= projects.MAX_OPEN) return { error: `Conn already has ${projects.MAX_OPEN} folders open` };
 
   const room = roomFor();
   if (room?.error) return { error: room.error };
@@ -1267,10 +1276,10 @@ async function pickFolder(newWindow) {
   return res.canceled ? null : res.filePaths[0];
 }
 
-async function openFolder({ dir, newWindow, focus } = {}) {
+async function openFolder({ dir, newWindow, focus, evict } = {}) {
   const target = dir || await pickFolder(newWindow);
   if (!target) return { canceled: true };
-  return newWindow ? openInNewWindow(target) : addProject(target, { focus: focus !== false });
+  return newWindow ? openInNewWindow(target) : addProject(target, { focus: focus !== false, evict: evict !== false });
 }
 
 // Same rule the CLI uses: a folder that already has a window gets that window
@@ -1413,6 +1422,29 @@ function skillsNoteFor(chat, resume, prefix = '', native = false) {
   return mate ? library.note(mate.id, { prefix, native }) : '';
 }
 
+/* The messenger (phase 6c): what a teammate's chat is told about talking
+   in plain messages and cards, and about its projects, with the tools named
+   the way this agent sees them. '' for a chat that is not a teammate's, or
+   with the messenger off. The work note is there with no projects too: it
+   says there are none, so the teammate does small things itself. */
+function messengerOn() {
+  return settings.get('messenger').on !== false;
+}
+function messengerNoteFor(chat, resume, prefix = '') {
+  return teammateOfChat(chat, resume) && messengerOn() ? actionTools.messengerNote(prefix) : '';
+}
+function workNoteFor(chat, resume, prefix = '') {
+  const mate = teammateOfChat(chat, resume);
+  if (!mate || !messengerOn()) return '';
+  const on = settings.get('work').on !== false;
+  return workTools.workNote({ projects: on ? mate.projects || [] : [], prefix });
+}
+// Whether this teammate's chat is offered the project work tools.
+function offersWork(chat, resume) {
+  const mate = teammateOfChat(chat, resume);
+  return !!mate && messengerOn() && settings.get('work').on !== false && (mate.projects || []).length > 0;
+}
+
 /* The Claude plugin view of the skills a teammate is given, rebuilt at each
    session start so it matches the assignment, or null. */
 function skillsPluginFor(mate) {
@@ -1517,6 +1549,12 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   const memoryParts = mate ? memory.parts(mate.id, { prefix: runs === 'codex' ? 'mcp__conn__' : '', recall: recallOn }) : { notes: '', blocks: '' };
   const memoryNote = memoryParts.notes;
   const memoryOn = !!mate && memory.isOn(mate);
+  // The messenger (phase 6c): its notes after the skills note, in the stable
+  // part, and its tools while it is on.
+  const own = runs === 'codex' ? 'mcp__conn__' : '';
+  const messengerNote = messengerNoteFor(chat, resume, own);
+  const workNote = workNoteFor(chat, resume, own);
+  const workOn = offersWork(chat, resume);
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
@@ -1526,9 +1564,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, skillsNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, skillsNote, messengerNote, workNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
       : '',
     computer,
+    actions: !!messengerNote,
+    work: workOn,
     team: !!teamNote,
     routines: !!routinesNote,
     memory: memoryOn,
@@ -1552,6 +1592,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(memoryOn ? { CONN_MEMORY: '1', CONN_MEMORY_NOTE: memoryTools.memoryNote() } : {}),
       ...(recallOn ? { CONN_RECALL: '1', CONN_RECALL_NOTE: recallTools.recallNote() } : {}),
       ...(skillsOn ? { CONN_SKILLS: '1', CONN_SKILLS_SAVE: skillsSave ? '1' : '0', CONN_SKILLS_NOTE: skillTools.toolsNote('', skillsSave) } : {}),
+      ...(messengerNote ? { CONN_ACTIONS: '1', CONN_ACTIONS_NOTE: messengerNoteFor(chat, resume), CONN_WORK_NOTE: workNoteFor(chat, resume) } : {}),
+      ...(workOn ? { CONN_WORK: '1' } : {}),
     },
     mcp: previewMcp(cwd),
     shared: mcpRegistry.launchList(nodeBin()),
@@ -1567,6 +1609,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         ? recallToolCall(chat, tool, args, opts?.toolUseId).then((result) => (opts?.report ? { result } : result))
       : SKILL_ROUTES.has(tool)
         ? Promise.resolve(skillToolCall(chat, tool, args, opts?.toolUseId)).then((result) => (opts?.report ? { result } : result))
+      : tool === ACTION_ROUTE || WORK_ROUTES.has(tool)
+        ? messengerToolCall(chat, tool, args, opts?.toolUseId).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
         : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
@@ -1609,12 +1653,16 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       router.forgetActor({ chat, id: m.task_id });
     }
     if (m?.type === 'result') releaseChatEverywhere(chat);
+    // Project work (phase 6c): main keeps a delegated turn's text and files.
+    delegations.message(chat, m);
     send('agent:message', { chat, msg: lighten(m) });
     // A routine run ends with its turn, decided here rather than in the
     // window, so a hidden window that paints slowly cannot hold a run open.
     if (m?.type === 'result') {
       const failed = m.is_error === true || (m.subtype && m.subtype !== 'success');
       routines.turnEnded({ chat, failed, error: failed ? (m.turnError?.message || (m.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : '' });
+      // A project session's turn: its teammate gets the report (phase 6c).
+      delegations.turnEnded({ chat, failed, error: failed ? (m.turnError?.message || (m.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : '' });
       // A turn that finished counts toward the chat's next memory review.
       if (!failed) reviewer.turnEnded({ chat });
       // Past the threshold: compact soon, or arm a fresh session (phase 5b).
@@ -1640,6 +1688,9 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     send('agent:permission', { ...p, chat });
     // A run with a card or a question waits for the person, with no timeout.
     routines.waiting(chat, true);
+    // A project session waiting on the person (phase 6c): its teammate's chat
+    // shows the card too, and the work line turns amber.
+    if (delegations.waiting(chat, true)) send('work:ask', { chat, id: p?.id || null });
   });
   agent.on('bridge-pass', (p) => { if (p?.tool) grantPass(chat, p.tool); });
   agent.on('mode', (m) => {
@@ -1648,6 +1699,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   });
   agent.on('error', (e) => send('agent:error', { error: e, chat }));
   agent.on('closed', () => {
+    // A project session that went away mid-turn reports as failed (phase 6c).
+    if (sessions.get(chat) === agent || !sessions.has(chat)) delegations.chatClosed(chat);
     mirror.closed(chat);
     send('agent:closed', { chat });
   });
@@ -1931,6 +1984,21 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
     const out = await historyFromTerminal(args || {});
     return report ? { result: out } : out;
   }
+  /* The messenger's tools (phase 6c), as the calling chat's teammate. A
+     terminal has no chat for a card to show in and no teammate to start work
+     for, so it has only `project_work` (conn work), which lists. */
+  if (tool === ACTION_ROUTE || WORK_ROUTES.has(tool)) {
+    if (!named) throw new Error(tool === ACTION_ROUTE ? actionTools.notShown(actionTools.REFUSE.terminal()) : workTools.REFUSE.terminal());
+    if (!chatProjects.has(named)) throw new Error(`Not available: no chat ${named} in this window.`);
+    const { __toolUseId: toolUseId, ...rest } = args || {};
+    const out = await messengerToolCall(named, tool, rest, typeof toolUseId === 'string' ? toolUseId : null);
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
+  }
+  if (tool === WORK_ROUTE) {
+    const out = workFromTerminal(args || {});
+    return report ? { result: out } : out;
+  }
   if (tool === TEAM_ROUTE) {
     if (named && !chatProjects.has(named)) throw new Error(`Not sent: no chat ${named} in this window.`);
     const out = await teamMessages.send({ chat: named || null, args });
@@ -2088,10 +2156,15 @@ async function createWindow() {
   // the same transcript.
   win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
     if (!isMainFrame || isSameDocument) return;
+    // Project work running now is taken up again once the page is back
+    // (phase 6c), so its sessions stopping here do not fail it.
+    delegations.reloading();
     for (const chat of [...sessions.keys()]) stopChat(chat);
     phoneRelay.failAll('Conn reloaded before it took the message. Send it again.');
     teamRelay.failAll('the window reloaded before it took it');
     routineRelay.failAll('the window reloaded before it took the run');
+    actionRelay.failAll('the window reloaded before it took the answer');
+    workRelay.failAll('the window reloaded before it took the work');
     routines.failAll('the window reloaded during the run');
     // The floating box is drawn by the page that is going away.
     composerFloat.dispose();
@@ -2196,6 +2269,9 @@ const teamMessages = createTeamMessages({
   elsewhere: async () => (await board.peers()).flatMap((p) => (p.cards || [])
     .flatMap((c) => [c.session, ...(c.segments || []).map((x) => x.session)]).filter(Boolean)),
   emit: (event, payload) => send(`team:${event}`, payload),
+  // Work started while answering a request holds the reply (phase 6c).
+  workOwedFor: (request) => delegations.owedFor(request),
+  workRequestOf: (id) => delegations.requestOf(id),
 });
 
 /* One main-side notification, for the window's agent:notify and the
@@ -2262,12 +2338,77 @@ const routines = createRoutines({
     toWindow(`routines:${event}`, payload);
     if (event === 'changed') background.refreshTray();
   },
-  owed: (chat) => teamMessages.owed(chat),
+  // Work handed to teammates or to project sessions (phase 6c) keeps a run open.
+  owed: (chat) => teamMessages.owed(chat) || delegations.owed(chat),
   sessionOf: (chat) => sessions.get(chat)?.sessionId || null,
   // What a second launch reads to find this process (background.js): the
   // token rides here too, since bridge.json may name another window.
   lockInfo: () => ({ url: bridge?.url || null, token: bridge?.token || null, background: !!settings.get('routines').background }),
 });
+
+/* The messenger (teammates phase 6c). A card's answer and a piece of project
+   work are handed to the window the way a teammate's message is: the window
+   owns the queues. A work report goes back over the team relay, so it lands
+   in the teammate's chat by the same rules a reply does. */
+const actionRelay = createRelay({
+  send: (payload) => {
+    if (!win || win.isDestroyed()) return false;
+    win.webContents.send('action:deliver', payload);
+    return true;
+  },
+  late: 'the window did not take the answer within 8 s',
+});
+const actions = createActions({
+  file: path.join(projects.DIR, ACTIONS_FILE),
+  relay: actionRelay,
+  teammateOf: (chat) => teammateOfChat(chat, sessions.get(chat)?.sessionId || null),
+  sessionOf: (chat) => sessions.get(chat)?.sessionId || null,
+  messengerOn: () => messengerOn(),
+  emit: (event, payload) => {
+    toWindow(`actions:${event}`, payload);
+    if (event === 'changed') {
+      for (const c of payload || []) {
+        if (c.state === 'open' && Date.now() - c.at < 5000) notifyMain(`${c.name || 'A teammate'} asks: ${c.title}`, c.text || '', { chat: c.chat });
+      }
+    }
+  },
+});
+const workRelay = createRelay({
+  send: (payload) => {
+    if (!win || win.isDestroyed()) return false;
+    win.webContents.send('work:deliver', payload);
+    return true;
+  },
+  timeoutMs: 20000,
+  late: 'the window did not take the work within 20 s',
+});
+const delegations = createDelegations({
+  file: path.join(projects.DIR, DELEGATIONS_FILE),
+  settings: () => settings.get('work'),
+  teammates,
+  teammateOf: (chat) => teammateOfChat(chat, sessions.get(chat)?.sessionId || null),
+  modeOf: (chat) => modeOfChat(chat),
+  sessionOf: (chat) => sessions.get(chat)?.sessionId || null,
+  originOf: (chat) => teamMessages.originOf(chat),
+  relay: workRelay,
+  report: (payload) => teamRelay.forward(payload),
+  interrupt: async (chat) => {
+    stopBridgeChat(chat);
+    await sessions.get(chat)?.interrupt();
+    releaseChatEverywhere(chat);
+  },
+  // The project chat wears its teammate's badge from its first session on.
+  tag: (e) => {
+    const head = (e.chat && headOfChat(e.chat)) || e.session;
+    if (head && !chatDelegations.get(head)) {
+      try { chatDelegations.set(head, { teammate: e.teammate, work: e.id, dir: e.project.dir, at: Date.now() }); } catch {}
+      toWindow('work:tagged', { session: head, teammate: e.teammate, work: e.id });
+    }
+  },
+  emit: (event, payload) => toWindow(`work:${event}`, payload),
+});
+// A report the window could not take (it was reloading) goes again.
+setInterval(() => delegations.retryReports(), 15000).unref?.();
 
 const background = createBackground({
   app,
@@ -2309,6 +2450,33 @@ function routineToolCall(chat, tool, args) {
     args: args && typeof args === 'object' ? args : {},
     origin: { mate, mode: modeOfChat(chat), routine: !o.request && o.routine ? o.routine : null, message: !!o.request },
   });
+}
+
+/* A messenger tool call (phase 6c) from a teammate's chat: ask_person, or
+   start / status / stop of project work. The chat says whose; nothing in the
+   arguments can reach another teammate's cards or work. */
+async function messengerToolCall(chat, tool, args, toolUseId = null) {
+  const a = args && typeof args === 'object' ? args : {};
+  if (tool === ACTION_ROUTE) {
+    const o = teamMessages.originOf(chat) || {};
+    return actions.open({ chat, args: a, toolUseId, origin: o.routine && !o.request ? 'routine' : o.request ? 'teammate' : 'person' });
+  }
+  const name = workTools.workTool(tool);
+  if (name === workTools.START) return delegations.start({ chat, args: a });
+  if (name === workTools.STATUS) return delegations.status({ chat, args: a });
+  if (name === workTools.STOP) return delegations.stop({ chat, args: a });
+  return { text: `no tool ${tool}`, isError: true };
+}
+
+/* `conn work [teammate]`: every teammate's project work, or one's, read-only. */
+function workFromTerminal({ teammate } = {}) {
+  const team = teammates.list();
+  const want = typeof teammate === 'string' ? teammate.trim().toLowerCase() : '';
+  const mate = want ? team.find((t) => t.id === teammate || t.name.trim().toLowerCase() === want) : null;
+  if (want && !mate) return `Nobody on the team is called "${teammate}".`;
+  const list = delegations.list({ teammate: mate?.id || null }).slice(-40).reverse();
+  if (!list.length) return mate ? `${mate.name} has no project work.` : 'No project work yet.';
+  return list.map((e) => `${e.id}  ${e.name}  ${e.project.name}  ${workTools.STATE_WORDS[e.state] || e.state}  "${e.title}"${e.chat ? `  chat ${e.chat}` : ''}`).join('\n');
 }
 
 /* `conn routines [teammate]`, `conn routine run|off|on <name or id>`. */
@@ -2725,7 +2893,7 @@ async function rollOver(chat, { roll, text, session, provider: want }) {
   return { text: said, session: null, handoff: { text: roll.packet, items: null, whole: null } };
 }
 
-async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team, routine }) {
+async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team, routine, work }) {
   let handoff = handoffOf(rawHandoff);
   try {
     const phone = from === 'phone';
@@ -2776,17 +2944,33 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
     // A routine run's message starts a new chain at depth 0, like the
     // person's own, marked as the run's (spec section 6).
     const runId = !phone && typeof routine?.id === 'string' ? routine.id : null;
+    // Project work (phase 6c): a task for a project session, a report back
+    // in its teammate's chat (run at the depth and chain of the turn that
+    // started the work, as a reply is), and the person typing.
+    const workId = !phone && typeof work?.id === 'string' && workTools.ID.test(work.id) ? work.id : null;
+    const reportId = teamId && workTools.ID.test(teamId) ? teamId : null;
+    const idle = !(agent.working ?? agent.busy);
     if (runId) {
       teamMessages.started({ chat: target, team: null, routine: runId });
       routines.started({ chat: target, run: runId });
-    } else if (teamId || !(agent.working ?? agent.busy)) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
+    } else if (reportId) {
+      teamMessages.adopt(target, delegations.reportStarted(reportId));
+    } else if (teamId || idle) teamMessages.started({ chat: target, team: teamId ? { id: teamId } : null });
+    if (workId) delegations.started({ chat: target, work: { id: workId } });
+    else if (idle && !teamId && !runId) delegations.started({ chat: target });
+    // The person wrote to a teammate (an answer to a card counts): its
+    // follow-ups without the person count from zero again.
+    if (!teamId && !runId && !workId) {
+      const writer = teammateOfChat(target, agent.sessionId || session || null);
+      if (writer) delegations.personWrote(writer.id);
+    }
     // Conn's copy of the turn starts with its prompt (phase 5b), and a live
     // or resumed session hears what changed in its notes since it was told,
     // ahead of the message so the cached prefix stays valid (section 6.2).
     const mateT = teammateOfChat(target, agent.sessionId || session || null);
     const joins = !!(agent.working ?? agent.busy) && !teamId && !runId;
     mirror.prompt(target, text, {
-      mate: mateT, origin: runId ? 'routine' : teamId ? 'teammate' : 'person', provider: agent.provider,
+      mate: mateT, origin: runId ? 'routine' : teamId && !reportId ? 'teammate' : 'person', provider: agent.provider,
       cwd: cwdOfChat(target), session: agent.sessionId || session || null, joins, resumes: !!(agent.sessionId || session),
     });
     const fresh = /^\s*<conn-instructions>/.test(text);
@@ -2798,7 +2982,9 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       : compacted ? memory.wholeFor(agent.sessionId, mateT.id) : memory.deltaFor(agent.sessionId, mateT.id);
     // What the person decided on this chat's skill suggestions (phase 6),
     // said once, on the same channel, never mid-turn.
-    const skillNews = mateT && !fresh && agent.sessionId ? library.noticesFor(target) : [];
+    const skillNews = mateT && !fresh && agent.sessionId
+      ? [...library.noticesFor(target), ...actions.noticesFor(mateT.id), ...delegations.noticesFor(mateT.id)]
+      : [];
     if (skillNews.length) {
       delta = delta
         ? delta.replace(/\n<\/conn-memory-update>$/, `\n${skillNews.join('\n')}\n</conn-memory-update>`)
@@ -2856,6 +3042,9 @@ function deliverDecision({ chat, id, decision, input }) {
   if (settleBridge(id, decision, owner)) return true;
   const ok = sessions.get(owner)?.decide(id, decision, input) === true;
   if (ok) settleWaiting(owner);
+  // A project session's card answered anywhere: the relayed copy in its
+  // teammate's chat goes, and the work line is no longer amber (phase 6c).
+  if (ok && delegations.waiting(owner, false)) send('work:askGone', { chat: owner, id });
   return ok;
 }
 
@@ -3050,7 +3239,7 @@ function registerIpc() {
   // `session` is what the chat was last known as. A chat parked while idle has
   // no session under it any more, so the first message back resumes that
   // transcript rather than opening a second one beside it.
-  ipcMain.handle('agent:send', (_e, { chat, session, text, images, project, provider: on, handoff, team, routine }) => deliverTurn({
+  ipcMain.handle('agent:send', (_e, { chat, session, text, images, project, provider: on, handoff, team, routine, work }) => deliverTurn({
     chat,
     text,
     images,
@@ -3060,6 +3249,7 @@ function registerIpc() {
     handoff,
     team,
     routine,
+    work,
   }));
   ipcMain.handle('agent:rewind-files', async (_e, { chat, session, uuid, project, provider: on, dryRun } = {}) => {
     const live = sessions.get(chat);
@@ -3101,6 +3291,8 @@ function registerIpc() {
     // The person pressed Stop: a routine run in this chat is stopped, whether
     // or not the agent still sends a result for the turn.
     routines.turnEnded({ chat, stopped: true });
+    // A project session's work turn: its report says the person stopped it.
+    delegations.stopping(chat);
     stopBridgeChat(chat);
     await sessions.get(chat)?.interrupt();
     releaseChatEverywhere(chat);
@@ -3656,6 +3848,13 @@ function registerIpc() {
   ipcMain.handle('teammates:remove', (_e, { id } = {}) => {
     const ok = teammates.remove(id);
     if (ok) chatTeammates.forgetTeammate(id);
+    // Its project chats stay as plain project chats; its open cards expire
+    // and its queued work leaves the queue (phase 6c).
+    if (ok) {
+      chatDelegations.forgetTeammate(id);
+      actions.forgetTeammate(id);
+      delegations.forgetTeammate(id);
+    }
     // A teammate that is gone has no computer to keep going, in whatever
     // state it is: a build or a start under way is cancelled too (settle).
     // Its home stays unless the window asked for it to go (computers:remove).
@@ -3936,6 +4135,10 @@ function registerIpc() {
       chatTitles.forget(session);
       canvasIds.forget(session);
       chatTeammates.forget(session);
+      // Phase 6c: its cards can no longer be answered, its work not continued.
+      chatDelegations.forget(session);
+      actions.forgetChat(null, session);
+      delegations.forgetChat(null, session);
     };
     try {
       const dir = project && known(project) ? project : focusedCwd();
@@ -3990,7 +4193,39 @@ function registerIpc() {
   });
   ipcMain.on('team:removed', (_e, { id } = {}) => { if (typeof id === 'string') teamMessages.removed(id); });
   ipcMain.handle('team:carryOn', (_e, { id, go } = {}) => teamMessages.carryOn(id, go !== false));
-  ipcMain.handle('team:stopAll', () => teamMessages.stopAll());
+  // Stop teammate messages takes queued project work out too, and turns
+  // project work off, since a runaway team is the case it is for (phase 6c).
+  ipcMain.handle('team:stopAll', () => {
+    const res = teamMessages.stopAll();
+    const work = delegations.stopQueued();
+    send('settings:changed', settings.patch({ work: { on: false } }));
+    return { ...res, work };
+  });
+
+  // --- the messenger (actions.js, delegations.js, phase 6c) ---
+  ipcMain.handle('actions:list', (_e, filter = {}) => actions.list({
+    teammate: typeof filter?.teammate === 'string' ? filter.teammate : null,
+    state: typeof filter?.state === 'string' ? filter.state : null,
+    chat: typeof filter?.chat === 'string' ? filter.chat : null,
+  }));
+  ipcMain.handle('actions:answer', (_e, { id, labels, other, dismissed, by } = {}) => actions.answer(String(id || ''), {
+    labels: Array.isArray(labels) ? labels.filter((l) => typeof l === 'string') : [],
+    other: typeof other === 'string' ? other : '',
+    dismissed: !!dismissed,
+    by: ['chat', 'home'].includes(by) ? by : 'chat',
+  }));
+  ipcMain.handle('actions:refresh', () => { actions.refresh(); return { ok: true }; });
+  ipcMain.on('action:taken', (_e, { id, ok, error, chat } = {}) => {
+    actionRelay.settle(id, ok ? { ok: true, chat: typeof chat === 'string' ? chat : null } : { error: typeof error === 'string' ? error : 'the window could not take it' });
+  });
+  ipcMain.on('work:taken', (_e, { id, ok, error, chat, session, ahead, busy } = {}) => {
+    workRelay.settle(id, ok
+      ? { ok: true, chat: typeof chat === 'string' ? chat : null, session: typeof session === 'string' ? session : null, ahead: Number.isInteger(ahead) ? ahead : 0, busy: !!busy }
+      : { error: typeof error === 'string' ? error : 'the window could not take the work' });
+  });
+  ipcMain.handle('work:list', (_e, { teammate } = {}) => delegations.list({ teammate: typeof teammate === 'string' ? teammate : null }));
+  ipcMain.handle('work:stop', (_e, { id } = {}) => delegations.personStop(String(id || '')));
+  ipcMain.handle('work:tags', () => chatDelegations.all());
   ipcMain.handle('team:ledger', () => teamMessages.ledger());
 
   // --- memory (memory.js, memory-review.js) ---

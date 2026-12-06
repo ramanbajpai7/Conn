@@ -1139,7 +1139,7 @@ const FLOAT_CARD = 'rounded-xl border bg-background p-2 shadow-sm';
 
 export function Composer({
   agent, settings, catalog, text, setText, attachments, setAttachments, onNote, onMarks, onSubmit, inputRef: input, dictation,
-  onSuggest, float = false, peek = false, peekLive = false, onPeek,
+  onSuggest, float = false, peek = false, peekLive = false, onPeek, messenger = false,
 }) {
   const window_ = useProject();
   // The folder this chat runs in, which is the one the message about to be typed
@@ -1559,7 +1559,7 @@ export function Composer({
 
       {/* Folder, branch, skills and usage belong to the chat, which is where
           the way back from the floating box leads. */}
-      {!float && <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 px-1 text-[11px] text-muted-foreground">
+      {!float && !messenger && <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 px-1 text-[11px] text-muted-foreground">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Pill className="h-6 max-w-full px-1.5 text-[11px]">
@@ -1630,9 +1630,13 @@ export function Composer({
           )}
         </Pill>
 
-        <span className="ml-auto">
-          <UsageMeter usage={agent.usage} chat={agent.activeKey} />
-        </span>
+        {/* A teammate in the messenger keeps its session size off the box
+            (phase 6c); the developer view and project chats keep it. */}
+        {!messenger && (
+          <span className="ml-auto">
+            <UsageMeter usage={agent.usage} chat={agent.activeKey} />
+          </span>
+        )}
       </div>}
 
     </div>

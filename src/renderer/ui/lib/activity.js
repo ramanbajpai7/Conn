@@ -54,7 +54,7 @@ function inputFor(items, at, label, input) {
   return { ...input, target: (REF.test(ref) && elementName(items, at, ref)) || ELSEWHERE };
 }
 
-function wants(items, at) {
+export function wants(items, at) {
   const ask = items[at];
   if (ask.tool === 'AskUserQuestion') return 'Has a question';
   const label = toolLabel(ask.tool);

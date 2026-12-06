@@ -256,6 +256,7 @@ function usage() {
   lines.push(`  ${'memories'.padEnd(11)} conn memories Ada   (that teammate's notes, with their ids)`);
   lines.push(`  ${'history'.padEnd(11)} conn history Ada coupon   (search that teammate's past chats; no words lists them)`);
   lines.push(`  ${'skills'.padEnd(11)} conn skills [Ada]   (Conn's skill library, or what that teammate is given)`);
+  lines.push(`  ${'work'.padEnd(11)} conn work [Ada]   (project work teammates handed to project sessions)`);
   lines.push(`  ${'quit'.padEnd(11)} conn quit   (quit Conn, also when it runs in the background)`);
   lines.push('', 'Typical loop: conn go 3000 && conn snapshot, then act on the [ref=eN] handles.');
   lines.push('Add --json to any command for raw JSON.');
@@ -309,6 +310,13 @@ function usage() {
      ones a teammate is given, with where each came from. */
   if (cmd === 'skills') {
     const result = await call('skills', { teammate: rest.join(' ') });
+    process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
+    return;
+  }
+  /* Project work from a terminal, read only (phase 6c): what teammates
+     handed to project sessions, with the project, state and chat. */
+  if (cmd === 'work') {
+    const result = await call('project_work', { teammate: rest.join(' ') || undefined });
     process.stdout.write(`${typeof result === 'string' ? result : JSON.stringify(result)}\n`);
     return;
   }

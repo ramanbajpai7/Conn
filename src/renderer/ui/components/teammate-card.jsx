@@ -8,7 +8,7 @@
    Clicking the card opens its chat; the "…" (or a right click) has the rest. */
 import { useState, useSyncExternalStore } from 'react';
 import {
-  CircleAlertIcon, ClockIcon, EllipsisIcon, MessageSquareIcon, MonitorIcon, PencilIcon, PlayIcon, UserRoundIcon,
+  CircleAlertIcon, ClockIcon, EllipsisIcon, FolderIcon, MessageSquareIcon, MonitorIcon, PencilIcon, PlayIcon, UserRoundIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -178,6 +178,11 @@ export function TeammateCard({ teammate, className }) {
         {status.needs > 0 && (
           <Fact icon={CircleAlertIcon} slot="teammate-card-needs" className="text-needs">
             {status.needs} {status.needs === 1 ? 'needs' : 'need'} you
+          </Fact>
+        )}
+        {status.work && (
+          <Fact icon={FolderIcon} slot="teammate-card-work" className="text-working" title="Project work out">
+            {status.work.line}
           </Fact>
         )}
         <span className="flex-1" />

@@ -8,7 +8,9 @@
    routines, the computers, the skills) every time it is asked, the way the
    Board reads the rail. */
 'use strict';
-import { teammateChats, teammateLatest, teammateState } from './rail-store';
+import { liveChats, teammateChats, teammateLatest, teammateState } from './rail-store';
+import { openCards } from './actions-store.js';
+import { openWork } from './work-store.js';
 import { waitingFor, waitingOn } from './team-store.js';
 import { routinesState, runOfChat } from './routines-store.js';
 import { computerOf } from './computers-store.js';
@@ -61,7 +63,27 @@ export function teammateStatus(teammate, now = Date.now()) {
   const comp = teammate.computer ? computerOf(teammate.id) : null;
   const computer = teammate.computer ? (COMPUTER_WORD[comp?.state] || 'Asleep') : null;
   const needs = needsNow().filter((n) => n.teammate.id === teammate.id).length;
-  const base = { state, next, computer, needs, chat: loud || latest };
+  // The messenger (phase 6c): project work out, and whether the teammate's
+  // chats speak with presence words rather than the developer's lines.
+  const messenger = window.conn?.settings?.snapshot?.()?.messenger?.on !== false;
+  const out = openWork(teammate.id);
+  const projects = [...new Set(out.map((e) => e.project?.name).filter(Boolean))];
+  const work = out.length ? { count: out.length, projects, line: `${out.length} ${out.length === 1 ? 'task' : 'tasks'} · ${projects.join(', ')}` } : null;
+  const cards = openCards({ teammate: teammate.id });
+  const base = { state, next, computer, needs, chat: loud || latest, work };
+
+  // A card it sent waits on the person: amber, "Ada asks: …".
+  if (messenger && state !== 'working' && cards.length) {
+    return { ...base, state: 'waiting', kind: 'live', line: `Asks: ${cards[cards.length - 1].title}`, at: cards[cards.length - 1].at || 0 };
+  }
+  // Typing or working, and no other word: the person sees presence, not steps.
+  if (messenger && state === 'working') {
+    const typing = loud?.activity?.state === 'working' && loud?.activity?.line === 'Writing';
+    return { ...base, kind: 'live', line: typing ? 'typing…' : 'working…', at: loud?.startedAt || 0 };
+  }
+  if (messenger && state !== 'waiting' && work) {
+    return { ...base, state: 'working', kind: 'live', line: 'working…', at: 0 };
+  }
 
   // A routine run going in one of its chats, said before the first output.
   const run = chats.map((c) => runOfChat(c.key)).find(Boolean) || null;
@@ -108,6 +130,22 @@ export function needsNow() {
         listed.add(chat.key);
         out.push({ id: `${chat.key}:${ask.id}`, kind: ask.kind, teammate: t, chat, ask, at: ask.at || chat.at || 0 });
       }
+    }
+  }
+  // Cards a teammate sent with ask_person (phase 6c).
+  for (const c of openCards()) {
+    const t = teammateById(c.teammate);
+    if (t) out.push({ id: `action:${c.id}`, kind: 'action', teammate: t, card: c, at: c.at || 0 });
+  }
+  // A project chat a teammate started that waits on the person, listed under
+  // that teammate so it is not lost in a project group nobody looks at.
+  for (const chat of liveChats()) {
+    if (!chat.delegatedBy || listed.has(chat.key)) continue;
+    const t = teammateById(chat.delegatedBy);
+    if (!t) continue;
+    for (const ask of chat.asks || []) {
+      if (ask.kind === 'pause') continue;
+      out.push({ id: `${chat.key}:${ask.id}`, kind: 'workask', teammate: t, chat, ask, at: ask.at || 0 });
     }
   }
   for (const p of openProposals()) {

@@ -403,3 +403,21 @@
 @keyframes tm-spin {
   to { --tm-ang: 360deg; }
 }
+
+/* The messenger's typing dots (teammates phase 6c). */
+.conn-typing > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: hsl(var(--fg-3, 0 0% 55%));
+  animation: conn-typing 1.2s ease-in-out infinite;
+}
+.conn-typing > span:nth-child(2) { animation-delay: .15s; }
+.conn-typing > span:nth-child(3) { animation-delay: .3s; }
+@keyframes conn-typing {
+  0%, 60%, 100% { opacity: .35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conn-typing > span { animation: none; opacity: .6; }
+}

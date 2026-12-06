@@ -197,8 +197,10 @@ contextBridge.exposeInMainWorld('conn', {
     // turn this is (see main/team-messages.js).
     // `routine` is { id } for a routine run's message: its run id (see
     // main/routines.js).
-    send: (chat, session, text, images, project, provider, handoff, team, routine) =>
-      ipcRenderer.invoke('agent:send', { chat, session, text, images, project, provider, ...(handoff && { handoff }), ...(team && { team }), ...(routine && { routine }) }),
+    // `work` is { id } for a project work task (phase 6c): main tells its
+    // turn from the person's by it.
+    send: (chat, session, text, images, project, provider, handoff, team, routine, work) =>
+      ipcRenderer.invoke('agent:send', { chat, session, text, images, project, provider, ...(handoff && { handoff }), ...(team && { team }), ...(routine && { routine }), ...(work && { work }) }),
     interrupt: (chat) => ipcRenderer.invoke('agent:interrupt', { chat }),
     // A Claude chat cut back to just before one of its messages, as a new
     // session. Null when nothing came before it.
@@ -353,6 +355,29 @@ contextBridge.exposeInMainWorld('conn', {
     onChanged: on('team:changed'),
     onPause: on('team:pause'),
     onPauseGone: on('team:pauseGone'),
+  },
+
+  // The messenger (teammates phase 6c). Cards a teammate showed the person
+  // (main/actions.js), answered from any surface through main, and project
+  // work (main/delegations.js), handed to the window to start like a run.
+  actions: {
+    list: (filter) => ipcRenderer.invoke('actions:list', filter || {}),
+    answer: (id, answer) => ipcRenderer.invoke('actions:answer', { id, ...answer }),
+    refresh: () => ipcRenderer.invoke('actions:refresh'),
+    onChanged: on('actions:changed'),
+    onDeliver: on('action:deliver'),
+    taken: (id, result) => ipcRenderer.send('action:taken', { id, ...result }),
+  },
+  work: {
+    list: (teammate) => ipcRenderer.invoke('work:list', { teammate }),
+    stop: (id) => ipcRenderer.invoke('work:stop', { id }),
+    tags: () => ipcRenderer.invoke('work:tags'),
+    onChanged: on('work:changed'),
+    onDeliver: on('work:deliver'),
+    onAsk: on('work:ask'),
+    onAskGone: on('work:askGone'),
+    onTagged: on('work:tagged'),
+    taken: (id, result) => ipcRenderer.send('work:taken', { id, ...result }),
   },
 
   // Routines and the schedule (main/routines.js). Main hands a run over on

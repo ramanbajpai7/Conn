@@ -159,6 +159,9 @@ export const relative = (ms) => {
 export const activeKey = () => state.activeKey;
 export const liveKeys = () => state.live.map((c) => c.key);
 export const liveChat = (key) => state.live.find((c) => c.key === key) || null;
+// Every chat this window has, as the window published it (phase 6c reads
+// a delegated project chat's asks from here).
+export const liveChats = () => state.live;
 export const activeProject = () => state.activeProject;
 
 const folderName = (dir) => dir.split(/[/\\]/).filter(Boolean).pop() || dir;
@@ -195,6 +198,7 @@ function rows(dir, sessions) {
       if (c.reply) row.reply = c.reply;
       row.asks = c.asks;
       row.forWho = c.forWho;
+      row.delegatedBy = c.delegatedBy || null;
       row.startedAt = c.startedAt;
       continue;
     }
@@ -217,6 +221,7 @@ function rows(dir, sessions) {
       asks: c.asks,
       forWho: c.forWho,
       startedAt: c.startedAt,
+      delegatedBy: c.delegatedBy || null,
     });
   }
 

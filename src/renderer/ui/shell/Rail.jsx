@@ -72,8 +72,10 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
-  getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammatesState,
+  getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
+import { delegatedBy, getWorkVersion, subscribeWork } from './work-store.js';
+import { getActionsVersion, subscribeActions } from './actions-store.js';
 import { computerOf, getComputersVersion, isRunning, loadComputer, subscribeComputers } from './computers-store.js';
 
 /* The box is a contenteditable, not the textarea this used to reach for, so
@@ -107,6 +109,8 @@ const hereDir = () => activeProject() || project.focused || project.dir;
 
 function useRail() {
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  useSyncExternalStore(subscribeActions, getActionsVersion, getActionsVersion);
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
   // The store owns which folders are open and what is in them, including the
   // fold state, which has to survive a restart.
   useEffect(() => { refreshRail(); loadTeammates(); loadTeam(); }, []);
@@ -495,6 +499,9 @@ function Row({ chat, current, onDelete, onRename }) {
   // The ring and the line already say working, so only waiting and a count of
   // what runs in the background earn a chip beside the line.
   const chip = badge && (badge.tone === 'wait' || chat.agents > 0 || chat.shells > 0);
+  // A project chat a teammate started (phase 6c) wears that teammate's face.
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
+  const by = teammateById(chat.delegatedBy || delegatedBy({ key: chat.key, head: chat.id })?.teammate);
 
   return (
     <ContextMenu>
@@ -506,7 +513,14 @@ function Row({ chat, current, onDelete, onRename }) {
             data-activity={activity.state}
             className={cn('h-auto min-h-10 gap-2.5 rounded-[10px] py-1.5 pl-2.5 font-normal data-[active=true]:font-normal', ROW_END)}
             onClick={() => window.connChat?.open(chat)}>
-            <ProviderTile provider={chat.agent || chat.provider} size={28} state={state === 'finished' ? 'idle' : state} />
+            <span className="relative shrink-0">
+              <ProviderTile provider={chat.agent || chat.provider} size={28} state={state === 'finished' ? 'idle' : state} />
+              {by && (
+                <span data-delegated-by={by.id} title={`Started by ${by.name}`} className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-sidebar">
+                  <TeammateAvatar teammate={by} size={14} />
+                </span>
+              )}
+            </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="min-w-0 flex-1 truncate text-[13.5px]">{chat.title}</span>
@@ -1137,7 +1151,8 @@ export default function Rail() {
 
   /* What the Needs you tab holds and counts: teammates waiting on you, and
      the project chats that are. */
-  const waitingTeammates = new Set(team.filter((t) => teammateState(teammateChats(t.id)).state === 'waiting').map((t) => t.id));
+  // A card a teammate sent (phase 6c) makes it wait on you too.
+  const waitingTeammates = new Set(team.filter((t) => teammateStatus(t).state === 'waiting').map((t) => t.id));
   const waitingChats = all.reduce((n, f) => n + f.rows.filter((c) => chatState(c) === 'waiting').length, 0);
   const needsCount = waitingTeammates.size + waitingChats;
   const needs = filter === 'needs';

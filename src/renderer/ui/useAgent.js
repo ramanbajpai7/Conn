@@ -32,7 +32,10 @@ import { dockerAvailable } from './shell/computers-store.js';
 import { lastReply, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 import { refreshRail, teammateChats, teammateLatest } from './shell/rail-store.js';
+import { delegatedBy as delegatedByOf } from './shell/work-store.js';
 import { splitTeamMessage, teamInstructions } from '../../shared/team-message';
+import { messengerNote } from '../../shared/action-tool';
+import { workNote } from '../../shared/work-tool';
 import { splitRoutine } from '../../shared/routine';
 import { routinesNote } from '../../shared/routine-tool';
 
@@ -260,6 +263,9 @@ const blankChat = (project = null, provider = 'claude', mode = 'ask') => ({
   // whose name and face the chat wears and whose instructions its sessions
   // start with. Written against the first session once there is one.
   teammate: null,
+  // The teammate that started this project chat for its work (phase 6c), by
+  // id, or null. Its row wears the teammate's badge and its header links back.
+  delegatedBy: null,
   // One per stretch on one CLI, once the chat has changed CLI. Empty for a
   // chat that never has. See shared/chat-segments.
   segments: [],
@@ -849,7 +855,8 @@ export function useAgent() {
             // in the sender's chat is the signal. A failure still says so.
             // A routine run's end is quiet too: the Schedule page is its
             // record, and a failure is told by main.
-            toastDue: away && (failed || (!c.teamTurn && !c.routineRun)) ? (failed ? 'error' : 'done') : null,
+            // Project work a teammate started is quiet too: its report back is.
+            toastDue: away && (failed || (!c.teamTurn && !c.routineRun && !c.workTurn)) ? (failed ? 'error' : 'done') : null,
             usage: account(c.usage, msg),
             // A blocking agent cannot outlive the turn that was waiting on it. If
             // its notification went missing, the turn ending says the same thing,
@@ -866,7 +873,15 @@ export function useAgent() {
         });
         window.connRail?.refresh();
         const ended = chatsRef.current.find((c) => c.key === chat);
-        if (msg.duration_ms >= LONG_TURN_MS && !ended?.quiet && !ended?.routineRun && (failed || !ended?.teamTurn)) notify(chat, failed ? 'Ended with an error' : `Done in ${secs}`);
+        // A teammate in the messenger says what it said, as a messenger does
+        // (phase 6c), whatever the turn took; a turn whose only output was a
+        // card is quiet, since the card had its own notification.
+        const bot = ended?.teammate && conn().settings.snapshot?.()?.messenger?.on !== false ? teammateById(ended.teammate) : null;
+        const said = bot && !failed ? lastReply(ended.items) : '';
+        if (bot && !ended?.quiet && !ended?.routineRun && (!ended?.teamTurn || ended.teamTurn.kind === 'work')) {
+          if (failed) notify(chat, `${bot.name} could not reply`);
+          else if (said) conn().agent.notify({ chat, title: bot.name, body: said.split('\n')[0].slice(0, 200) });
+        } else if (!bot && msg.duration_ms >= LONG_TURN_MS && !ended?.quiet && !ended?.routineRun && !ended?.workTurn && (failed || !ended?.teamTurn)) notify(chat, failed ? 'Ended with an error' : `Done in ${secs}`);
         turnEnded({ chat, failed, error: failed ? (msg.turnError?.message || (msg.subtype === 'error_during_execution' ? 'The turn was stopped or broke off.' : 'The turn ended with an error.')) : null });
       }
     }));
@@ -1161,8 +1176,12 @@ export function useAgent() {
         // Home's Needs you strip answers these away from the chat, and its
         // teammate cards say whom a running turn is for and since when.
         asks: pendingAsks(c.items),
-        forWho: c.busy && c.teamTurn && c.teamTurn.kind !== 'reply' ? (c.teamTurn.terminal ? 'a terminal agent' : c.teamTurn.from || null) : null,
+        forWho: c.busy && c.teamTurn && c.teamTurn.kind !== 'reply' && c.teamTurn.kind !== 'work' ? (c.teamTurn.terminal ? 'a terminal agent' : c.teamTurn.from || null)
+          : c.busy && c.workTurn ? c.workTurn.name || null : null,
         startedAt: c.busy ? c.startedAt || null : null,
+        // A project chat a teammate started (phase 6c): whose, and for which work.
+        delegatedBy: c.delegatedBy || delegatedByOf({ key: c.key, head: headOf(c) })?.teammate || null,
+        workId: c.workTurn?.id || delegatedByOf({ key: c.key, head: headOf(c) })?.work || null,
       })),
     });
   }, [chats, activeKey, skillsVersion]);
@@ -1207,13 +1226,15 @@ export function useAgent() {
   // teammate }): it rides on the row and tells main which turn this is.
   // `routine` is a routine run this sends ({ id, name }): the row draws as
   // the run's line and main is told which run started the turn.
-  const sendTo = useCallback(async (key, text, images = [], { session, resent, committed, team, routine } = {}) => {
+  // `work` is project work a teammate handed this chat ({ id, teammate,
+  // title, name }, phase 6c): main tells its turn from the person's by it.
+  const sendTo = useCallback(async (key, text, images = [], { session, resent, committed, team, routine, work } = {}) => {
     if (!text.trim() && !(images || []).length) return;
     // Mid-switch, the session this would go to is the one being left; while
     // the rest of a transcript is read in, the handoff is about to go with the
     // message ahead of this one. Either way it waits in the queue.
     if (switching.current.has(key) || reading.current.has(key)) {
-      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images, ...(team && { team }), ...(routine && { routine }) }] }));
+      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images, ...(team && { team }), ...(routine && { routine }), ...(work && { work }) }] }));
       return;
     }
     let chat = committed || chatsRef.current.find((c) => c.key === key);
@@ -1288,8 +1309,15 @@ export function useAgent() {
     // Its Conn skills (phase 6): the index main gives Claude and codex, its
     // own part before the memory note, so it is there with memory off too.
     const skillsNote = preamble && conn().skills?.note ? await conn().skills.note(mate.id, { prefix: '' }).catch(() => '') : '';
+    // The messenger's notes (phase 6c), after the skills note, as main gives
+    // Claude and codex.
+    const snap = conn().settings.snapshot?.() || {};
+    const messengerOn = snap.messenger?.on !== false;
+    const messengerNotes = preamble && messengerOn
+      ? [messengerNote(''), workNote({ projects: snap.work?.on !== false ? mate.projects || [] : [], prefix: '' })]
+      : [];
     const told = preamble
-      ? [computerNote, teamNote, routinesNote(), typeof skillsNote === 'string' ? skillsNote : '', parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, routinesNote(), typeof skillsNote === 'string' ? skillsNote : '', ...messengerNotes, parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
       : '';
     /* A packet owed by Continue in a new chat (a chat only Conn still has):
        built by main from its own copy, it rides ahead of the first message
@@ -1316,13 +1344,16 @@ export function useAgent() {
       // The routine run this chat is doing, until main says it ended and the
       // reply has gone back. The header reads "· routine" meanwhile.
       routineRun: routine ? { ...routine } : c.routineRun || null,
+      // The teammate's work this turn is doing in a project chat: the header
+      // says "for Ada" while it runs (phase 6c).
+      workTurn: work ? { ...work } : c.busy ? c.workTurn || null : null,
       // Where this stretch starts in its session, counted now that the whole
       // chat is read in. See cutFor.
       ...(carry && c.segments?.length > 1 && { segments: recut(c) }),
       items: [
         ...(carry ? c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry }) : it))
           : packet ? c.items.map((it) => (it.id === packet.marker ? { ...it, pending: false } : it)) : c.items),
-        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }), ...(team && { team }), ...(routine && { routine }) },
+        { id, kind: 'user', text, images, sentAt: Date.now(), ...(resent && { resent }), ...(told && { instructions: told }), ...(team && { team }), ...(routine && { routine }), ...(work && { work }) },
       ],
     }));
     // What main said about the handoff, kept through a failure: one that went
@@ -1338,6 +1369,7 @@ export function useAgent() {
         carry ? { text: carry.text, items: handoffItems(carry), ...(whole && { whole: whole.text }) } : packet ? { text: packet.text } : undefined,
         team ? { id: team.id } : undefined,
         routine ? { id: routine.id } : undefined,
+        work ? { id: work.id } : undefined,
       );
       // Which way the handoff went, on its row, which says so from now on.
       if (carry && res?.delivery) edit(key, (c) => ({ ...c, items: c.items.map((it) => (it.id === owed.marker ? rowDelivered(it, { carry, whole, res }) : it)) }));
@@ -1517,7 +1549,7 @@ export function useAgent() {
     flushing.current.add(key);
     edit(key, (c) => ({ ...c, queued: c.queued.filter((m) => m.id !== head.id) }));
     try {
-      if (head.text?.trim() || (head.images || []).length) await sendTo(key, head.text, head.images, { committed: chat, team: head.team, routine: head.routine });
+      if (head.text?.trim() || (head.images || []).length) await sendTo(key, head.text, head.images, { committed: chat, team: head.team, routine: head.routine, work: head.work });
     } finally {
       flushing.current.delete(key);
     }
@@ -2458,6 +2490,66 @@ export function useAgent() {
     }
   }, [chats, edit]);
 
+  // ------------------------------------------- the messenger (phase 6c)
+
+  /* An answer to a card main hands over: it joins the teammate's chat queue
+     like a message the person typed, which it is, and goes at once when the
+     chat is idle. The chat is the one the card was sent from, else by
+     session, else the teammate's newest, as a teammate's message finds one. */
+  useEffect(() => conn().actions?.onDeliver?.(async ({ id, to = {}, text } = {}) => {
+    try {
+      if (typeof text !== 'string') throw new Error('nothing to deliver');
+      const key = await teamTarget(to, new Set());
+      const chat = key && chatsRef.current.find((c) => c.key === key);
+      if (!chat) throw new Error('no chat to put it in');
+      edit(key, (c) => ({ ...c, queued: [...c.queued, { id: uid('q'), text, images: [] }] }));
+      conn().actions.taken(id, { ok: true, chat: key });
+    } catch (e) {
+      conn().actions.taken(id, { ok: false, error: e.message });
+    }
+  }) ?? undefined, [edit, teamTarget]);
+
+  /* Project work main hands over (spec section 6.4): a new project chat made
+     in the background for new work, never switched to, or the same chat for
+     a follow-up. Its folder is opened without focus, and never pushes out a
+     folder the person has open. */
+  useEffect(() => conn().work?.onDeliver?.(async ({ id, dir, provider: runs, model: m, mode: md, effort: ef, text, work, chat: had, session: hadSession } = {}) => {
+    try {
+      if (typeof text !== 'string' || !work?.id || !dir) throw new Error('nothing to start');
+      const info = await conn().project.info().catch(() => null);
+      if (info && !(info.projects || []).some((p) => p.dir === dir)) {
+        const res = await conn().project.open({ dir, focus: false, evict: false }).catch((e) => ({ error: e.message }));
+        if (!res || res.error || res.canceled) throw new Error(res?.error || `${dir} could not be opened`);
+        await refreshRail();
+      }
+      let key = had && chatsRef.current.some((c) => c.key === had) ? had : null;
+      if (!key && hadSession) {
+        const held = chatsRef.current.find((c) => headOf(c) === hadSession || c.session === hadSession);
+        if (held) key = held.key;
+        else key = await openRef.current({ id: hadSession, project: dir, provider: runs, title: work.title }, { background: true });
+      }
+      if (!key) {
+        const next = {
+          ...blankChat(dir, runs || providerRef.current, md || startMode.current),
+          delegatedBy: work.teammate || null,
+          effort: ef || '',
+          title: String(work.title || 'Project work').slice(0, TITLE_MAX),
+        };
+        addChat(next);
+        await conn().agent.prefs?.(next.key, {
+          mode: next.mode, model: m || undefined, cliDefault: !m, provider: next.provider, effort: ef || '',
+        }).catch(() => {});
+        key = next.key;
+      }
+      const chat = chatsRef.current.find((c) => c.key === key);
+      const ahead = chat ? chat.queued.length : 0;
+      edit(key, (c) => ({ ...c, delegatedBy: c.delegatedBy || work.teammate || null, queued: [...c.queued, { id: uid('q'), text, images: [], work }] }));
+      conn().work.taken(id, { ok: true, chat: key, session: chat ? headOf(chat) || chat.session || null : null, ahead, busy: !!chat?.busy });
+    } catch (e) {
+      conn().work.taken(id, { ok: false, error: e.message });
+    }
+  }) ?? undefined, [edit]);
+
   return {
     items: tree,
     rowProviders,
@@ -2479,6 +2571,8 @@ export function useAgent() {
     teamTurn: active.busy ? active.teamTurn || null : null,
     // The routine run the chat is doing, for the header's "· routine".
     routineRun: active.busy ? active.routineRun || null : null,
+    // The teammate's work the running turn is doing, for "· for Ada".
+    workTurn: active.busy ? active.workTurn || null : null,
     folderless: !!active.project && active.project === chatsDir.current,
     title: active.title,
     mode: active.mode,

@@ -672,6 +672,66 @@ function TeamPrefs({ settings, set }) {
   );
 }
 
+/* The messenger and project work (teammates phase 6c). The messenger off,
+   a teammate's chat reads as any chat and ask_person is turned away; project
+   work off, the work tools are refused and nothing new starts. */
+function NumberRow({ label, hint, value, min, max, slot, onCommit }) {
+  const [v, setV] = useState(String(value));
+  useEffect(() => { setV(String(value)); }, [value]);
+  const commit = () => {
+    const n = Math.min(max, Math.max(min, Math.round(Number(v))));
+    const next = Number.isFinite(n) ? n : value;
+    setV(String(next));
+    if (next !== value) onCommit(next);
+  };
+  return (
+    <Row label={label} hint={hint}>
+      <Input
+        type="number"
+        min={min}
+        max={max}
+        value={v}
+        data-slot={slot}
+        aria-label={label}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        className="w-20 text-right tabular-nums" />
+    </Row>
+  );
+}
+
+function WorkPrefs({ settings, set }) {
+  const work = settings.work || { on: true, perBot: 2, perHour: 10 };
+  const messenger = settings.messenger || { on: true };
+  return (
+    <Section title="Messenger and project work" note="A teammate's chat reads like a messenger: its answers, the cards it sends you, and the work it hands to projects. Each step it took stays one click away.">
+      <Row label="Messenger view" hint="Off, a teammate's chat shows every step as a project chat does, and teammates cannot send you cards.">
+        <Switch data-slot="messenger-on" checked={messenger.on !== false} onCheckedChange={(on) => set({ messenger: { on } })} />
+      </Row>
+      <Row label="Teammates can start project work" hint="Off, a teammate cannot start work in its projects. Work already running carries on until it ends or you stop it.">
+        <Switch data-slot="work-on" checked={work.on !== false} onCheckedChange={(on) => set({ work: { on } })} />
+      </Row>
+      <NumberRow
+        label="Running at once, per teammate"
+        hint="More than this waits its turn."
+        value={work.perBot ?? 2}
+        min={1}
+        max={4}
+        slot="work-per-bot"
+        onCommit={(perBot) => set({ work: { perBot } })} />
+      <NumberRow
+        label="Started per hour, per teammate"
+        hint="Follow-ups to work already started do not count."
+        value={work.perHour ?? 10}
+        min={0}
+        max={50}
+        slot="work-per-hour"
+        onCommit={(perHour) => set({ work: { perHour } })} />
+    </Section>
+  );
+}
+
 /* Teammates' memory (phase 5). Off for everyone: no memory tools, no notes
    sent, no reviews; the lists stay in each Profile. The review cadence is
    counted in finished turns per chat. */
@@ -1666,6 +1726,7 @@ export function SettingsPanel({ section, ...props }) {
       )}
       {section === 'permissions' && <PermissionRules />}
       {section === 'team' && <TeamPrefs {...props} />}
+      {section === 'team' && <WorkPrefs {...props} />}
       {section === 'team' && <MemoryPrefs {...props} />}
       {section === 'team' && <SkillsPrefs {...props} />}
       {section === 'team' && <RecallPrefs {...props} />}

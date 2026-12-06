@@ -34,7 +34,10 @@ import {
 } from '../shell/routines-store.js';
 import { decide as decideSkill, getSkillsVersion, openSkills, subscribeSkills } from '../shell/skills-store.js';
 import { getTeamVersion, loadTeam, subscribeTeam } from '../shell/team-store.js';
-import { openRun } from '../shell/team-jump';
+import { openCard, openRun } from '../shell/team-jump';
+import { answerCard, getActionsVersion, loadActions, subscribeActions } from '../shell/actions-store.js';
+import { getWorkVersion, loadWork, subscribeWork } from '../shell/work-store.js';
+import { MessageSquareIcon } from 'lucide-react';
 import { needsNow, teammateStatus } from '../shell/teammate-status.js';
 import { getTeammatesVersion, openEditor, subscribeTeammates, teammateById, teammatesState } from '../shell/teammates-store.js';
 import { soon, zoneOf } from '../../../shared/routine.js';
@@ -51,6 +54,8 @@ function useStores() {
   useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
   useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
   useSyncExternalStore(subscribeRecall, getRecallVersion, getRecallVersion);
+  useSyncExternalStore(subscribeActions, getActionsVersion, getActionsVersion);
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
 }
 
 // A section's heading with its count, the page's one size of label.
@@ -79,7 +84,7 @@ function Section({ label, action, slot, className, children }) {
 
 // ---------------------------------------------------------------- needs you
 
-const NEED_ICON = { permission: CircleAlertIcon, question: CircleHelpIcon, pause: CirclePauseIcon, skill: ZapIcon, routine: RepeatIcon };
+const NEED_ICON = { permission: CircleAlertIcon, question: CircleHelpIcon, pause: CirclePauseIcon, skill: ZapIcon, routine: RepeatIcon, action: MessageSquareIcon };
 
 // What one card asks, in the words the chat's own card would open with.
 function needLine(n) {
@@ -88,12 +93,16 @@ function needLine(n) {
     return p.kind === 'change' && p.current ? `Suggests a change to ${p.title || p.name}` : `Wants to save a skill: /${p.name}`;
   }
   if (n.kind === 'routine') return `${n.run.name || 'A routine'} is waiting for you`;
+  if (n.kind === 'action') return n.card.title;
+  // A project session the teammate started asks: said under the teammate.
+  if (n.kind === 'workask') return `${n.chat.title || 'Project work'}: ${n.ask.line}`;
   return n.ask.line;
 }
 
 function openNeed(n) {
   if (n.kind === 'skill') return openSkills({ proposal: n.proposal.id });
   if (n.kind === 'routine') return openRun(n.run);
+  if (n.kind === 'action') return openCard(n.card);
   return window.connChat?.open(n.chat);
 }
 
@@ -109,6 +118,16 @@ function NeedCard({ need: n }) {
     if (busy) return;
     setBusy(true);
     window.connChat?.decide?.(n.chat.key, n.ask.id, decision);
+  };
+  // An ask_person card with at most three single answers is answered here;
+  // a multi, or one that wants words, opens in the chat.
+  const card = n.kind === 'action' ? n.card : null;
+  const inPlace = card && card.kind !== 'multi' && card.options.length <= 3;
+  const pick = async (label) => {
+    if (busy) return;
+    setBusy(true);
+    const res = await answerCard(card.id, { labels: [label] }, 'home');
+    if (res?.error) setBusy(false);
   };
   const save = async () => {
     if (busy) return;
@@ -131,7 +150,19 @@ function NeedCard({ need: n }) {
       </div>
       <p className="line-clamp-2 min-h-[2lh] text-[13px] text-fg leading-snug" title={needLine(n)}>{needLine(n)}</p>
       <div className="flex flex-wrap items-center gap-1.5">
-        {n.kind === 'permission' && (
+        {inPlace && card.options.map((o, i) => (
+          <Button
+            key={o.label}
+            size="xs"
+            variant={i ? 'outline' : 'default'}
+            className={cn('rounded-full px-3', !i && 'bg-tm text-on-tm hover:bg-tm/90')}
+            disabled={busy}
+            data-home-option={o.label}
+            onClick={() => pick(o.label)}>
+            {o.label}
+          </Button>
+        ))}
+        {(n.kind === 'permission' || (n.kind === 'workask' && n.ask.kind === 'permission')) && (
           <>
             <Button size="xs" className="rounded-full px-3" disabled={busy} data-home-allow={n.id} onClick={() => answer('allow')}>
               <CheckIcon />
@@ -150,7 +181,7 @@ function NeedCard({ need: n }) {
         )}
         <Button
           size="xs"
-          variant={n.kind === 'permission' || n.kind === 'skill' ? 'ghost' : 'outline'}
+          variant={n.kind === 'permission' || n.kind === 'skill' || inPlace || (n.kind === 'workask' && n.ask.kind === 'permission') ? 'ghost' : 'outline'}
           className="rounded-full px-3 text-fg-2"
           onClick={() => openNeed(n)}>
           {n.kind === 'skill' ? 'Review' : 'Open'}
@@ -362,6 +393,8 @@ export function HomePage() {
     loadRoutines();
     loadHistory();
     loadTeam();
+    loadActions();
+    loadWork();
     startRecall();
     loadToday();
     const spend = setInterval(loadToday, SPEND_EVERY);
