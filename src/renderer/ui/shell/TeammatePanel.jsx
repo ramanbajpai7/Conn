@@ -40,7 +40,7 @@ import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { LeadChip, TeammateAvatar } from '@/components/teammate-avatar';
+import { LeadChip, TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { sizeLabel } from '@/lib/attachments';
 import { cn } from '@/lib/utils';
 import { runCommand, toast } from '../../app.js';
@@ -60,7 +60,7 @@ import {
   subscribeMemory, takeFocus, workDo, workOf,
 } from './memory-store.js';
 import {
-  bytesLabel, chatsOf, costLine, getRecallVersion, loadChats, loadStatus, loadUsage, openKept, rebuildIndex, recallState, reviewAll,
+  bytesLabel, chatsOf, costLine, downloading, getRecallVersion, loadChats, loadStatus, loadUsage, openKept, rebuildIndex, recallState, reviewAll,
   reviewAllEstimate, search as recallSearch, shortDay, startRecall, statusOf, subscribeRecall, usageOf, wipeHistory,
 } from './recall-store.js';
 import { openHistoryHit, openMemory } from './team-jump.js';
@@ -838,6 +838,10 @@ function historyLine(h, status) {
   if (!h) return '';
   const parts = [];
   if (h.pending > 0) return `Reading ${h.pending} older ${h.pending === 1 ? 'chat' : 'chats'}…`;
+  // The model coming down: said here, quietly, rather than as a toast over
+  // the chat (recall-store.js).
+  const dl = status?.on !== false && status?.model !== 'off' ? downloading() : null;
+  if (dl) return `Getting search by meaning ready (${dl.mb} MB, ${dl.pct}%), keyword search already works`;
   const ix = status?.indexing;
   if (status?.model !== 'off' && ix && ix.total > ix.done && h.vectors < h.chunks) {
     return `Indexing: ${thousands(h.vectors)} of ${thousands(h.chunks)} passages, keyword search already works`;
@@ -1455,7 +1459,9 @@ export default function TeammatePanel() {
   const polling = showing && visible && tab === 'activity' && !viewerOn();
 
   return (
-    <div id="teammate-panel" data-slot="teammate-panel" className="flex h-full min-h-0 flex-col" hidden={!showing || undefined}>
+    // The Profile is the teammate's own surface, so its switches, meters and
+    // focus rings wear its colour, as its chat does (#agent-root).
+    <div id="teammate-panel" data-slot="teammate-panel" className="flex h-full min-h-0 flex-col" style={tintStyle(mate)} hidden={!showing || undefined}>
       {/* Drawn only while it is the tab in front: a hidden panel's own
           Activity | Library tabs would otherwise sit in the column's DOM as
           if they were the strip's, in chats that never opened it. */}

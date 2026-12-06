@@ -411,8 +411,9 @@ export function SidebarButton() {
   );
 }
 
-/* Opens and shuts the side panel. Shut, it comes back on the tab it had, or a
-   preview when the chat has never opened one. */
+/* Opens and shuts the side panel. Shut, it comes back on the tab it had, or,
+   when the chat has never opened one, the teammate's Profile in a teammate's
+   chat and a preview elsewhere. */
 export function PanelToggle() {
   const { rightOpen } = useLayout();
   const title = rightOpen ? 'Hide the side panel' : 'Show the side panel';

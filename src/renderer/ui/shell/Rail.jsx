@@ -60,7 +60,7 @@ import {
   teammateState,
 } from './rail-store';
 import { toast } from './toast';
-import { LeadChip, ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
+import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { getTeamVersion, loadTeam, subscribeTeam, waitingFor, waitingOn } from './team-store.js';
 import { getRoutinesVersion, loadRoutines, runOfChat, subscribeRoutines, teammateRoutines } from './routines-store.js';
 import { getMemoryVersion, loadCounts, memoryCount, skillCount, startMemory, subscribeMemory } from './memory-store.js';
@@ -225,18 +225,26 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
             data-activity={state}
             className="h-auto gap-[11px] rounded-[10px] px-2.5 py-2 font-normal data-[active=true]:font-normal"
             onClick={() => openTeammate(teammate)}>
-            <TeammateAvatar teammate={teammate} size={36} state={state} computer={teammate.computer && isRunning(teammate.id)} />
+            <TeammateAvatar teammate={teammate} size={36} state={state} lead={!!teammate.lead} computer={teammate.computer && isRunning(teammate.id)} />
             <span className="flex min-w-0 flex-1 flex-col gap-px">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className="min-w-0 truncate text-[14px] font-medium tracking-[-0.005em]">{teammate.name}</span>
-                {teammate.role && (
-                  <span data-slot="role-chip" className="inline-flex h-[18px] max-w-[45%] shrink items-center rounded-full border border-line px-1.5 text-[11px] text-fg-3">
-                    <span className="truncate">{teammate.role}</span>
-                  </span>
-                )}
-                {teammate.lead && <LeadChip />}
+                {/* The name is who this is, so it is the last thing to give
+                    way. The line wraps rather than squeezes: the role chip
+                    drops to a second line, clipped out of sight, as soon as
+                    it would not fit at a readable width beside the name, and
+                    the name truncates only when it alone is wider than the
+                    row. Lead is the crown on the face. */}
+                <span data-slot="teammate-head" className="flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-1.5 overflow-hidden">
+                  <span className="max-w-full shrink-0 truncate text-[14px] font-medium tracking-[-0.005em]">{teammate.name}</span>
+                  {teammate.lead && <span className="sr-only">, lead</span>}
+                  {teammate.role && (
+                    <span data-slot="role-chip" className="inline-flex h-[18px] min-w-0 max-w-fit grow basis-[4.5rem] items-center rounded-full border border-line px-1.5 text-[11px] text-fg-3">
+                      <span className="truncate">{teammate.role}</span>
+                    </span>
+                  )}
+                </span>
                 {latest?.at > 0 && (
-                  <span className="ml-auto shrink-0 pl-1.5 text-[11.5px] text-fg-3 tabular-nums">{relative(latest.at)}</span>
+                  <span className="shrink-0 pl-1.5 text-[11.5px] text-fg-3 tabular-nums">{relative(latest.at)}</span>
                 )}
               </span>
               <span className="flex min-w-0 items-center gap-2">
@@ -286,7 +294,7 @@ function PinnedTeammate({ teammate, current }) {
             'relative flex w-16 shrink-0 cursor-pointer flex-col items-center gap-[7px] rounded-[10px] pt-2 pb-1.5 transition-colors hover:bg-hover',
             current && 'bg-hover',
           )}>
-          <TeammateAvatar teammate={teammate} size={44} state={state} computer={teammate.computer && isRunning(teammate.id)} />
+          <TeammateAvatar teammate={teammate} size={44} state={state} lead={!!teammate.lead} computer={teammate.computer && isRunning(teammate.id)} />
           {state === 'finished' && (
             <span aria-label="Unread" className="absolute top-1 right-2 size-[11px] rounded-full bg-info ring-2 ring-list" />
           )}

@@ -26,6 +26,11 @@
   --brand: var(--accent-color, var(--brand-default));
   --tm: var(--brand);
   --on-tm: var(--on-brand);
+  /* What a switch, a selected tile or a meter fills with when it is on. The
+     brand is for primary buttons and the Conn mark, so the app's own controls
+     are info blue; inside a teammate's surfaces (its chat, Profile, editor)
+     tintStyle points this at the teammate's colour instead. */
+  --switch-on: var(--info);
 
   --background: var(--sheet);
   --foreground: var(--fg);
@@ -319,6 +324,9 @@ section#agent { position: relative; display: flex; flex-direction: column; backg
   --primary: var(--brand);
   --primary-foreground: var(--on-brand);
   --ring: var(--brand);
+  /* Their switches are the app's too: info, never the teammate's colour
+     (#agent-root already resolved it to that) or the brand. */
+  --switch-on: var(--info);
 }
 /* The composer floating over a full-width page is still the chat's. The float
    sets the box's width, so the scale goes on what is inside it. */

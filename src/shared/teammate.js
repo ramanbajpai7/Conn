@@ -10,10 +10,14 @@
 /* A teammate's face is a rounded tile in one of twelve colours carrying one of
    twelve marks, or its initials: shape times colour is who it is. The hexes
    are the redesign's (docs/plans/redesign), shared with the renderer, which
-   draws the marks. The colour also tints the teammate's own chat. */
+   draws the marks. The colour also tints the teammate's own chat.
+
+   No orange: it sat next to the brand, so an orange teammate looked like a
+   primary button (Dex beside "New routine" on the Schedule). Its slot is
+   plum, the hue the twelve were missing between violet and pink. */
 const COLORS = [
   { id: 'blue', name: 'Blue', hex: '#4f8cff' },
-  { id: 'orange', name: 'Orange', hex: '#ff8a3d' },
+  { id: 'plum', name: 'Plum', hex: '#c26ad9' },
   { id: 'violet', name: 'Violet', hex: '#9b7bff' },
   { id: 'green', name: 'Green', hex: '#34c779' },
   { id: 'pink', name: 'Pink', hex: '#f0629c' },
@@ -27,8 +31,11 @@ const COLORS = [
 ];
 const COLOR_IDS = new Set(COLORS.map((c) => c.id));
 // The eight round-avatar hues before the redesign, to the nearest of the twelve,
-// so a saved teammate keeps roughly the colour it had.
-const OLD_COLORS = { rose: 'red', emerald: 'green', cyan: 'teal', fuchsia: 'pink', slate: 'graphite' };
+// so a saved teammate keeps roughly the colour it had. A teammate saved as
+// orange takes plum, the colour now in orange's slot: one for one, so two
+// teammates that differed before still differ (amber, the nearer hue, may
+// already be someone else's).
+const OLD_COLORS = { rose: 'red', emerald: 'green', cyan: 'teal', fuchsia: 'pink', slate: 'graphite', orange: 'plum' };
 const hexOf = (id) => (COLORS.find((c) => c.id === id) || COLORS[0]).hex;
 
 const MARKS = ['ring', 'halfdisc', 'bars', 'dots', 'wave', 'chevron', 'cross', 'diamond', 'arcs', 'slash', 'sun', 'stack'];

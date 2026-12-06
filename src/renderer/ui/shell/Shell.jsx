@@ -164,7 +164,8 @@ const MENU_ORDER = ['browser', 'terminal', 'files', 'changes', 'worktrees', 'age
    Agents and Canvas may already be open in this folder, in which case the
    store hands back the one that is there, so every kind is offered every time
    rather than the menu guessing which are spent; a tick says which are open.
-   In a teammate's chat its Profile and Computer follow under its name. */
+   In a teammate's chat its Profile and Computer lead, under its name, since
+   the column is the teammate's first; the views follow. */
 function AddTab({ dir, teammate }) {
   const [open, setOpen] = useState(false);
   usePaneCover(open);
@@ -219,14 +220,14 @@ function AddTab({ dir, teammate }) {
           The shell that just came up cannot take it for itself: the menu holds
           focus until it has finished closing, and this is that moment. */}
       <DropdownMenuContent align="start" className="min-w-52" onCloseAutoFocus={(e) => { e.preventDefault(); focusShell(); }}>
-        {views.map(item)}
         {theirs.length > 0 && (
           <>
-            <DropdownMenuSeparator />
             <DropdownMenuLabel className="py-1 text-[11px] font-normal text-fg-3">{teammate?.name}</DropdownMenuLabel>
             {theirs.map(item)}
+            <DropdownMenuSeparator />
           </>
         )}
+        {views.map(item)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

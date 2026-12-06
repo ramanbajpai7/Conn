@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCwIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Group, PageHead, PageTop, Seg } from '@/components/page';
+import { Group, PAGE_COLUMN, PageHead, PageTop, Seg } from '@/components/page';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { PlanRow } from '@/components/usage-meter';
@@ -394,7 +394,7 @@ export function UsagePage({ providers }) {
     <div data-slot="usage-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
       <PageTop />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1040px] px-10 pt-2 pb-16">
+        <div className={cn(PAGE_COLUMN, 'pt-2 pb-16')}>
           <PageHead title="Usage" description="What your agents spent, read from each CLI's own history on this machine.">
             <Seg label="Period" value={span} onChange={setSpan} options={SPANS} />
             <Button variant="ghost" size="icon-sm" title="Read again" aria-label="Read again" onClick={load} disabled={loading}>

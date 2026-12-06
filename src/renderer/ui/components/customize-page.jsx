@@ -5,7 +5,8 @@
    it in a shell you can see. How the app itself behaves is on Settings. */
 import { BotIcon, PlugIcon, SettingsIcon, ZapIcon } from 'lucide-react';
 
-import { NavItem, NavLabel, PageNav, PageTop } from '@/components/page';
+import { NavItem, NavLabel, PAGE_COLUMN, PageNav, PageTop } from '@/components/page';
+import { cn } from '@/lib/utils';
 import { CatalogPanel } from '@/components/catalog-panel';
 
 const SECTIONS = [
@@ -40,7 +41,7 @@ export function CustomizePage({ section, onSection, onClose, catalog }) {
           box, so they get the height. */}
       <div className="flex min-w-0 flex-1 flex-col">
         <PageTop />
-        <div className="mx-auto flex min-h-0 w-full max-w-[1040px] flex-1 flex-col px-10 pt-2 pb-6">
+        <div className={cn(PAGE_COLUMN, 'flex min-h-0 flex-1 flex-col pt-2 pb-6')}>
           <CatalogPanel catalog={catalog} section={section} onSection={onSection} />
         </div>
       </div>

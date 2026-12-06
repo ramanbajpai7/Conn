@@ -43,18 +43,17 @@ export async function loadStatus() {
   if (s) { state.status = s; changed(); }
 }
 
-/* The download toast, once per machine: the first time the model starts
-   coming down, the person hears why and where to turn it off. */
-const TOLD_KEY = 'conn:recall-download-told';
-function maybeToast(s) {
+/* The search model's download is not announced. It starts on its own the
+   first time there is something to index, which is usually mid-way through a
+   first turn, and a toast then sat over the chat column (and the person's own
+   bubble) to say something nobody had to act on. It is said quietly where
+   history is: the History line in a teammate's Profile and Settings ›
+   Teammates › Recall, which has the progress and the choice of model. */
+export function downloading() {
+  const s = state.status;
   const d = s?.download;
-  if (!d || d.done || !d.total) return;
-  try {
-    if (localStorage.getItem(TOLD_KEY)) return;
-    localStorage.setItem(TOLD_KEY, '1');
-  } catch { return; }
-  const mb = s.models?.[d.model]?.mb || Math.round(d.total / 1e6);
-  toast(`Conn is downloading its search model (${mb} MB)`, 'So teammates can search their history by meaning. Settings › Teammates.');
+  if (!d || d.done || !d.total || d.error) return null;
+  return { mb: s.models?.[d.model]?.mb || Math.round(d.total / 1e6), pct: Math.min(99, Math.round(((d.received || 0) / d.total) * 100)) };
 }
 
 let started = false;
@@ -65,13 +64,11 @@ export function startRecall() {
   conn().recall.onStatus((s) => {
     if (!s) return;
     state.status = s;
-    maybeToast(s);
     changed();
   });
   conn().recall.onProgress((p) => {
     if (!p || !state.status) return;
     state.status = { ...state.status, download: { ...(state.status.download || {}), ...p } };
-    maybeToast(state.status);
     changed();
   });
   loadStatus();

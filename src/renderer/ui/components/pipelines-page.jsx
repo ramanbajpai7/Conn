@@ -11,7 +11,7 @@ import { CheckIcon, CircleIcon, LoaderCircleIcon, PauseIcon, PlayIcon, WorkflowI
 
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { PageHead, PageTop } from '@/components/page';
+import { PAGE_COLUMN, PageHead, PageTop } from '@/components/page';
 import { ProviderTile } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { relative } from '../shell/rail-store';
@@ -128,7 +128,7 @@ export function PipelinesPage() {
       <div data-drag className="flex-none">
         <PageTop />
         <PageHead
-          className="mx-auto w-full max-w-[1040px] px-10 pt-2"
+          className={cn(PAGE_COLUMN, 'pt-2')}
           title="Pipelines"
           description="Agents in stages, each in its own chat, stopping between them for you when the pipeline says so.">
           {/* Esc and the rail's Chats close it. */}
@@ -140,7 +140,7 @@ export function PipelinesPage() {
       </div>
       {runs.length ? (
         <div data-slot="pipeline-runs" className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-7 px-10 pb-16">
+          <div className={cn(PAGE_COLUMN, 'flex flex-col gap-7 pb-16')}>
             <Runs label="Going" runs={going} />
             <Runs label="Finished" runs={over} />
           </div>
