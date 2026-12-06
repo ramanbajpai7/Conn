@@ -250,6 +250,11 @@ async function main() {
     await click(s, 'Marketplace');
     const marketplace = await until(() => evaluate(s, `document.querySelector('[data-slot="customize-page"] h1')?.textContent === 'Apps'`));
     check('marketplace-opens-apps', !!marketplace, 'no Apps page after clicking Marketplace');
+    const apps = await evaluate(s, `[...document.querySelectorAll('[data-slot="customize-page"] [data-app]')].map((app) => app.dataset.app)`);
+    check('marketplace-only-offers-github', J(apps) === J(['github']), J(apps));
+    await click(s, 'MCP servers');
+    const mcp = await until(() => evaluate(s, `document.querySelector('[data-slot="customize-page"] h1')?.textContent === 'MCP servers'`));
+    check('mcp-servers-have-their-own-page', !!mcp, 'no MCP server management page');
   } finally {
     await stop(s).catch((e) => console.log(`stop: ${e.message}`));
   }

@@ -619,7 +619,7 @@ export default function App() {
         if (customizeAtRef.current !== null) return closeCustomize();
         return customize('appearance');
       },
-      customize: (at) => customize(typeof at === 'string' ? at : 'mcp'),
+      customize: (at) => customize(typeof at === 'string' ? at : 'apps'),
       // Conn skills (phase 6): Customize › Skills at the Conn tab, the editor
       // on a new skill, or the oldest suggestion waiting for the person.
       skills: ({ create = false, review = false } = {}) => {
