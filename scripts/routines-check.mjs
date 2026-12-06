@@ -296,6 +296,31 @@ await check('a-run-at-its-time-and-its-end', async () => {
   w.routines.release();
 });
 
+await check('history-filters-by-routine-before-paginating', async () => {
+  const w = world();
+  const makeRoutine = (name) => w.routines.create({
+    teammate: mate.id, name, prompt: 'Summarise the new orders.',
+    schedule: { repeat: 'daily', at: ['09:00'], timezone: NY },
+  }).routine;
+  const first = makeRoutine('First');
+  const second = makeRoutine('Second');
+  try {
+    const run = w.routines.runNow(first.id).run;
+    await flush();
+    w.routines.turnEnded({ chat: 'chat1' });
+    w.at('2026-12-07T08:55:00-05:00');
+    const newer = w.routines.runNow(second.id).run;
+    await flush();
+    assert.equal(w.routines.history({ limit: 1 }).runs[0].id, newer);
+    const scoped = w.routines.history({ routine: first.id, limit: 1 });
+    assert.deepEqual(scoped.runs.map((entry) => entry.id), [run]);
+    assert.equal(scoped.more, false);
+  } finally {
+    w.routines.stop();
+    w.routines.release();
+  }
+});
+
 await check('skip-while-waiting-missed-and-paused', async () => {
   const w = world();
   const { routine } = w.routines.create({ teammate: mate.id, name: 'R', prompt: 'x', schedule: { repeat: 'weekdays', at: ['09:00'], timezone: NY } });

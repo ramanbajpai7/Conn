@@ -28,6 +28,7 @@ import {
   RotateCcwIcon, SearchIcon, SendIcon, SparklesIcon, Trash2Icon, TriangleAlertIcon, ZapIcon,
 } from 'lucide-react';
 
+import { RoutinePanel } from '@/components/routine-panel';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -50,7 +51,7 @@ import { onProject, project } from '../../project.js';
 import { useLayout, usePaneCover } from './Shell';
 import { DOT, FixText, buildLine } from './computer-screen.jsx';
 import {
-  getRoutinesVersion, loadRoutines, openRoutineDialog, routinesState, setRoutineOn, startRoutines, subscribeRoutines, teammateRoutines,
+  closeRoutineEditor, editRoutine, getRoutinesVersion, loadRoutines, openRoutineDialog, routineById, routinesState, setRoutineOn, startRoutines, subscribeRoutines, teammateRoutines,
 } from './routines-store.js';
 import { soon, zoneOf } from '../../../shared/routine.js';
 import {
@@ -412,9 +413,7 @@ function RecentRuns({ mate, cost }) {
   );
 }
 
-/* The teammate's routines: name, schedule, next run and a switch each, and a
-   New routine row that opens the routine dialog with this teammate filled
-   in. A click on a routine opens it in the same dialog. */
+/* The teammate’s routines and their next runs. */
 function Routines({ mate }) {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   useEffect(() => { startRoutines(); loadRoutines(); }, []);
@@ -432,7 +431,7 @@ function Routines({ mate }) {
                 type="button"
                 className="flex min-w-0 flex-1 cursor-pointer flex-col items-start text-left outline-none"
                 title={`Edit ${r.name}`}
-                onClick={() => openRoutineDialog({ routine: r })}>
+                onClick={() => editRoutine(r.id, 'profile')}>
                 <span className={cn('max-w-full truncate font-medium text-[13px]', !r.on && 'text-fg-3')}>{r.name}</span>
                 <span data-slot="routine-when" className="max-w-full truncate text-[12px] text-fg-3">{r.sentence} · {next}</span>
               </button>
@@ -1689,6 +1688,7 @@ function Profile({ mate, st, showing, polling, tab, setTab, drill, setDrill }) {
 }
 
 export default function TeammatePanel() {
+  useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   const { rightOpen } = useLayout();
   const top = useSyncExternalStore(subscribeTop, onTop, onTop);
   const visible = useSyncExternalStore(subscribeVisible, windowVisible, windowVisible);
@@ -1704,7 +1704,10 @@ export default function TeammatePanel() {
   useEffect(() => { if (mate?.computer) loadComputer(mate.id); }, [mate?.id, mate?.computer]);
   useEffect(() => { setDrill(null); }, [mate?.id]);
 
-  const polling = showing && visible && tab === 'activity' && !viewerOn();
+  const editor = routinesState().editor;
+  const routine = editor?.surface === 'profile' ? routineById(editor.id) : null;
+  const editing = routine && routine.teammate === mate?.id;
+  const polling = !editing && showing && visible && tab === 'activity' && !viewerOn();
 
   return (
     // The Profile is the teammate's own surface, so its switches, meters and
@@ -1713,7 +1716,9 @@ export default function TeammatePanel() {
       {/* Drawn only while it is the tab in front: a hidden panel's own
           Activity | Library tabs would otherwise sit in the column's DOM as
           if they were the strip's, in chats that never opened it. */}
-      {!top ? null : mate ? (
+      {!top ? null : editing ? (
+        <RoutinePanel key={routine.id} id={routine.id} onClose={() => closeRoutineEditor('profile')} />
+      ) : mate ? (
         <Profile mate={mate} st={st} showing={showing} polling={polling} tab={tab} setTab={setTab} drill={drill} setDrill={setDrill} />
       ) : (
         <Empty className="flex-1">

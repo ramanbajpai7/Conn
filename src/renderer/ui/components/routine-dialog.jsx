@@ -1,4 +1,4 @@
-/* The routine dialog: making a routine, or changing one (teammates phase 4).
+/* The form shared by the creation dialog and the routine editor.
 
    Opened from a teammate's Profile (the teammate fixed) or from the Schedule
    page (a teammate picker). What it can save is judged by the same
@@ -6,16 +6,16 @@
    be saved shows here, inline, before Save is pressed, in the words main
    would use. The live preview of the next runs is the same arithmetic the
    scheduler runs. */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { PlusIcon, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TeammateAvatar } from '@/components/teammate-avatar';
@@ -82,15 +82,25 @@ function scheduleOf(f) {
   return { repeat: f.repeat, at: f.at, ...tz };
 }
 
+function fieldsOf(f) {
+  return {
+    name: f.name.trim(),
+    prompt: f.prompt,
+    schedule: scheduleOf(f),
+    chat: { kind: f.chat },
+    mode: f.mode === MATE_MODE ? '' : f.mode,
+  };
+}
+
 const capital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 function Row({ label, htmlFor, children, note }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      {label && <Label htmlFor={htmlFor} className="text-[13px] font-medium">{label}</Label>}
+    <Field className="gap-1.5">
+      {label && <FieldLabel htmlFor={htmlFor} className="text-[13px] font-medium">{label}</FieldLabel>}
       {children}
-      {note && <p className="text-[12px] text-fg-3">{note}</p>}
-    </div>
+      {note && <FieldDescription className="text-[12px] text-fg-3">{note}</FieldDescription>}
+    </Field>
   );
 }
 
@@ -149,23 +159,32 @@ function Zone({ value, onChange }) {
 
 export function RoutineDialog() {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
+  const dlg = routinesState().dialog;
+
+  return (
+    <Dialog open={!!dlg} onOpenChange={(open) => { if (!open) closeRoutineDialog(); }}>
+      <DialogContent data-slot="routine-dialog" className="max-h-[calc(100vh-48px)] overflow-y-auto sm:max-w-[560px]">
+        <DialogHeader>
+          <DialogTitle>New routine</DialogTitle>
+          <DialogDescription>A prompt the teammate is given at set times, in its own chat, while you may be away.</DialogDescription>
+        </DialogHeader>
+        {dlg && <RoutineForm source={dlg.routine} duplicate={dlg.duplicate} teammate={dlg.teammate} onClose={() => { if (routinesState().dialog === dlg) closeRoutineDialog(); }} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RoutineForm({ source, duplicate, teammate, onClose }) {
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const st = routinesState();
-  const dlg = st.dialog;
-  const editing = dlg?.routine && !dlg.duplicate ? dlg.routine : null;
-  // A teammate given by the Profile stays put; one from the page can change.
-  const fixed = !!dlg?.teammate && !dlg?.routine && !dlg?.pickTeammate;
-  const [f, setF] = useState(() => blank());
+  const editing = source && !duplicate ? source : null;
+  const fixed = !!teammate && !source;
+  const [f, setF] = useState(() => source
+    ? fromRoutine(source, duplicate)
+    : blank(teammate || teammatesState().list[0]?.id));
+  const [saved, setSaved] = useState(f);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!dlg) return;
-    const list = teammatesState().list;
-    setF(dlg.routine ? fromRoutine(dlg.routine, dlg.duplicate) : blank(dlg.teammate || list[0]?.id || ''));
-    setError('');
-    setSaving(false);
-  }, [dlg]);
 
   const set = (patch) => { setF((cur) => ({ ...cur, ...patch })); setError(''); };
   const mate = teammateById(f.teammate);
@@ -184,24 +203,34 @@ export function RoutineDialog() {
   const wrong = !mate ? ['pick a teammate.'] : problems(draft, editing ? [editing, ...others] : others, { by: 'person', mate });
   const zone = zoneOf(f.timezone);
   const runs = wrong.length ? [] : next(schedule, st.data?.now || Date.now(), 3);
+  const fields = fieldsOf(f);
+  const savedFields = fieldsOf(saved);
+  const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+    JSON.stringify(value) !== JSON.stringify(savedFields[key])));
+  const dirty = !editing || Object.keys(patch).length > 0;
 
   async function save(e) {
     e?.preventDefault?.();
-    if (wrong.length || saving) return;
+    if (!dirty || wrong.length || saving) return;
     setSaving(true);
     const first = !(st.data?.routines || []).length;
     const background = !!st.data?.settings?.background;
-    const fields = { name: f.name.trim(), prompt: f.prompt, schedule, chat: { kind: f.chat }, mode: f.mode === MATE_MODE ? '' : f.mode };
     const res = editing
-      ? await window.conn.routines.update(editing.id, fields).catch((err) => ({ error: err.message }))
+      ? await window.conn.routines.update(editing.id, patch).catch((err) => ({ error: err.message }))
       : await window.conn.routines.create({ teammate: f.teammate, ...fields }).catch((err) => ({ error: err.message }));
-    setSaving(false);
     if (res?.error) {
+      setSaving(false);
       setError(capital(res.error));
       return;
     }
-    closeRoutineDialog();
-    loadRoutines();
+    if (!editing) onClose();
+    else {
+      const normalized = res?.routine ? fromRoutine(res.routine, false) : f;
+      setSaved(normalized);
+      setF((cur) => cur === f ? normalized : cur);
+    }
+    await loadRoutines();
+    setSaving(false);
     // The owner's decision: background mode is offered where it matters,
     // the first routine's save among them.
     if (!editing && first && !background) {
@@ -240,93 +269,91 @@ export function RoutineDialog() {
   );
 
   return (
-    <Dialog open={!!dlg} onOpenChange={(open) => { if (!open) closeRoutineDialog(); }}>
-      <DialogContent data-slot="routine-dialog" className="max-h-[calc(100vh-48px)] overflow-y-auto sm:max-w-[560px]">
-        <form onSubmit={save} className="flex flex-col gap-4" noValidate>
-          <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${editing.name}` : 'New routine'}</DialogTitle>
-            <DialogDescription>A prompt the teammate is given at set times, in its own chat, while you may be away.</DialogDescription>
-          </DialogHeader>
-
-          <Row label="Teammate">
-            {fixed || editing ? (
-              <span className="flex items-center gap-2 text-[13px]">
-                {mate && <TeammateAvatar teammate={mate} size={20} />}
-                <span className="font-medium">{mate?.name || 'No longer on the team'}</span>
-              </span>
-            ) : (
-              <Select value={f.teammate || undefined} onValueChange={(v) => set({ teammate: v })}>
-                <SelectTrigger aria-label="Teammate" className="w-full"><SelectValue placeholder="Pick a teammate" /></SelectTrigger>
-                <SelectContent>
-                  {teammatesState().list.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            )}
-          </Row>
-
-          <Row label="Name" htmlFor="routine-name">
-            <Input id="routine-name" value={f.name} maxLength={64} placeholder="Morning report" onChange={(e) => set({ name: e.target.value })} />
-          </Row>
-
-          <Row label={`What should ${mateName} do?`} htmlFor="routine-prompt">
-            <Textarea id="routine-prompt" rows={4} value={f.prompt} placeholder="Summarise the new orders and anything that needs me." onChange={(e) => set({ prompt: e.target.value })} />
-          </Row>
-
-          <Row label="Repeats">
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              value={f.repeat}
-              aria-label="Repeats"
-              className="flex-wrap"
-              onValueChange={(v) => { if (v) set({ repeat: v }); }}>
-              {REPEATS.map(([v, label]) => <ToggleGroupItem key={v} value={v} className="px-2.5">{label}</ToggleGroupItem>)}
-            </ToggleGroup>
-            {(f.repeat === 'weekly' || f.repeat === 'days') && <Days value={f.days} onChange={(days) => set({ days })} />}
-            {f.repeat === 'hourly' ? (
-              <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-fg-2">
-                Every
-                <Select value={String(f.everyHours)} onValueChange={(v) => set({ everyHours: Number(v) })}>
-                  <SelectTrigger aria-label="Every how many hours" className="h-8 w-[70px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>{EVERY_HOURS.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}</SelectContent>
-                </Select>
-                {f.everyHours === 1 ? 'hour' : 'hours'} from
-                <input type="time" step="60" aria-label="From" value={f.from} onChange={(e) => set({ from: e.target.value })} className="h-8 rounded-full border border-line bg-raised px-2 text-fg outline-none [color-scheme:light_dark]" />
-                to
-                <input type="time" step="60" aria-label="Until" value={f.until} onChange={(e) => set({ until: e.target.value })} className="h-8 rounded-full border border-line bg-raised px-2 text-fg outline-none [color-scheme:light_dark]" />
-              </div>
-            ) : times}
-          </Row>
-
-          <Row label="Time zone"><Zone value={f.timezone} onChange={(timezone) => set({ timezone })} /></Row>
-
-          <Row label="Each run">
-            <ToggleGroup type="single" variant="outline" value={f.chat} aria-label="Each run" onValueChange={(v) => { if (v) set({ chat: v }); }}>
-              <ToggleGroupItem value="new" className="px-2.5">New chat each time</ToggleGroupItem>
-              <ToggleGroupItem value="keep" className="px-2.5">Keep one chat</ToggleGroupItem>
-            </ToggleGroup>
-          </Row>
-
-          <Row label="Mode" note={MODE_NOTE[f.mode === MATE_MODE ? (mate?.mode || 'ask') : f.mode]}>
-            <Select value={f.mode} onValueChange={(v) => set({ mode: v })}>
-              <SelectTrigger aria-label="Mode" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={MATE_MODE}>{`${mateName}'s mode (${MODE_LABEL[mate?.mode] || 'Ask'})`}</SelectItem>
-                {Object.entries(MODE_LABEL).map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
-              </SelectContent>
+    <form onSubmit={save} noValidate>
+      <FieldGroup className="gap-4">
+        {!editing && <Row label="Teammate">
+          {fixed ? (
+            <span className="flex items-center gap-2 text-[13px]">
+              {mate && <TeammateAvatar teammate={mate} size={20} />}
+              <span className="font-medium">{mate?.name || 'No longer on the team'}</span>
+            </span>
+          ) : (
+            <Select value={f.teammate || undefined} onValueChange={(v) => set({ teammate: v })}>
+              <SelectTrigger aria-label="Teammate" className="w-full"><SelectValue placeholder="Pick a teammate" /></SelectTrigger>
+              <SelectContent><SelectGroup>
+                {teammatesState().list.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+              </SelectGroup></SelectContent>
             </Select>
-          </Row>
+          )}
+        </Row>}
 
-          <p data-slot="routine-preview" className={cn('text-[12.5px]', wrong.length || error ? 'text-failed' : 'text-fg-2')}>
-            {error || (wrong.length ? capital(wrong[0]) : `Next runs: ${runs.map((ms) => when(ms, { zone })).join(', ')}`)}
-          </p>
+        <Row label="Name" htmlFor="routine-name">
+          <Input id="routine-name" value={f.name} maxLength={64} placeholder="Morning report" onChange={(e) => set({ name: e.target.value })} />
+        </Row>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeRoutineDialog}>Cancel</Button>
-            <Button type="submit" disabled={!!wrong.length || saving}>{editing ? 'Save' : 'Create routine'}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Row label={`What should ${mateName} do?`} htmlFor="routine-prompt">
+          <Textarea id="routine-prompt" rows={4} value={f.prompt} placeholder="Summarise the new orders and anything that needs me." onChange={(e) => set({ prompt: e.target.value })} />
+        </Row>
+
+        <Row label="Repeats">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={f.repeat}
+            aria-label="Repeats"
+            className="flex-wrap"
+            onValueChange={(v) => { if (v) set({ repeat: v }); }}>
+            {REPEATS.map(([v, label]) => <ToggleGroupItem key={v} value={v} className="px-2.5">{label}</ToggleGroupItem>)}
+          </ToggleGroup>
+          {(f.repeat === 'weekly' || f.repeat === 'days') && <Days value={f.days} onChange={(days) => set({ days })} />}
+          {f.repeat === 'hourly' ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-fg-2">
+              Every
+              <Select value={String(f.everyHours)} onValueChange={(v) => set({ everyHours: Number(v) })}>
+                <SelectTrigger aria-label="Every how many hours" className="h-8 w-[70px]"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectGroup>{EVERY_HOURS.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}</SelectGroup></SelectContent>
+              </Select>
+              {f.everyHours === 1 ? 'hour' : 'hours'} from
+              <input type="time" step="60" aria-label="From" value={f.from} onChange={(e) => set({ from: e.target.value })} className="h-8 rounded-full border border-line bg-raised px-2 text-fg outline-none [color-scheme:light_dark]" />
+              to
+              <input type="time" step="60" aria-label="Until" value={f.until} onChange={(e) => set({ until: e.target.value })} className="h-8 rounded-full border border-line bg-raised px-2 text-fg outline-none [color-scheme:light_dark]" />
+            </div>
+          ) : times}
+        </Row>
+
+        <Row label="Time zone"><Zone value={f.timezone} onChange={(timezone) => set({ timezone })} /></Row>
+
+        <Row label="Each run">
+          <ToggleGroup type="single" variant="outline" value={f.chat} className="flex-wrap" aria-label="Each run" onValueChange={(v) => { if (v) set({ chat: v }); }}>
+            <ToggleGroupItem value="new" className="px-2.5">New chat each time</ToggleGroupItem>
+            <ToggleGroupItem value="keep" className="px-2.5">Keep one chat</ToggleGroupItem>
+          </ToggleGroup>
+        </Row>
+
+        <Row label="Mode" note={MODE_NOTE[f.mode === MATE_MODE ? (mate?.mode || 'ask') : f.mode]}>
+          <Select value={f.mode} onValueChange={(v) => set({ mode: v })}>
+            <SelectTrigger aria-label="Mode" className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectGroup>
+              <SelectItem value={MATE_MODE}>{`${mateName}'s mode (${MODE_LABEL[mate?.mode] || 'Ask'})`}</SelectItem>
+              {Object.entries(MODE_LABEL).map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
+            </SelectGroup></SelectContent>
+          </Select>
+        </Row>
+
+        <p aria-live="polite" data-slot="routine-preview" className={cn('text-[12.5px]', wrong.length || error ? 'text-failed' : 'text-fg-2')}>
+          {error || (wrong.length ? capital(wrong[0]) : `Next runs: ${runs.map((ms) => when(ms, { zone })).join(', ')}`)}
+        </p>
+
+        <div className={cn(
+          'flex flex-wrap justify-end gap-2',
+          editing && 'sticky -bottom-4 z-10 -mx-4 border-t border-line bg-sheet px-4 py-2',
+        )}>
+          {!editing && <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>}
+          <Button type="submit" disabled={!dirty || !!wrong.length || saving}>
+            {saving ? 'Saving…' : editing ? 'Save changes' : 'Create routine'}
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
   );
 }

@@ -510,7 +510,7 @@ function createRoutines({
   }
 
   const WHEN = (e) => (e.due ? Date.parse(e.due) : e.startedAt || e.at);
-  function history({ before, filter = 'all', limit = 50 } = {}) {
+  function history({ before, filter = 'all', limit = 50, routine } = {}) {
     reload();
     const match = {
       all: () => true,
@@ -518,7 +518,7 @@ function createRoutines({
       failed: (e) => e.state === 'failed',
       missed: (e) => e.state === 'missed',
     }[filter] || (() => true);
-    const sorted = ledger.filter(match).sort((a, b) => WHEN(b) - WHEN(a) || b.at - a.at);
+    const sorted = ledger.filter((e) => (!routine || e.routine === routine) && match(e)).sort((a, b) => WHEN(b) - WHEN(a) || b.at - a.at);
     const from = before ? sorted.findIndex((e) => WHEN(e) < before) : 0;
     const page = from < 0 ? [] : sorted.slice(from, from + limit);
     return { runs: page.map((e) => ({ ...e })), more: from >= 0 && sorted.length > from + limit };

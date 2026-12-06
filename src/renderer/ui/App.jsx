@@ -109,7 +109,7 @@ import {
   getSkillsVersion, openProposals, openSkills, proposalById, startSkills, subscribeSkills, undoSave as undoSkillSave, wasUndone as skillUndone,
 } from './shell/skills-store.js';
 import {
-  getRoutinesVersion, loadHistory, loadRoutines, openRoutineDialog, pauseRoutines, routineById, setRoutineOn, startRoutines, subscribeRoutines,
+  editRoutine, getRoutinesVersion, loadHistory, loadRoutines, openRoutineDialog, pauseRoutines, routineById, setRoutineOn, startRoutines, subscribeRoutines,
 } from './shell/routines-store.js';
 import { memoryTool, idsOf as memoryIdsOf, isRefusal as memoryRefused, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../shared/memory-tool.js';
 import { recallTool } from '../../shared/recall-tool.js';
@@ -2192,7 +2192,15 @@ function RoutineToolRow({ item }) {
         </span>
         {r && !sending && (
           <>
-            <button type="button" className="shrink-0 cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={() => openRoutineDialog({ routine: r })}>Edit</button>
+            <button type="button" className="shrink-0 cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={() => {
+              if (r.teammate === teammatesState().active && !boardState().page) {
+                runCommand('teammate', true);
+                editRoutine(r.id, 'profile');
+              } else {
+                setPage('schedule');
+                editRoutine(r.id, 'schedule');
+              }
+            }}>Edit</button>
             <button type="button" className="shrink-0 cursor-pointer text-fg-2 underline-offset-2 hover:underline" onClick={() => setRoutineOn(r.id, !r.on)}>{r.on ? 'Turn off' : 'Turn on'}</button>
           </>
         )}

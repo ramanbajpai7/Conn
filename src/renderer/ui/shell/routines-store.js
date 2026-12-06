@@ -18,12 +18,14 @@ const state = {
   data: null,
   // The week on screen, by the time its first day starts at midnight.
   weekStart: null,
+  weekDataStart: null,
   // Until the person moves to another week, the page shows the week the
   // scheduler's clock is in, and follows it across midnight on Saturday.
   weekFollows: true,
   history: { runs: [], more: false, filter: 'all', loading: false, seen: false },
   // { teammate, routine } while the routine dialog is up, else null.
   dialog: null,
+  editor: null,
   // The run open in the sheet beside the calendar: { routine, at, run }.
   picked: null,
   seenMissed: Number(localStorage.getItem(SEEN_KEY)) || 0,
@@ -89,6 +91,7 @@ export async function loadRoutines() {
         if (state.weekFollows && week !== from) { state.weekStart = week; again = true; }
         else if (state.weekStart === null) state.weekStart = week;
         state.data = res;
+        state.weekDataStart = from;
         state.loaded = true;
         changed();
       }
@@ -178,6 +181,17 @@ export function openRoutineDialog({ teammate = null, routine = null, duplicate =
 }
 export function closeRoutineDialog() { state.dialog = null; changed(); }
 
+export function editRoutine(id, surface) {
+  state.editor = { id, surface };
+  changed();
+}
+
+export function closeRoutineEditor(surface) {
+  if (state.editor?.surface !== surface) return;
+  state.editor = null;
+  changed();
+}
+
 // ------------------------------------------------------------ actions
 
 export const routineById = (id) => state.data?.routines?.find((r) => r.id === id) || null;
@@ -190,7 +204,7 @@ export async function runNow(id) {
   const res = await conn().routines.runNow(id).catch((e) => ({ error: e.message }));
   if (res?.error) toast('Could not run it now', res.error);
   else toast(`${r?.name || 'The routine'} is running`, 'It runs in its own chat; the Schedule page keeps the record.');
-  loadRoutines();
+  await loadRoutines();
 }
 
 export async function skipRun(id, at, undo = false) {
@@ -202,7 +216,7 @@ export async function skipRun(id, at, undo = false) {
 export async function setRoutineOn(id, on) {
   const res = await conn().routines.update(id, { on }).catch((e) => ({ error: e.message }));
   if (res?.error) toast(on ? 'Could not turn it on' : 'Could not turn it off', res.error);
-  loadRoutines();
+  await loadRoutines();
 }
 
 export async function removeRoutine(id) {
