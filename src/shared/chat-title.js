@@ -4,6 +4,7 @@ const { typedText } = require('./handoff');
 const { splitTeamMessage } = require('./team-message');
 const { splitRoutine, routineTitle } = require('./routine');
 const { splitInstructions } = require('./teammate');
+const { splitTask } = require('./work-tool');
 
 const PASTE = /<pasted_content\b[^>]*>[\s\S]*?(<\/pasted_content[^>]*>|$)/g;
 const PLACEHOLDER = /\[(Image #\d+|Pasted text #\d+|Attached )[^\]]*\]/g;
@@ -20,6 +21,9 @@ function chatTitle(text) {
   // Dec", or the routine's own name for the one chat every run keeps.
   const run = splitRoutine(splitInstructions(String(text || '')).text).routine;
   if (run) return routineTitle(run);
+  // Project work a teammate started is named by the task's title.
+  const task = splitTask(String(text || '')).task;
+  if (task) return task.title || 'Project work';
   // A teammate's message is named by what was asked, not by its wrapper.
   let raw = typedText(splitTeamMessage(String(text || '')).text);
   const notes = [];

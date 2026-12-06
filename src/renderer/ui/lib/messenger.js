@@ -1,0 +1,152 @@
+/* The messenger view of a teammate's chat (teammates phase 6c, spec sections
+   2 and 3), as pure functions: which rows a transcript draws as a messenger,
+   and the one presence word every surface reads. No JSX, so
+   scripts/messenger-check.mjs can hold the rules.
+
+   A teammate's chat shows the person's messages, the teammate's final
+   message of each turn, quiet lines (a message to a teammate, a routine, a
+   saved skill, project work), cards (ask_person, its own permission requests,
+   a paused team) and failures. Everything else a turn did is hidden from the
+   stream and kept for the Steps sheet on its message. */
+import { actionTool } from '../../../shared/action-tool.js';
+import { workTool, START, STOP } from '../../../shared/work-tool.js';
+import { teamTool } from '../../../shared/team-message.js';
+import { routineTool, CREATE, UPDATE } from '../../../shared/routine-tool.js';
+import { skillTool, SAVE } from '../../../shared/skill-tool.js';
+
+/* What a tool call draws as in the messenger: a line, a card, or nothing. */
+export function toolPlace(name) {
+  if (actionTool(name)) return 'card';
+  const work = workTool(name);
+  if (work === START || work === STOP) return 'line';
+  if (teamTool(name)) return 'line';
+  const routine = routineTool(name);
+  if (routine === CREATE || routine === UPDATE) return 'line';
+  if (skillTool(name) === SAVE) return 'line';
+  return null;
+}
+
+const isTop = (it) => !it.parent;
+const hasText = (it) => it.kind === 'assistant' && typeof it.text === 'string' && it.text.trim();
+
+/* The rows, in order. `items` is the transcript as Items has it once the
+   settled permission marks and the memory calls are taken out (`rest`).
+   `memTurns` maps an item id to its turn's Memory facts, `days` an item id to
+   its day line, as the developer view uses them. Returns { rows, standsFor },
+   where standsFor maps every hidden item id to the id of the row drawn in its
+   place (a jump to a hidden row lands there). */
+export function messengerRows(items, { busy = false, memTurns = null, days = null } = {}) {
+  const rows = [];
+  const standsFor = new Map();
+  const top = (items || []).filter(isTop);
+  // Turns: each starts at a message to the agent; anything before the first
+  // (a handoff row, a resumed chat's head) is a turn of its own.
+  const turns = [];
+  let cur = null;
+  for (const it of top) {
+    if (it.kind === 'user' || !cur) {
+      cur = { items: [] };
+      turns.push(cur);
+    }
+    cur.items.push(it);
+  }
+
+  turns.forEach((turn, n) => {
+    const live = busy && n === turns.length - 1;
+    // The turn's message is its last text; while the turn runs the typing
+    // bubble stands in for it (decision 5 of section 15).
+    const final = live ? null : turn.items.findLast(hasText) || null;
+    const steps = [];
+    const out = [];
+    let memory = null;
+    for (const it of turn.items) {
+      if (memTurns?.get(it.id)) memory = memTurns.get(it.id);
+      if (it.kind === 'user') {
+        const day = days?.get(it.id);
+        if (day) out.push({ kind: 'day', id: `${it.id}:day`, label: day });
+        out.push({ kind: 'person', id: it.id, item: it });
+        continue;
+      }
+      if (it === final) {
+        out.push({ kind: 'bot', id: it.id, item: it, steps });
+        continue;
+      }
+      if (it.kind === 'handoff') { out.push({ kind: 'line', id: it.id, item: it }); continue; }
+      if (it.kind === 'teampause') { out.push({ kind: 'card', id: it.id, item: it }); continue; }
+      if (it.kind === 'perm') {
+        if (!it.decided) { out.push({ kind: 'card', id: it.id, item: it }); continue; }
+        // A Deny changes what the bot can say, so it stays as a quiet line.
+        if (it.decided === 'deny') { out.push({ kind: 'line', id: it.id, item: it }); continue; }
+        steps.push(it);
+        continue;
+      }
+      if (it.kind === 'tool') {
+        const place = toolPlace(it.name);
+        if (place) { out.push({ kind: place, id: it.id, item: it }); continue; }
+      }
+      if (it.kind === 'note' && (it.turnError || it.error)) { out.push({ kind: 'error', id: it.id, item: it }); continue; }
+      steps.push(it);
+    }
+    // A turn with no message (still running, or it only sent a card) keeps
+    // its steps for no row; a hidden item then stands for the turn's head.
+    const head = out.find((r) => r.kind === 'bot') || out.find((r) => r.kind === 'person') || out[0];
+    for (const s of steps) if (head) standsFor.set(s.id, head.id);
+    rows.push(...out);
+    if (memory) rows.push({ kind: 'memory', id: `${memory.id}:memory`, turn: memory });
+  });
+  return { rows, standsFor };
+}
+
+/* The id of the row a jump to `id` should land on: itself when drawn, else
+   the row that stands for it. */
+export function hiddenTarget(plan, id) {
+  if (!plan || !id) return id;
+  if (plan.rows.some((r) => r.id === id)) return id;
+  return plan.standsFor.get(id) || id;
+}
+
+const LIVE_WORK = new Set(['queued', 'starting', 'working', 'waiting']);
+
+/* typing, working or idle (spec section 2). `chat` is { busy, items };
+   `work` the teammate's project work entries; `waitingOn` whether a message
+   it sent a teammate is unanswered. */
+export function presenceOf(chat, { work = [], waitingOn = false } = {}) {
+  if (chat?.busy) {
+    const top = (chat.items || []).filter(isTop);
+    const last = top[top.length - 1];
+    if (last?.kind === 'assistant' && last.streaming) return 'typing';
+    return 'working';
+  }
+  if ((work || []).some((e) => LIVE_WORK.has(e.state))) return 'working';
+  if (waitingOn) return 'working';
+  return 'idle';
+}
+
+export const PRESENCE_WORD = { typing: 'typing…', working: 'working…', idle: '' };
+
+const base = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+const host = (u) => {
+  try { return new URL(String(u)).host || String(u); } catch { return String(u || '').slice(0, 60); }
+};
+
+/* What a teammate asks to do, in plain words for its card's title (spec
+   section 7.1): "run a command", "edit index.html", "fetch example.com".
+   The detail itself (the command, the diff) goes under Details. */
+export function plainAsk(tool, input = {}) {
+  const name = String(tool || '').replace(/^mcp__[^_]+__/, '');
+  switch (name) {
+    case 'Bash': return 'run a command';
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return `edit ${base(input.file_path || input.notebook_path) || 'a file'}`;
+    case 'Write': return `write ${base(input.file_path) || 'a file'}`;
+    case 'Read': return `read ${base(input.file_path) || 'a file'}`;
+    case 'WebFetch': return `fetch ${host(input.url)}`;
+    case 'WebSearch': return 'search the web';
+    default: {
+      if (/^browser_navigate$/.test(name)) return `open ${host(input.url)}`;
+      if (/^browser_/.test(name)) return 'use the browser';
+      if (/^computer_/.test(name)) return 'use its computer';
+      if (/routine/.test(name)) return 'set up a routine';
+      return `use ${name}`;
+    }
+  }
+}

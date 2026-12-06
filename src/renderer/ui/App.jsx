@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-import { ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, PinIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
+import { ArrowLeftIcon, ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, FolderIcon, PinIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
 
 import { AgentPeek } from '@/components/agent-peek';
 import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-elements/conversation';
@@ -94,7 +94,7 @@ import {
 import {
   getTeammatesVersion, openEditor, providerLabel, setActiveTeammate, subscribeTeammates, teammateById, teammatesState,
 } from './shell/teammates-store.js';
-import { getRailVersion, isDone, isPinned, keptChats, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
+import { getRailVersion, isDone, isPinned, keptChats, liveChats, relative, subscribeRail, teammateChats } from './shell/rail-store.js';
 import { chatsOf as recallChatsOf, getRecallVersion, loadChats, openKept, startRecall, subscribeRecall } from './shell/recall-store.js';
 import KeptChat from './shell/KeptChat.jsx';
 import { getTeamVersion, loadTeam, subscribeTeam, teamEntry } from './shell/team-store.js';
@@ -117,6 +117,17 @@ import {
 } from './shell/memory-store.js';
 import { openTab } from './shell/tabs-store';
 import { project as focusedDir } from '../project.js';
+// The messenger (teammates phase 6c).
+import { ActionCard, actionChip } from '@/components/action-card';
+import { WorkLine } from '@/components/work-line';
+import { TypingBubble } from '@/components/typing-bubble';
+import { StepsSheet } from '@/components/steps-sheet';
+import { messengerRows, plainAsk, presenceOf, PRESENCE_WORD, hiddenTarget } from '@/lib/messenger';
+import { actionCard, answerCard, getActionsVersion, loadActions, subscribeActions } from './shell/actions-store.js';
+import { getWorkVersion, loadWork, openWork as openWorkList, subscribeWork, workEntry, delegatedBy } from './shell/work-store.js';
+import { openWork, openWorkLine } from './shell/team-jump.js';
+import { actionTool, idOf as actionIdOf, isRefusal as actionRefused, problems as actionProblems, splitAnswer } from '../../shared/action-tool.js';
+import { splitReport, splitTask, workTool } from '../../shared/work-tool.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -360,6 +371,17 @@ export default function App() {
   useEffect(() => { setActiveTeammate(teammate?.id || null); }, [teammate?.id]);
   // The ledger of teammates' messages, which the lines read their state from.
   useEffect(() => { loadTeam(); }, []);
+  // The messenger's cards and project work (phase 6c).
+  useEffect(() => { loadActions(); loadWork(); }, []);
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
+  // The Steps sheet of a teammate's message, read-only.
+  const [stepsOf, setStepsOf] = useState(null);
+  useEffect(() => {
+    const show = (e) => setStepsOf(e.detail || null);
+    window.addEventListener(OPEN_STEPS, show);
+    return () => window.removeEventListener(OPEN_STEPS, show);
+  }, []);
+  useEffect(() => { setStepsOf(null); }, [agent.activeKey]);
   // The Canvas shows the chat on screen's board, in the folder that chat runs in.
   useEffect(() => { setBoard(agent.project, agent.canvas); }, [agent.project, agent.canvas]);
   const sheet = useSyncExternalStore(subscribeAgents, getSheet, getSheet);
@@ -369,6 +391,13 @@ export default function App() {
   const catalog = useCatalog();
   const project = useProject();
   const { settings, set, reset } = useSettings();
+  // A teammate's chat draws as a messenger unless Settings turned it off.
+  const messenger = !!teammate && settings?.messenger?.on !== false;
+  const view = messenger ? 'messenger' : 'developer';
+  const presence = messenger ? presenceOf({ busy: agent.busy, items: agent.items }, { work: openWorkList(teammate.id) }) : 'idle';
+  // A project chat a teammate started: its header links back (phase 6c).
+  const delegated = !teammate ? delegatedBy({ key: agent.activeKey, head: agent.head }) : null;
+  const delegator = delegated ? teammateById(delegated.teammate) : null;
   const updates = useUpdates();
   const [restartDismissedFor, setRestartDismissedFor] = useState(null);
   const dismissRestart = useCallback(
@@ -902,7 +931,8 @@ export default function App() {
       float={!!float}
       peek={peeking}
       peekLive={agent.busy || working.length > 0}
-      onPeek={() => { setPeekOpen((v) => !v); input.current?.focus(); }} />
+      onPeek={() => { setPeekOpen((v) => !v); input.current?.focus(); }}
+      messenger={messenger} />
   );
 
   // One transcript either way too, drawn in the chat or in the peek.
@@ -919,9 +949,12 @@ export default function App() {
               onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
           </>
         ) : (
-          <Transcript key={agent.activeKey} items={agent.items} agent={agent} who={speaker(teammate, agent.provider)} />
+          <Transcript key={agent.activeKey} items={agent.items} agent={agent} who={speaker(teammate, agent.provider)} view={view} />
         )}
-        {thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
+        {messenger && !empty && <WorkAskCards agent={agent} who={speaker(teammate, agent.provider)} />}
+        {messenger
+          ? agent.busy && <TypingBubble avatar={<TeammateAvatar teammate={teammate} size={20} />} word={PRESENCE_WORD[presence] || 'working…'} />
+          : thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
       </ConversationContent>
       {!empty && <ChatOutline items={agent.items} />}
       {!empty && (
@@ -931,6 +964,7 @@ export default function App() {
           onOpen={(a) => openSheet(a.id)}
           onStopAll={() => working.filter((a) => a.taskId).forEach(agent.stopAgent)} />
       )}
+      {stepsOf && <StepsSheet title={stepsOf.title} items={stepsOf.items} agent={agent} Items={Items} onClose={() => setStepsOf(null)} />}
       {sheetItem && (
         <SubagentSheet
           key={sheetItem.id}
@@ -976,7 +1010,7 @@ export default function App() {
         busy={agent.busy}
         onContinue={() => agent.send(CARRY_ON)} />
 
-      <NextSteps steps={shownSteps} onPick={takeStep} />
+      {!messenger && <NextSteps steps={shownSteps} onPick={takeStep} />}
 
       {float ? createPortal(
         <PortalHost.Provider value={float.ownerDocument.body}>
@@ -1022,8 +1056,23 @@ export default function App() {
           {/* The list's toggle; resting on it with the list put away peeks it. */}
           <SidebarButton />
           {teammate && <Conversations teammate={teammate} agent={agent} />}
+          {delegator && (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-back-to={delegator.id}
+              title={`Open ${delegator.name}'s chat at this work`}
+              className="text-fg-2"
+              onClick={() => {
+                const e = workEntry(delegated.work);
+                if (e) openWorkLine(e);
+                else window.connChat?.open?.(teammateChats(delegator.id)[0] || { teammate: delegator.id });
+              }}>
+              <ArrowLeftIcon />Back to {delegator.name}
+            </Button>
+          )}
         </div>
-        <ChatPill teammate={teammate} agent={agent} where={agent.folderless ? null : folderName(project, agent.project)} />
+        <ChatPill teammate={teammate} agent={agent} where={agent.folderless ? null : folderName(project, agent.project)} presence={messenger ? presence : null} />
         <div className="flex min-w-fit flex-1 basis-0 shrink-0 items-center justify-end gap-1">
           {/* Where the chat overview's button goes while it is folded
               (ChatOverview portals into it), up here rather than over the
@@ -1073,8 +1122,18 @@ const Row = ({ children, ...props }) => <div className="conn-in" {...props}>{chi
 
 const TAIL = 30;
 
-function Transcript({ items, agent, who }) {
-  const total = runs(drawnRows(items)).length;
+/* The rows Transcript windows over: the developer view's runs, or the
+   messenger's rows (phase 6c). Each has the id a jump looks for. */
+function windowRows(items, view, busy) {
+  if (view === 'messenger') {
+    const plan = messengerRows(drawnRows(items), { busy });
+    return { list: plan.rows.map((r) => ({ id: r.id, ids: [r.id] })), plan };
+  }
+  return { list: runs(drawnRows(items)).map((g) => ({ id: g.item?.id, ids: (g.run || [g.item]).map((it) => it?.id) })), plan: null };
+}
+
+function Transcript({ items, agent, who, view = 'developer' }) {
+  const total = windowRows(items, view, agent.busy).list.length;
   const [pinnedStart, setPinnedStart] = useState(null);
   const start = pinnedStart ?? Math.max(0, total - TAIL);
   useEffect(() => { if (pinnedStart === null && total) setPinnedStart(start); }, [pinnedStart, total, start]);
@@ -1086,10 +1145,15 @@ function Transcript({ items, agent, who }) {
   // run index is where the transcript has to start for the row to exist.
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const busyRef = useRef(agent.busy);
+  busyRef.current = agent.busy;
   useEffect(() => {
     const show = (e) => {
-      const all = runs(drawnRows(itemsRef.current));
-      const at = all.findIndex((g) => g.item?.id === e.detail?.id);
+      const { list: all, plan } = windowRows(itemsRef.current, viewRef.current, busyRef.current);
+      const want = hiddenTarget(plan, e.detail?.id);
+      const at = all.findIndex((g) => g.id === want);
       // Only ever earlier: rows already drawn stay drawn.
       if (at >= 0) setPinnedStart((s) => Math.min(s ?? Math.max(0, all.length - TAIL), at));
     };
@@ -1102,9 +1166,12 @@ function Transcript({ items, agent, who }) {
      for a moment. `done` says whether it was found. */
   useEffect(() => {
     const show = (e) => {
-      const { id, selector, done } = e.detail || {};
-      const all = runs(drawnRows(itemsRef.current));
-      const at = all.findIndex((g) => g.item?.id === id || g.run?.some((it) => it.id === id));
+      const { id: asked, selector: wanted, done } = e.detail || {};
+      const { list: all, plan } = windowRows(itemsRef.current, viewRef.current, busyRef.current);
+      // In the messenger a hidden row is found by the row that stands for it.
+      const id = hiddenTarget(plan, asked);
+      const selector = id !== asked ? `[data-row-id="${CSS.escape(id)}"]` : wanted;
+      const at = all.findIndex((g) => g.ids.includes(id));
       if (at >= 0) setPinnedStart((s) => Math.min(s ?? Math.max(0, all.length - TAIL), at));
       let tries = 0;
       const look = () => {
@@ -1175,7 +1242,7 @@ function Transcript({ items, agent, who }) {
           <span className="text-muted-foreground/70">{agent.earlier.toLocaleString('en-US')} earlier</span>
         </Button>
       )}
-      <Items items={items} agent={agent} from={start} fold who={who} />
+      <Items items={items} agent={agent} from={start} fold who={who} view={view} />
     </>
   );
 }
@@ -1185,7 +1252,12 @@ function Transcript({ items, agent, who }) {
    name and face, and a line with the day and time sits between turns that are
    far apart. A subagent's sheet draws its rows without either: it is one
    agent's log, read because you asked to see the working. See lib/turn-fold. */
-export function Items({ items, agent, from = 0, fold = false, who = null }) {
+export function Items({ items, agent, from = 0, fold = false, who = null, view = 'developer' }) {
+  if (view === 'messenger') return <MessengerItems items={items} agent={agent} from={from} who={who} />;
+  return <DeveloperItems items={items} agent={agent} from={from} fold={fold} who={who} />;
+}
+
+function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
   const { marks, rest: drawn } = useMemo(() => attachPerms(items), [items]);
   // remember and update_memory draw no rows: the Memory line after the turn
   // stands for them (see memoryTurns).
@@ -1311,6 +1383,310 @@ export function Items({ items, agent, from = 0, fold = false, who = null }) {
   }
 }
 
+// ------------------------------------------------ the messenger (phase 6c)
+
+/* A teammate's own transcript as a messenger (spec section 3): the person's
+   messages, the teammate's final message of each turn, quiet lines, cards and
+   failures. Everything else stays in the transcript, the mirror and the
+   Steps sheet of the message it led to. */
+function MessengerItems({ items, agent, from = 0, who }) {
+  const { rest: drawn } = useMemo(() => attachPerms(items), [items]);
+  const { rest, memTurns: byLast, ids: allIds } = useMemo(() => memoryTurns(drawn), [drawn]);
+  const days = useMemo(() => daySeparators(rest), [rest]);
+  const plan = useMemo(() => messengerRows(rest, { busy: agent.busy, memTurns: byLast, days }), [rest, agent.busy, byLast, days]);
+  const chat = { session: agent.session, key: agent.activeKey };
+  return plan.rows.slice(from).map((r) => {
+    const body = (() => {
+      switch (r.kind) {
+        case 'day': return <DayLine label={r.label} />;
+        case 'person': return <UserRow item={r.item} agent={agent} />;
+        case 'bot': return <BotMessage item={r.item} steps={r.steps} who={who} agent={agent} />;
+        case 'memory': {
+          const orphans = r.turn.final ? { session: agent.session, key: agent.activeKey, ids: allIds } : null;
+          return <TurnMemory turn={r.turn} teammate={who?.teammate} chat={chat} orphans={orphans} />;
+        }
+        case 'error': return <BotFailedRow item={r.item} agent={agent} who={who} />;
+        case 'card': return <MessengerCard item={r.item} agent={agent} who={who} />;
+        default: return <MessengerLine item={r.item} agent={agent} who={who} />;
+      }
+    })();
+    return (
+      <Row key={r.id} data-row-id={r.id} data-turn={r.kind === 'person' ? r.id : undefined}>{body}</Row>
+    );
+  });
+}
+
+/* A teammate's message: a bubble on the left in a raised neutral, under its
+   face and name. Copy and Steps on hover; Steps opens the turn's working,
+   read-only, in a sheet, and never puts rows back into the stream. */
+function BotMessage({ item, steps, who, agent }) {
+  const [hot, bind] = useMountOnHover();
+  if (isInternalAnswerArtifact(item.text)) return null;
+  const did = (steps || []).some((it) => it.kind === 'tool' || it.kind === 'agent' || it.kind === 'reasoning' || it.kind === 'perm');
+  return (
+    <div data-bot-message={item.id} className="relative flex flex-col gap-1" {...bind}>
+      {who && <TurnHead who={who} at={item.at} />}
+      <Message from="assistant" className="relative w-full max-w-full">
+        {/* Copy and Steps sit beside the bubble, at its foot, where the eye
+            already is. */}
+        <div className="relative w-fit max-w-[85%]">
+          <MessageContent className="w-fit max-w-full rounded-[18px] bg-raised px-4 py-2.5 text-[15px] leading-[1.6]">
+            <MessageResponse>{item.text}</MessageResponse>
+          </MessageContent>
+          {hot && (
+            <span className="absolute bottom-0 left-full ml-1.5 flex items-center gap-0.5 whitespace-nowrap rounded-md bg-sheet animate-in fade-in-0">
+          <CopyButton text={item.text} label="Copy" />
+          {did && (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-steps-open={item.id}
+              title="Show what this reply did"
+              className="h-6 px-2 text-[12px] text-fg-2"
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_STEPS, { detail: { title: `${who?.name || 'Reply'} · steps`, items: steps } }))}>
+              Steps
+            </Button>
+          )}
+            </span>
+          )}
+        </div>
+      </Message>
+    </div>
+  );
+}
+
+const OPEN_STEPS = 'conn:open-steps';
+
+/* A teammate's turn that failed, as one quiet line in the failed tone, with
+   Retry for the latest turn and the whole reason on hover. */
+function BotFailedRow({ item, agent, who }) {
+  const reason = item.turnError?.message || String(item.text || '').replace(/^turn ended:\s*/, '') || 'it broke off';
+  const at = agent.items.findIndex((it) => it.id === item.id);
+  const asked = (it) => it.kind === 'user';
+  const latest = at >= 0 && agent.items.slice(0, at).some(asked) && !agent.items.slice(at + 1).some(asked);
+  const short = reason.split(/(?<=\.)\s/)[0].replace(/\.$/, '').slice(0, 80);
+  return (
+    <MetaLine data-bot-failed role="alert" className="text-failed" title={reason}>
+      <span className="truncate">{who?.name || 'The teammate'} could not reply · {short}</span>
+      {latest && (
+        <button type="button" disabled={agent.busy} className="shrink-0 cursor-pointer text-fg-2 underline-offset-2 hover:underline disabled:opacity-50" onClick={() => agent.retryTurn(item.id)}>Retry</button>
+      )}
+    </MetaLine>
+  );
+}
+
+/* The quiet lines a teammate's chat keeps: messages to teammates, routines,
+   saved skills, project work, a handoff, and a Deny. */
+function MessengerLine({ item, agent, who }) {
+  if (item.kind === 'handoff') return <HandoffRow item={item} who={who} />;
+  if (item.kind === 'perm') {
+    return (
+      <MetaLine data-perm-decided={item.decided} className="text-failed/80">
+        You said no to {plainAsk(item.tool, item.input)}
+      </MetaLine>
+    );
+  }
+  if (item.kind === 'tool' && workTool(item.name)) return <WorkLine item={item} />;
+  return <Item item={item} agent={agent} who={who} />;
+}
+
+/* The cards: ask_person, the teammate's own permission requests in plain
+   words, a plan, a question, a paused team. */
+function MessengerCard({ item, agent, who }) {
+  if (item.kind === 'teampause') return <TeamPauseCard item={item} agent={agent} />;
+  if (item.kind === 'tool' && actionTool(item.name)) return <ActionCardRow item={item} agent={agent} who={who} />;
+  if (item.kind === 'perm') return <PermActionCard item={item} agent={agent} who={who} />;
+  return <Item item={item} agent={agent} who={who} />;
+}
+
+/* ask_person's card. The tool call is the anchor: its input is the card, its
+   result carries the id; the store says what state it is in. Without a store
+   entry the chat is read for a <conn-answer> with that id. */
+function ActionCardRow({ item, agent, who }) {
+  useSyncExternalStore(subscribeActions, getActionsVersion, getActionsVersion);
+  useEffect(() => { loadActions(); }, []);
+  const out = toolText(item.output);
+  const id = actionIdOf(out);
+  const refused = item.state === 'output-error' || actionRefused(out);
+  if (refused) {
+    const why = out.replace(/^error:\s*/, '').replace(/^Not shown:\s*/, '');
+    return <MetaLine data-action-refused className="text-failed" title={why}>Could not ask you · {why.split(/(?<=\.)\s/)[0]}</MetaLine>;
+  }
+  if (!id) return null;
+  const stored = actionCard(id);
+  const { card } = stored ? { card: stored } : actionProblems(item.input || {});
+  if (!card) return null;
+  let state = stored?.state || 'open';
+  let answer = stored?.answer || null;
+  if (!stored) {
+    const back = agent.items.find((it) => it.kind === 'user' && splitAnswer(splitInstructions(it.text || '').text).answer?.id === id);
+    if (back) {
+      const body = splitAnswer(splitInstructions(back.text).text).text;
+      state = /^Dismissed/.test(body) ? 'dismissed' : 'answered';
+      answer = { labels: [body.replace(/^Chose:\s*/, '').split('\n')[0]], other: '' };
+    }
+  }
+  const answer$ = (a) => answerCard(id, a, 'chat');
+  return (
+    <ActionCard
+      id={id}
+      heading={`${who?.name || 'Your teammate'} asks`}
+      title={card.title}
+      text={card.text}
+      kind={card.kind}
+      options={card.options}
+      other={card.other}
+      state={state}
+      answer={answer}
+      onAnswer={answer$}
+      onDismiss={() => answer$({ dismissed: true })} />
+  );
+}
+
+/* The teammate's own request to run something, as a card in plain words:
+   "Ada wants to run a command", the detail under Details. A plan is "Ada has
+   a plan" with the plan open; a question draws in the same frame. */
+function PermActionCard({ item, agent, who }) {
+  const name = who?.name || 'Your teammate';
+  const decide = (v, input) => agent.decide(item.id, v, input);
+  if (item.tool === 'AskUserQuestion') {
+    return (
+      <div data-perm-card={item.id} role="group" aria-labelledby={permTitleId(item.id)}>
+        <QuestionCard
+          titleId={permTitleId(item.id)}
+          name={name}
+          input={item.input}
+          onAnswer={(reply) => decide('allow', withAnswers(item.input, reply))}
+          onSkip={() => decide('deny')} />
+      </div>
+    );
+  }
+  const label = toolLabel(item.tool);
+  const plan = label === 'ExitPlanMode';
+  const preview = plan ? null : permPreview(label, item.input || {}, { rowShown: false });
+  const details = plan
+    ? <MessageResponse className="text-[13px]">{String(item.input?.plan || '')}</MessageResponse>
+    : preview ? <PermPreview preview={preview} /> : null;
+  return (
+    <div
+      data-perm-card={item.id}
+      onKeyDown={(e) => {
+        const verdict = PERM_KEYS[e.key.toLowerCase()];
+        if (!verdict || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        if (plan && verdict === 'always') return;
+        e.preventDefault();
+        decide(verdict);
+      }}>
+      <ActionCard
+        id={item.id}
+        heading={`${name} needs you`}
+        title={plan ? `${name} has a plan` : `${name} wants to ${plainAsk(item.tool, item.input)}`}
+        text={item.reason || ''}
+        details={details}
+        detailsOpen={plan}
+        detailsLabel={plan ? 'The plan' : 'Details'}>
+        {plan ? (
+          <>
+            <Button size="sm" className={actionChip(true)} data-perm-allow={item.id} onClick={() => decide('allow')}>Go ahead<KeyHint>y</KeyHint></Button>
+            <Button size="sm" variant="outline" className={actionChip(false)} onClick={() => decide('deny')}>Keep planning<KeyHint>n</KeyHint></Button>
+          </>
+        ) : (
+          <>
+            <Button size="sm" className={actionChip(true)} data-perm-allow={item.id} aria-keyshortcuts="y" onClick={() => decide('allow')}>Allow<KeyHint>y</KeyHint></Button>
+            <Button size="sm" variant="outline" className={actionChip(false)} aria-keyshortcuts="a" onClick={() => decide('always')}>Always<KeyHint>a</KeyHint></Button>
+            <Button size="sm" variant="outline" className={actionChip(false)} aria-keyshortcuts="n" onClick={() => decide('deny')}>Deny<KeyHint>n</KeyHint></Button>
+          </>
+        )}
+      </ActionCard>
+    </div>
+  );
+}
+
+/* A project session a teammate started needs the person (spec section 7.2):
+   its card, relayed into the teammate's chat. Allow and Deny answer the
+   project chat's own card; Always is left to the project chat. */
+function WorkAskCards({ agent, who }) {
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
+  useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
+  if (!who?.teammate) return null;
+  // The window's chats as it publishes them, each with its open asks.
+  const asks = liveChats().filter((c) => c.delegatedBy === who.teammate && c.asks?.length)
+    .flatMap((c) => c.asks.filter((a) => a.kind === 'permission' || a.kind === 'question').map((a) => ({ ...a, chat: c })));
+  if (!asks.length) return null;
+  return asks.map((a) => {
+    const e = workEntry(a.chat.workId) || null;
+    const where = e?.project?.name || folderName({}, a.chat.project) || 'A project';
+    const title = e?.title || a.chat.title;
+    return (
+      <Row key={`${a.chat.key}:${a.id}`}>
+        <ActionCard
+          id={a.id}
+          data-work-ask={a.id}
+          heading={`${where} needs you · ${title}`}
+          title={a.line}>
+          <Button size="sm" className={actionChip(true)} onClick={() => agent.decide(a.id, 'allow', undefined, a.chat.key)}>Allow</Button>
+          <Button size="sm" variant="outline" className={actionChip(false)} onClick={() => agent.decide(a.id, 'deny', undefined, a.chat.key)}>Deny</Button>
+          <Button size="sm" variant="ghost" className="h-8 text-fg-2" onClick={() => (e ? openWork(e) : agent.open({ key: a.chat.key }))}>Open in {where} ›</Button>
+        </ActionCard>
+      </Row>
+    );
+  });
+}
+
+/* The person's answer to a card, as their own small bubble quoting the card,
+   with no Edit or Retry: the card was the place to choose. */
+function AnswerRow({ answer, text }) {
+  return (
+    <div data-answer-row={answer.id} className="mt-2 flex justify-end">
+      <div className="max-w-[75%] rounded-[18px] bg-tm px-4 py-2 text-on-tm">
+        <div className="truncate text-[12px] opacity-75">↩ {answer.title}</div>
+        <div className="whitespace-pre-wrap text-[15px] leading-[1.5]">{text}</div>
+      </div>
+    </div>
+  );
+}
+
+/* The task a teammate handed a project chat: not something the person typed,
+   so a line with the task folded under it, never a bubble. */
+function WorkTaskRow({ task, text }) {
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
+  const [open, setOpen] = useState(false);
+  const mate = teammateById(workEntry(task.id)?.teammate);
+  return (
+    <div data-work-task={task.id} className="mt-2 flex flex-col gap-1.5">
+      <MetaLine>
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 hover:bg-hover hover:text-fg-2">
+          {mate && <TeammateAvatar teammate={mate} size={16} />}
+          <span className="truncate">From <span className="font-medium text-fg-2">{task.from}</span> · {task.title}</span>
+          <ChevronRightIcon className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+        </button>
+      </MetaLine>
+      {open && <div className="whitespace-pre-wrap rounded-[14px] border border-line bg-raised px-4 py-2.5 text-[13px] text-fg-2">{text}</div>}
+    </div>
+  );
+}
+
+/* A piece of work came back: a quiet line in the teammate's chat, never a
+   bubble. The teammate's own message after it is what the person reads. */
+function WorkReportRow({ report }) {
+  useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
+  const e = workEntry(report.id);
+  return (
+    <div data-work-report={report.id} data-work-state={report.state}>
+      <MetaLine className={report.state === 'done' ? undefined : 'text-failed/80'}>
+        <button type="button" disabled={!e} onClick={() => openWork(e)} className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 hover:bg-hover hover:text-fg-2 disabled:cursor-default">
+          <FolderIcon className="size-3.5 shrink-0" />
+          <span className="truncate">
+            {report.state === 'done' ? 'Work back from ' : report.state === 'stopped' ? 'Work stopped in ' : 'Work failed in '}
+            <span className="font-medium text-fg-2">{report.project}</span> · {report.title}
+          </span>
+          <span aria-hidden="true">›</span>
+        </button>
+      </MetaLine>
+    </div>
+  );
+}
+
 // Between two turns more than an hour apart: when the next one was said.
 function DayLine({ label }) {
   return <MetaLine data-day-line role="separator" aria-label={label} rules className="pt-3 tabular-nums">{label}</MetaLine>;
@@ -1368,7 +1744,7 @@ function folderName(project, dir) {
    messenger heads one. A teammate's pill opens its editor, since that is what
    the name stands for; a project chat's names the chat and the agent it runs
    on. The turn's clock rides inside it while a turn runs. */
-function ChatPill({ teammate, agent, where }) {
+function ChatPill({ teammate, agent, where, presence = null }) {
   const body = (
     <>
       {teammate
@@ -1376,9 +1752,18 @@ function ChatPill({ teammate, agent, where }) {
         : <ProviderTile provider={agent.provider} />}
       <span className="truncate font-medium">{teammate ? teammate.name : agent.title}</span>
       {where && <span className="shrink-0 text-fg-3">· {where}</span>}
-      {agent.busy && <TurnClock since={agent.startedAt} className="ml-1" />}
+      {/* A teammate in the messenger shows typing… or working…, no clock. */}
+      {presence !== null
+        ? presence !== 'idle' && (
+          <span data-presence={presence} className="flex shrink-0 items-center gap-1 text-fg-3">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-working" />{PRESENCE_WORD[presence]}
+          </span>
+        )
+        : agent.busy && <TurnClock since={agent.startedAt} className="ml-1" />}
+      {/* A project chat a teammate's work is running in says for whom. */}
+      {agent.busy && agent.workTurn && <span data-slot="work-turn" className="shrink-0 text-fg-3">· for {agent.workTurn.name || 'a teammate'}</span>}
       {/* A turn a teammate's message started says whose it is. */}
-      {agent.busy && agent.teamTurn && agent.teamTurn.kind !== 'reply' && (
+      {agent.busy && agent.teamTurn && agent.teamTurn.kind !== 'reply' && agent.teamTurn.kind !== 'work' && (
         <span data-slot="team-turn" className="shrink-0 text-fg-3">· for {agent.teamTurn.terminal ? 'a terminal agent' : agent.teamTurn.from}</span>
       )}
       {/* A routine run says so beside its clock. */}
@@ -1525,6 +1910,14 @@ function UserRow({ item, agent }) {
   // Edit and no Retry; the run's line with the prompt folded under it.
   const run = splitRoutine(split.text);
   if (run.routine) return <RoutineRow item={item} run={run.routine} text={run.text} instructions={split.instructions} />;
+  // The messenger's blocks (phase 6c): the person's answer to a card, a task
+  // a teammate handed this project chat, and work coming back to a teammate.
+  const answered = splitAnswer(split.text);
+  if (answered.answer) return <AnswerRow answer={answered.answer} text={answered.text} />;
+  const task = splitTask(split.text);
+  if (task.task) return <WorkTaskRow task={task.task} text={task.text} />;
+  const report = splitReport(split.text);
+  if (report.report) return <WorkReportRow report={report.report} />;
   return <TypedRow item={item} agent={agent} split={split} />;
 }
 

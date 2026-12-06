@@ -18,6 +18,8 @@ const routineTool = require('../src/shared/routine-tool');
 const memoryTool = require('../src/shared/memory-tool');
 const recallTool = require('../src/shared/recall-tool');
 const skillTool = require('../src/shared/skill-tool');
+const actionTool = require('../src/shared/action-tool');
+const workTool = require('../src/shared/work-tool');
 
 // The app starts this server for a teammate's chat with CONN_COMPUTER set when
 // that teammate has a computer Docker can run. Only then are its tools listed.
@@ -49,6 +51,13 @@ const recallNote = recall ? String(process.env.CONN_RECALL_NOTE || '').trim() : 
 const skills = process.env.CONN_SKILLS === '1' && !!process.env.CONN_CHAT;
 const skillsSave = skills && process.env.CONN_SKILLS_SAVE !== '0';
 const skillsNote = skills ? String(process.env.CONN_SKILLS_NOTE || '').trim() : '';
+// The messenger (phase 6c): ask_person for a teammate's chat with the
+// messenger on (CONN_ACTIONS), the project work tools for one that has
+// projects (CONN_WORK). The notes come with them; neither is for a shell.
+const actions = process.env.CONN_ACTIONS === '1' && !!process.env.CONN_CHAT;
+const actionsNote = actions ? String(process.env.CONN_ACTIONS_NOTE || '').trim() : '';
+const work = process.env.CONN_WORK === '1' && !!process.env.CONN_CHAT;
+const workNote = actions ? String(process.env.CONN_WORK_NOTE || '').trim() : '';
 
 /* The flags that hand the claude CLI permission rules, hooks, or the skills
    and agents that declare hooks, none of which is in a settings file the
@@ -131,6 +140,8 @@ const server = new McpServer(
     ...(memoryNote ? [memoryNote] : []),
     ...(recallNote ? [recallNote] : []),
     ...(skillsNote ? [skillsNote] : []),
+    ...(actionsNote ? [actionsNote] : []),
+    ...(workNote ? [workNote] : []),
   ].join(' ') },
 );
 
@@ -258,6 +269,24 @@ if (recall) {
     });
   }
 }
+
+// A card for the person, and project work, as the calling chat's teammate.
+// A refusal says why, as on every other path.
+const own = (names, refuse) => {
+  for (const [name, description, schemaOf] of names) {
+    server.registerTool(name, { description, inputSchema: schemaOf(z) }, async (a, extra) => {
+      try {
+        const id = extra?._meta?.['claudecode/toolUseId'];
+        const { result } = await call(name, { ...(a || {}), ...(typeof id === 'string' && { __toolUseId: id }) }, extra?.signal);
+        return { content: [{ type: 'text', text: String(result ?? '') }] };
+      } catch (e) {
+        return { content: [{ type: 'text', text: refuse(String(e?.message || e)) }], isError: true };
+      }
+    });
+  }
+};
+if (actions) own([[actionTool.NAME, actionTool.DESCRIPTION, actionTool.schema]], (said) => (actionTool.isRefusal(said) ? said : actionTool.notShown(said)));
+if (work) own(workTool.NAMES.map((n) => [n, workTool.DESCRIPTIONS[n], (zz) => workTool.schema(n, zz)]), (said) => said);
 
 // A client lists the tools only once it has said it is initialized, so the
 // batch is gone before Claude Code looks.

@@ -130,6 +130,9 @@ function createTeamMessages({
   teammates, settings, setMessaging = () => {}, relay, file, now = Date.now,
   teammateOf = () => null, sessionOf = () => null, dirOf = () => null, modeOf = () => 'ask',
   elsewhere = async () => [], emit = () => {}, isAlive = alive,
+  // Project work (phase 6c): whether work started while answering a request
+  // is still out, and which request a work report's turn answers.
+  workOwedFor = () => false, workRequestOf = () => null,
 } = {}) {
   let ledger = readLedger(file, now());
   // Ours to settle no longer: their window is gone, and its queues with it.
@@ -181,6 +184,7 @@ function createTeamMessages({
   // Anything still out on behalf of a request: a message sent while working
   // on it, or the reply to one, not yet answered, removed or failed.
   function open(requestId) {
+    if (workOwedFor(requestId)) return true;
     return ledger.some((e) => OPEN.has(e.state) && (
       (e.kind === 'request' && e.parent === requestId)
       || (e.kind === 'reply' && byId(e.parent)?.parent === requestId)));
@@ -370,7 +374,21 @@ function createTeamMessages({
        handles the last of it. */
     turnEnded({ chat, id, text = '', failed = false, stopped = false, error = '' } = {}) {
       const e = byId(id);
-      if (!e) return;
+      if (!e) {
+        // A project work report's turn (phase 6c): if the work was started
+        // while answering a teammate's request, this turn may be the one
+        // whose words go back, once nothing else is out.
+        const r = byId(workRequestOf(id));
+        if (!r || !OPEN.has(r.state)) return;
+        held.set(r.id, { text: replyBody({ name: r.to.label, text, failed, stopped, error }), turn: null });
+        if (open(r.id)) {
+          r.held = true;
+          changed(r);
+          return;
+        }
+        answer(r);
+        return;
+      }
       e.to = { ...e.to, session: e.to.session || sessionOf(chat) };
       let r = e;
       if (e.kind === 'reply') {
@@ -429,6 +447,17 @@ function createTeamMessages({
 
     // A chat this window closed or deleted: nothing runs in it any more.
     forgetChat(chat) { origins.delete(chat); },
+
+    /* A project work report's turn (phase 6c) runs at the chain and depth of
+       the turn that started the work, as a reply does. */
+    adopt(chat, origin) {
+      if (!chat || !origin) return;
+      origins.set(chat, {
+        chain: origin.chain || newChain(), depth: origin.depth || 0, request: origin.request || null, ...(origin.routine && { routine: origin.routine }),
+      });
+    },
+    // A held reply whose last work came back with nothing to say.
+    settleWork(requestId) { settle(requestId); },
 
     /* Whether work a chat handed to teammates is still out: a message it
        sent not yet answered, or a reply to it not yet handled. A routine run

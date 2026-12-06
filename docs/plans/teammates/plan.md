@@ -39,7 +39,7 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 5b | Recall: full history kept, searched locally, sessions kept small | Merged (PR #118, 2026-12-06) | `specs/05b-recall.md`, `research/` |
 | 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | Merged (PR #120, 2026-12-06) | `specs/06-conn-skills.md` |
 | 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Pass 2 (Home) merged (PR #121); Profile next, after 6c | `docs/plans/ui-pass/` |
-| 6c | Teammate messenger: plain messages, action cards, project work handed to project sessions | In progress | `specs/07-messenger.md` |
+| 6c | Teammate messenger: plain messages, action cards, project work handed to project sessions | In review | `specs/07-messenger.md` |
 | 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | Not started | |
 | 8 | Bot mode: teammates use only Conn's tools, apps and skills, not the CLI's own | Not started | |
 | 9 | Marketplace: Conn apps, skills, plugins and bot templates | Not started | |
@@ -252,6 +252,33 @@ Plan; deleting a teammate deletes the skills it made; teammates only):
   `scripts/skills-check.mjs` (28); `browser-cost-check --static` measures the skills' cost.
   Deviations are in the spec's section 15.
 - Not done yet: driving it in the app (spec section 13).
+
+## Phase 6c: the teammate messenger
+
+Notes from the implementer (2026-12-06, branch `feat/teammate-messenger`), built to
+`specs/07-messenger.md` with the owner's decisions in its sections 14 and 15:
+- Shared: `conn-block.js` (the `<conn-…>` block shape), `action-tool.js` (`ask_person`, its
+  checks, the `<conn-answer>` block, the messenger note), `work-tool.js` (start, status and stop
+  project work, `<conn-work-task>` and `<conn-work>`, the projects note). `teammate.js` keeps a
+  teammate's `projects`; `chat-title.js` names a work chat by its task.
+- Main: `actions.js` (the cards ledger, answers relayed into the chat), `delegations.js` (the work
+  ledger: queue, per-bot and hourly limits, follow-ups, stop, reports with only the files a
+  successful write changed, owed reports retried, and work a reload stopped taken up again in its
+  own session), `chat-delegations.js` (which saved chat a teammate started). Wired in `index.js`,
+  `agent.js`, `mcp/server.js`, the bridge, `modes.decide` (start and stop refused in Plan), ACP
+  `OWN_NAME`, `conn work`, and Settings (`work`, `messenger`).
+- Window: `lib/messenger.js` (rows, presence, plain asks), `ActionCard`, `WorkLine`, the typing
+  bubble, the Steps sheet, the messenger branch of `Items` with the bot's own permission cards and
+  the relayed project asks, the answer, task and report rows, Back to Ada, the pill's presence and
+  "for Ada"; the composer footer and next steps hidden there. `actions-store.js`, `work-store.js`;
+  teammate status reads cards, work and presence; Home answers cards and project asks in place and
+  shows the work on the card; the rail badges delegated chats and counts cards in Needs you; the
+  editor's Projects section; Settings › Teammates › Messenger and project work.
+- Driven in the app through spec section 13, steps 1 to 16 (evidence in
+  `/tmp/verify-evidence/6c/`, not committed).
+- Not done: chat export lines, palette entries, the Session size item in the chat's overflow
+  menu, `scripts/messenger-check.mjs`, and the Profile's Work section. Not driven: codex and ACP
+  agents, the phone, two windows.
 
 ## Phase 6: apps, vault and approval rules
 

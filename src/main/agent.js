@@ -10,6 +10,8 @@ const { browserTools, toolContent, planBatch, runBatch, batchContent, INSTRUCTIO
 const threadTool = require('../shared/thread-tool');
 const teamTool = require('../shared/team-message');
 const routineTools = require('../shared/routine-tool');
+const actionTools = require('../shared/action-tool');
+const workTools = require('../shared/work-tool');
 const memoryTools = require('../shared/memory-tool');
 const recallTools = require('../shared/recall-tool');
 const skillTools = require('../shared/skill-tool');
@@ -29,7 +31,7 @@ const OWNER_WAIT = 400;
 const { COMPACT_PROMPT } = require('../shared/context-policy');
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, skills, plugins }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, memory, recall, skills, plugins, actions, work }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -83,6 +85,10 @@ class AgentSession extends EventEmitter {
     // Whether Conn keeps the teammate's history (phase 5b), so it is offered
     // search_history, read_history and work.
     this.recall = recall === true;
+    // The messenger (phase 6c): ask_person while the messenger is on for a
+    // teammate's chat, the project work tools while it has projects.
+    this.actions = actions === true;
+    this.work = work === true;
     this.plugins = Array.isArray(plugins) ? plugins.filter((p) => p?.type === 'local' && p.path) : [];
     // Skills switched off and project servers rejected, in the shape the CLI's
     // own settings use. catalog.js works these out; see sessionSettings there.
@@ -317,6 +323,26 @@ class AgentSession extends EventEmitter {
         }
       },
     })) : [];
+    // The messenger (phase 6c). The call's id rides along so the card can be
+    // found again from the transcript. Both are always loaded: the notes tell
+    // the teammate to use them, and searching for them first costs a call.
+    const own = (name, description, schemaOf, refuse, alwaysLoad) => ({
+      name,
+      description,
+      schema: schemaOf(z),
+      alwaysLoad,
+      handler: async (args, extra) => {
+        const actor = await this.#actorFor(extra);
+        try {
+          const { result } = await this.invoke(name, args, actor, { report: true, toolUseId: extra?._meta?.['claudecode/toolUseId'] || null });
+          return { content: [{ type: 'text', text: String(result?.text ?? '') }], ...(result?.isError && { isError: true }) };
+        } catch (e) {
+          return { content: [{ type: 'text', text: refuse(e.message) }], isError: true };
+        }
+      },
+    });
+    const actions = this.actions ? [own(actionTools.NAME, actionTools.DESCRIPTION, actionTools.schema, actionTools.notShown, true)] : [];
+    const work = this.work ? workTools.NAMES.map((name) => own(name, workTools.DESCRIPTIONS[name], (zz) => workTools.schema(name, zz), workTools.notStarted, name === workTools.START)) : [];
     return [...table.map((t) => ({
       name: t.name,
       description: t.description,
@@ -332,7 +358,7 @@ class AgentSession extends EventEmitter {
         const { result, caused } = await this.invoke(route, mapped, actor, { report: true });
         return toolContent(t, result, fs.readFileSync, { args, caused });
       },
-    })), thread, ...computer, ...team, ...routines, ...memory, ...skills, ...recall];
+    })), thread, ...computer, ...team, ...routines, ...memory, ...skills, ...recall, ...actions, ...work];
   }
 
   // The CLI asked about the batch as a whole, and decide() let it through

@@ -10,7 +10,8 @@
    The checks are shared/teammate.js's, run here as you type once you have
    tried to save, and again by main, which has the last word. */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { FolderIcon, InfoIcon } from 'lucide-react';
+import { FolderIcon, InfoIcon, PlusIcon, XIcon } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -29,7 +30,7 @@ import { MODES } from '@/components/composer';
 import { MarkGlyph, TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import {
-  COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, ROLE_MAX, clip, colorOf, markOf, problems,
+  COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, PROJECTS_MAX, ROLE_MAX, clip, colorOf, markOf, problems,
 } from '../../../shared/teammate.js';
 import {
   closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
@@ -69,6 +70,8 @@ function blank() {
     review: true,
     // Keep history (phase 5b): Conn's own copy of its chats, on by default.
     history: true,
+    // Projects it may hand work to (phase 6c).
+    projects: [],
   };
 }
 
@@ -161,6 +164,7 @@ function EditorDialog({ editing }) {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead,
       memory: form.memory !== false, review: form.review !== false, history: form.history !== false,
+      projects: (form.projects || []).map(({ dir, name, provider }) => ({ dir, name, ...(provider ? { provider } : {}) })),
       // Docker being away today does not take the computer off a teammate
       // that had one; only the switch does.
       computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
@@ -385,6 +389,8 @@ function EditorDialog({ editing }) {
                 onChange={(e) => set('instructions')(clip(e.target.value, INSTRUCTIONS_MAX))} />
             </Field>
 
+            <ProjectsField form={form} set={set} others={others} home={home} providers={catalog.providers} error={errors.projects} />
+
             {editing && <SkillsRow editing={editing} />}
 
             {/* The switches, one card of rows, each switch on the right as in
@@ -561,5 +567,96 @@ function MemoryRow({ form, set, editing }) {
         line="Conn's own searchable copy of every chat."
         more="Nothing is lost when an agent cleans up its own history. Off stops new copies; what is kept stays until you delete it." />
     </div>
+  );
+}
+
+/* Projects (teammates phase 6c, spec section 9): the folders this teammate
+   may start project sessions in. Each is named for what the teammate calls
+   it; a project runs on the teammate's agent unless one is picked for it. */
+const SAME = '__same__';
+const lastSeg = (dir) => String(dir || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || dir;
+
+function ProjectsField({ form, set, others, home, providers, error }) {
+  const list = form.projects || [];
+  const full = list.length >= PROJECTS_MAX;
+  const have = new Set(list.map((p) => p.dir));
+  const add = (dir) => {
+    if (!dir || have.has(dir) || full) return;
+    let name = lastSeg(dir);
+    for (let n = 2; list.some((p) => p.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${lastSeg(dir)} ${n}`;
+    set('projects')([...list, { dir, name }]);
+  };
+  const edit = (i, patch) => set('projects')(list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  const drop = (i) => set('projects')(list.filter((_, j) => j !== i));
+  const choose = async () => {
+    const dir = await window.conn.teammates.pickFolder(undefined).catch(() => null);
+    if (dir) add(dir);
+  };
+  // Its own folder first, then each teammate's, each once.
+  const theirs = [{ id: 'self', name: form.name.trim() || 'Its', dir: form.dir }, ...(others || [])]
+    .filter((t, i, all) => t.dir && !have.has(t.dir) && all.findIndex((x) => x.dir === t.dir) === i);
+  const recents = [...new Set([...(project.projects || []).map((p) => p.dir || p), ...(project.recents || []).map((r) => r.dir || r)])]
+    .filter((d) => typeof d === 'string' && d && !have.has(d) && !theirs.some((t) => t.dir === d)).slice(0, 6);
+  const runsOn = form.provider;
+  return (
+    <Field data-invalid={!!error || undefined} className="gap-1.5">
+      <FieldLabel>Projects</FieldLabel>
+      <p className="-mt-1 text-[12px] text-fg-3">Folders it can start work in. The work runs as a project chat you can open.</p>
+      <div data-slot="teammate-projects" className="flex flex-col gap-1.5">
+        {list.map((p, i) => (
+          <div key={p.dir} data-project={p.name} className="flex items-center gap-2 rounded-md border border-line px-2 py-1">
+            <FolderIcon className="size-3.5 shrink-0 text-fg-3" />
+            <Input
+              aria-label="Project name"
+              value={p.name}
+              maxLength={40}
+              onChange={(e) => edit(i, { name: e.target.value })}
+              className="h-7 w-32 shrink-0 border-none px-1 text-[13px] shadow-none" />
+            <span title={p.dir} className="min-w-0 flex-1 truncate text-[12px] text-fg-3">{shortDir(p.dir, home)}</span>
+            <Select value={p.provider || SAME} onValueChange={(v) => edit(i, { provider: v === SAME ? undefined : v })}>
+              <SelectTrigger size="sm" aria-label="Runs on" data-slot="project-runs-on" className="h-7 w-auto shrink-0 text-[12px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value={SAME}>Same as {form.name.trim() || 'teammate'}</SelectItem>
+                  {(providers || []).filter((x) => x.installed && x.id !== runsOn).map((x) => (
+                    <SelectItem key={x.id} value={x.id}>Runs on {providerLabel(x.id)}</SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" aria-label={`Remove ${p.name}`} onClick={() => drop(i)}>
+              <XIcon />
+            </Button>
+          </div>
+        ))}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="outline" size="sm" className="self-start" disabled={full} data-slot="teammate-add-project">
+              <PlusIcon />
+              {full ? `${PROJECTS_MAX} projects at most` : 'Add project'}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-w-[360px]">
+            {theirs.length > 0 && <DropdownMenuLabel className="text-[11.5px] text-fg-3">Teammates' folders</DropdownMenuLabel>}
+            {theirs.map((t) => (
+              <DropdownMenuItem key={t.id} onSelect={() => add(t.dir)}>
+                <FolderIcon />
+                <span className="truncate">{lastSeg(t.dir)} ({t.name}'s folder)</span>
+              </DropdownMenuItem>
+            ))}
+            {recents.length > 0 && <DropdownMenuLabel className="text-[11.5px] text-fg-3">Recent</DropdownMenuLabel>}
+            {recents.map((d) => (
+              <DropdownMenuItem key={d} onSelect={() => add(d)} title={d}>
+                <FolderIcon />
+                <span className="truncate">{lastSeg(d)}</span>
+              </DropdownMenuItem>
+            ))}
+            {(theirs.length > 0 || recents.length > 0) && <DropdownMenuSeparator />}
+            <DropdownMenuItem onSelect={choose} data-slot="teammate-project-choose">Choose a folder…</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {error && <FieldError className="text-[12px]">{error}</FieldError>}
+    </Field>
   );
 }

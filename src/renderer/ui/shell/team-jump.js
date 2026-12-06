@@ -15,6 +15,8 @@ import { splitRoutine } from '../../../shared/routine.js';
 import { splitInstructions } from '../../../shared/teammate.js';
 import { toolText } from '@/lib/tools';
 import { idsOf as memoryIdsOf } from '../../../shared/memory-tool.js';
+import { idOf as workIdOf, splitTask, workTool, START } from '../../../shared/work-tool.js';
+import { idOf as actionIdOf } from '../../../shared/action-tool.js';
 
 // Heard by the transcript: draw back to `id` if it is above the rows on
 // screen, scroll `selector` into view, and say through `done` whether it was
@@ -140,4 +142,40 @@ export function openHistoryHit(hit, teammate) {
     const sent = items.filter((it) => it.kind === 'user' && !it.parent && !it.carried);
     return sent[(hit.turn || 1) - 1]?.id || sent.at(-1)?.id || null;
   }, (id) => `[data-turn="${CSS.escape(id)}"], #row-${CSS.escape(id)}`);
+}
+
+/* Project work (teammates phase 6c). The work line in a teammate's chat opens
+   the project chat at the task's turn; Back to Ada in that project chat opens
+   the teammate's chat at the work line. */
+const workTaskOf = (it) => it?.work?.id
+  || (it?.kind === 'user' && it.text ? splitTask(it.text).task?.id : null)
+  || null;
+
+export function openWork(entry) {
+  if (!entry) return undefined;
+  if (entry.chatGone || entry.state === 'removed') {
+    toast('That chat was deleted', 'Ask the teammate to start new work.');
+    return undefined;
+  }
+  const side = { chat: entry.chat, session: entry.session, dir: entry.project?.dir, label: entry.title };
+  return jump(side, (items) => items.find((it) => it.kind === 'user' && workTaskOf(it) === entry.id)?.id || null,
+    () => `[data-work-task="${CSS.escape(entry.id)}"]`);
+}
+
+export function openWorkLine(entry) {
+  if (!entry) return undefined;
+  const mate = teammateById(entry.teammate);
+  const side = { chat: entry.from?.chat, session: entry.from?.session, teammate: entry.teammate, dir: mate?.dir, label: mate?.name };
+  return jump(side, (items) => items.find((it) => it.kind === 'tool' && workTool(it.name) === START && workIdOf(toolText(it.output)) === entry.id)?.id || null,
+    () => `[data-work-line="${CSS.escape(entry.id)}"]`);
+}
+
+/* An ask_person card (phase 6c), from Home or a notification: the teammate's
+   chat at the card. */
+export function openCard(card) {
+  if (!card) return undefined;
+  const mate = teammateById(card.teammate);
+  const side = { chat: card.chat, session: card.session, teammate: card.teammate, dir: mate?.dir, label: mate?.name };
+  return jump(side, (items) => items.find((it) => it.kind === 'tool' && (it.id === card.toolUseId || actionIdOf(toolText(it.output)) === card.id))?.id || null,
+    () => `[data-action-card="${CSS.escape(card.id)}"]`);
 }

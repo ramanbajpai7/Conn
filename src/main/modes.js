@@ -8,6 +8,8 @@ const { routineTool, LIST: LIST_ROUTINES } = require('../shared/routine-tool');
 const { memoryTool } = require('../shared/memory-tool');
 const { skillTool, SAVE: SAVE_SKILL } = require('../shared/skill-tool');
 const { recallTool } = require('../shared/recall-tool');
+const { actionTool } = require('../shared/action-tool');
+const { workTool, STATUS: WORK_STATUS } = require('../shared/work-tool');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -175,6 +177,15 @@ function decide(mode, tool, input) {
   // own history and work writes Conn's own list, never the project, so all
   // three go in every mode, Plan included.
   if (recallTool(tool)) return ALLOW;
+  // The messenger (phase 6c). A card only asks the person, so it goes in
+  // every mode, Plan included. Project work's status only reads. Starting
+  // or stopping work hands it on rather than doing any here, like a message
+  // to a teammate: the project session's own mode and cards judge what it
+  // does, and the limits in delegations.js are the brake. Plan starts none.
+  if (actionTool(tool)) return ALLOW;
+  const work = workTool(tool);
+  if (work === WORK_STATUS) return ALLOW;
+  if (work) return mode === 'plan' ? deny('plan mode does not start work') : ALLOW;
 
   if (mode === 'bypass') return ALLOW;
 
@@ -214,5 +225,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool, teamTool, routineTool, memoryTool, skillTool, recallTool,
+  browserTool, computerTool, teamTool, routineTool, memoryTool, skillTool, recallTool, actionTool, workTool,
 };
