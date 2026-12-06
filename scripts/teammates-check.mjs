@@ -268,9 +268,9 @@ check('avatar-colours-and-marks', () => {
   assert.equal(shared.colorOf('rose', 'tm_x'), 'red');
   assert.equal(shared.colorOf('emerald', 'tm_x'), 'green');
   assert.equal(shared.colorOf('slate', 'tm_x'), 'graphite');
-  // Orange left the twelve (it read as the brand); a saved orange takes plum,
+  // Orange left the twelve (it read as the brand); a saved orange takes olive,
   // the colour in its slot, and nothing in the twelve sits near the brand.
-  assert.equal(shared.colorOf('orange', 'tm_x'), 'plum');
+  assert.equal(shared.colorOf('orange', 'tm_x'), 'olive');
   const hue = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
     const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
