@@ -1,23 +1,20 @@
-/* First-run setup's teammate steps (specs/08-onboarding.md, steps 5 and 6):
-   pick a template, give it a name and a face, and say what it may do. The
-   teammate is made when step 5 continues, through the same create the editor
-   uses, and remembered in settings.onboarding.teammate, so going back or
+/* First-run setup's teammate step (specs/08-onboarding.md, step 5): pick a
+   starter, give it a name and a face, and watch the big bot wear it as you
+   go. The teammate is made when the step continues, through the same create
+   the editor uses, and remembered in settings.onboarding.teammate, so going back or
    resuming edits that one rather than making another. From here on the big
    bot at the top is the new teammate's own. */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronRightIcon, ExternalLinkIcon } from 'lucide-react';
+import { ChevronRightIcon } from 'lucide-react';
 
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { TeammateBot } from '@/components/teammate-bot';
 import { TemplateGallery } from '@/components/teammate-templates';
-import { tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { SETUP_POPUP } from './setup-scale';
 import { StepHead } from './onboarding-steps';
-import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../../shell/computers-store.js';
 import { getTeammatesVersion, loadTeammates, subscribeTeammates, teammateById, teammatesState } from '../../shell/teammates-store.js';
 import { onProject, project, shortPath } from '../../../project.js';
 import { COLORS, MARKS, colorOf, hexOf, markOf, problems } from '../../../../shared/teammate.js';
@@ -56,7 +53,8 @@ function formFrom(t, others, dir) {
   };
 }
 
-/* --------------------------------------------------------------- Step 5 */
+// What the new face says when you change its colour or body.
+const LOOKS = ['Ooh, I like this look.', 'Looking sharp.', 'That is very me.', 'Nice. What else?'];
 
 export function TeammateStep({ settings, set, guide, Footer }) {
   const list = useTeammates();
@@ -71,16 +69,24 @@ export function TeammateStep({ settings, set, guide, Footer }) {
   const [told, setTold] = useState(false);
   const typed = useRef(0);
 
-  // The big bot at the top wears the face being built, and hops when it changes.
+  /* The big bot at the top wears the face being built and speaks as it: it
+     says who it is as the name and role change, and hops and says so when
+     its colour or body does. */
   const faceKey = form ? `${form.color}:${form.mark}` : '';
+  const looks = useRef(0);
   useEffect(() => {
-    if (!form) return;
-    guide({ face: { id: made?.id || 'draft', name: form.name || '?', color: form.color, mark: form.mark }, cue: `hop:${faceKey}` });
+    if (!form) { guide({ say: 'Pick a starter. Each one comes with a job and a way of working.' }); return; }
+    guide({ face: { id: made?.id || 'draft', name: form.name || '?', color: form.color, mark: form.mark }, cue: `hop:${faceKey}`, say: LOOKS[looks.current++ % LOOKS.length] });
   }, [faceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!form) return;
-    guide({ face: { id: made?.id || 'draft', name: form.name || '?', color: form.color, mark: form.mark } });
-  }, [form?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+    const name = form.name.trim();
+    const role = form.role.trim();
+    guide({
+      face: { id: made?.id || 'draft', name: form.name || '?', color: form.color, mark: form.mark },
+      say: name ? `Hi, I am ${name}${role ? `, your ${role.toLowerCase()}` : ''}. Change anything you like.` : 'What should I be called?',
+    });
+  }, [form?.name, form?.role, form?.template]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (t) => {
     setTried(false);
@@ -128,13 +134,13 @@ export function TeammateStep({ settings, set, guide, Footer }) {
         review: true,
         history: true,
         projects: [],
-        // The next step asks about the computer, with Docker's answer to hand.
+        // A computer of its own is set up later, on its Profile, where Docker is checked.
         computer: false,
       }).catch((e) => ({ error: e.message }));
     if (res?.fields) { setRefused(res.fields); return false; }
     if (res?.error) { setRefused({ form: res.error }); return false; }
     const id = res?.teammate?.id || made?.id;
-    // The template rides along for step 8; editing the made one keeps its own.
+    // The template rides along for the hello step's first jobs; editing the made one keeps its own.
     const template = form.template === 'made' ? settings.onboarding.template : form.template;
     if (id && (id !== settings.onboarding.teammate || template !== settings.onboarding.template)) {
       await set({ onboarding: { teammate: id, template: template || '' } });
@@ -259,98 +265,3 @@ export function TeammateStep({ settings, set, guide, Footer }) {
     </>
   );
 }
-
-/* --------------------------------------------------------------- Step 6 */
-
-const DOCKER_HELP = 'https://docs.docker.com/get-started/get-docker/';
-
-export function Toggle({ id, label, hint, checked, onChange, disabled, children }) {
-  return (
-    <div data-power={id} className="flex items-start gap-3 px-4 py-3">
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[14px]">{label}</span>
-        <span className="text-[13px] text-fg-3">{hint}</span>
-        {children}
-      </span>
-      <Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} className="mt-0.5" />
-    </div>
-  );
-}
-
-export function PowersStep({ settings, set, Footer }) {
-  useTeammates();
-  useSyncExternalStore(subscribeComputers, getComputersVersion, getComputersVersion);
-  const mate = setupTeammate(settings);
-  const docker = dockerAvailable();
-  const [mount, setMount] = useState(null);
-  const [failed, setFailed] = useState(null);
-  const [want, setWant] = useState(() => ({
-    memory: mate?.memory !== false,
-    review: mate?.review !== false,
-    talk: settings.messenger?.on !== false && settings.work?.on !== false,
-    computer: null,
-  }));
-
-  useEffect(() => {
-    checkDocker().then((a) => setWant((w) => (w.computer === null ? { ...w, computer: !!a?.ok || !!mate?.computer } : w)));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!mate?.dir) return undefined;
-    let live = true;
-    window.conn.computers?.checkFolder?.(mate.dir).then((r) => { if (live) setMount(r?.problem || null); }).catch(() => {});
-    return () => { live = false; };
-  }, [mate?.dir]);
-
-  if (!mate) return <Footer />;
-  const canComputer = docker?.ok === true && !mount;
-  const name = mate.name;
-
-  return (
-    <>
-      <StepHead title={`What ${name} can do`}>On by default. Change any of it later on {name}'s Profile.</StepHead>
-      <div data-slot="onboarding-powers" style={tintStyle(mate)} className="flex flex-col divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-sheet">
-        <Toggle id="memory" label="Memory" hint="Keeps short notes across chats, on this computer." checked={want.memory} onChange={(memory) => setWant((w) => ({ ...w, memory }))} />
-        <Toggle id="review" label="Learn from chats" hint="Every few turns, saves what is worth remembering." checked={want.review && want.memory} disabled={!want.memory} onChange={(review) => setWant((w) => ({ ...w, review }))} />
-        <Toggle id="talk" label="Talks to other teammates" hint="Messages the team, and hands work to the projects it is given." checked={want.talk} onChange={(talk) => setWant((w) => ({ ...w, talk }))} />
-        <Toggle
-          id="computer"
-          label="Computer"
-          hint="A private Linux desktop it can use, with its folder inside."
-          checked={canComputer && !!want.computer}
-          disabled={!canComputer}
-          onChange={(computer) => setWant((w) => ({ ...w, computer }))}>
-          {docker === null || docker === undefined ? (
-            <span className="text-[12.5px] text-fg-3">Checking for Docker…</span>
-          ) : docker?.ok === false ? (
-            <span data-slot="needs-docker" className="flex items-center gap-1.5 text-[12.5px] text-needs">
-              Needs Docker.
-              <button type="button" className="inline-flex items-center gap-1 underline-offset-2 hover:underline" onClick={() => window.conn.links.openExternal(DOCKER_HELP)}>
-                Set it up<ExternalLinkIcon className="size-3" />
-              </button>
-            </span>
-          ) : mount ? (
-            <span className="text-[12.5px] text-needs">{mount}</span>
-          ) : null}
-        </Toggle>
-      </div>
-      {failed && <p data-slot="onboarding-powers-failed" className="mt-3 text-[13px] text-failed">{failed}</p>}
-      <Footer
-        onContinue={async () => {
-          const res = await window.conn.teammates.update(mate.id, {
-            memory: want.memory,
-            review: want.memory && want.review,
-            computer: canComputer ? !!want.computer : !!mate.computer,
-          }).catch((e) => ({ error: e.message }));
-          if (res?.error || res?.fields) {
-            setFailed(res.error || Object.values(res.fields)[0] || 'Could not save that.');
-            return false;
-          }
-          if (want.talk !== (settings.messenger?.on !== false && settings.work?.on !== false)) {
-            await set({ messenger: { on: want.talk }, work: { on: want.talk } });
-          }
-          return true;
-        }} />
-    </>
-  );
-}
-

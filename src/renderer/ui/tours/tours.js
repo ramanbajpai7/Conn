@@ -45,7 +45,7 @@ export const TOURS = {
       {
         id: 'hello',
         target: null,
-        title: 'Hi, I am Conn’s guide',
+        title: 'Now, the app itself',
         body: 'Let me show you around. It takes about a minute, and you can stop any time.',
         advance: 'next',
         prepare: showChat,

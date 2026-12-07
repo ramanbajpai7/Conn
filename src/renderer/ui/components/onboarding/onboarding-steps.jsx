@@ -2,8 +2,9 @@
    agent, the look, the folders, and Ready. Each says what it is for in one
    line and writes what it sets when you continue, so a setup left half way
    keeps what was done. The frame around them (onboarding.jsx) owns the
-   progress, the guide bot and the keys. */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+   progress, the guide bot and the keys; each step gives the guide its line
+   and has it answer what you pick. */
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckIcon, CopyIcon, ExternalLinkIcon, FolderIcon, FolderPlusIcon, LogInIcon, MonitorIcon,
   MoonIcon, PlusIcon, RefreshCwIcon, RepeatIcon, SunIcon, UsersIcon, XIcon,
@@ -23,6 +24,9 @@ import { AGENT_SETUP, loginLine, setupOf } from '../../../../shared/agent-setup.
 import { closeProject, onProject, openFolder, project, shortPath } from '../../../project.js';
 import { getTeammatesVersion, subscribeTeammates, teammateById, teammatesState } from '../../shell/teammates-store.js';
 
+// What a step tells the guide to say for three dots, a teammate typing.
+export const TYPING = '…';
+
 export function StepHead({ title, children }) {
   return (
     <div className="mb-7 flex flex-col items-center gap-2 text-center">
@@ -40,7 +44,8 @@ const PROMISES = [
   [MonitorIcon, 'A computer and a browser they can use', 'You see what they see, and can take over.'],
 ];
 
-export function WelcomeStep({ Footer }) {
+export function WelcomeStep({ guide, Footer }) {
+  useEffect(() => { guide({ say: 'Hi, I am Conn’s guide. Give me two minutes and you will have a teammate to talk to.' }); }, [guide]);
   return (
     <>
       <StepHead title="Meet Conn">
@@ -76,13 +81,20 @@ export function AgentStep({ settings, set, guide, Footer }) {
 
   const check = async () => {
     setChecking(true);
-    guide({ state: 'working' });
+    guide({ state: 'working', say: 'Looking for agent CLIs on this computer…' });
     const res = await window.conn.agent.recheck(true).catch(() => null);
     const rows = res?.providers || [];
     setList(rows);
     setChecking(false);
     const found = rows.filter((p) => p.installed);
-    guide({ state: found.length ? 'idle' : 'failed', cue: found.some(ready) ? `wiggle:${Date.now()}` : undefined });
+    const signed = found.find(ready);
+    guide({
+      state: found.length ? 'idle' : 'failed',
+      cue: signed ? `wiggle:${Date.now()}` : undefined,
+      say: signed ? `Found ${setupOf(signed.id).name}, signed in. Your teammates can run on it.`
+        : found.length ? `${setupOf(found[0].id).name} is here but not signed in. Sign in now, or later in Settings.`
+          : 'No agent CLI yet. Carry on anyway: you can add one later.',
+    });
     setPicked((was) => {
       const ok = (id) => rows.some((p) => p.id === id && p.installed);
       if (was && ok(was)) return was;
@@ -91,6 +103,12 @@ export function AgentStep({ settings, set, guide, Footer }) {
     });
   };
   useEffect(() => { check(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const choose = (id) => {
+    if (id === picked) return;
+    setPicked(id);
+    guide({ say: `${setupOf(id).name} it is.`, cue: `hop:${id}` });
+  };
 
   const byId = new Map((list || []).map((p) => [p.id, p]));
   const anyInstalled = (list || []).some((p) => p.installed);
@@ -121,8 +139,8 @@ export function AgentStep({ settings, set, guide, Footer }) {
               role={p?.installed ? 'radio' : undefined}
               aria-checked={p?.installed ? on : undefined}
               tabIndex={p?.installed ? 0 : undefined}
-              onClick={() => p?.installed && setPicked(a.id)}
-              onKeyDown={(e) => { if (p?.installed && e.key === ' ') { e.preventDefault(); setPicked(a.id); } }}
+              onClick={() => p?.installed && choose(a.id)}
+              onKeyDown={(e) => { if (p?.installed && e.key === ' ') { e.preventDefault(); choose(a.id); } }}
               className={cn(
                 'flex items-center gap-3 px-4 py-3 outline-none transition-colors',
                 i > 0 && 'border-t border-line',
@@ -251,17 +269,32 @@ function ThemeTile({ value, label, Icon, on, onPick }) {
   );
 }
 
-export function LookStep({ settings, set, Footer }) {
+const THEME_SAYS = {
+  system: 'Following your computer. Light by day, dark by night.',
+  light: 'Bright and clear.',
+  dark: 'Dark it is. Easy on the eyes.',
+};
+
+export function LookStep({ settings, set, guide, Footer }) {
   const a = settings.appearance;
   const { resolved } = useTheme();
   const accent = accentOf(a.accent).id;
+  useEffect(() => { guide({ say: 'Pick a look. It changes as you click.' }); }, [guide]);
+  const theme = (value) => {
+    set({ appearance: { theme: value } });
+    guide({ say: THEME_SAYS[value], cue: `hop:${value}` });
+  };
+  const tint = (id, label) => {
+    set({ appearance: { accent: id } });
+    guide({ say: `${label}. Good choice.`, cue: `wiggle:${id}` });
+  };
   return (
     <>
       <StepHead title="Make it yours">Pick how Conn looks. It changes as you choose.</StepHead>
       <div className="flex flex-col gap-6">
         <div role="radiogroup" aria-label="Theme" className="flex gap-3">
           {THEMES.map(([value, label, Icon]) => (
-            <ThemeTile key={value} value={value} label={label} Icon={Icon} on={a.theme === value} onPick={() => set({ appearance: { theme: value } })} />
+            <ThemeTile key={value} value={value} label={label} Icon={Icon} on={a.theme === value} onPick={() => theme(value)} />
           ))}
         </div>
         <div className="flex items-center justify-between gap-4">
@@ -276,7 +309,7 @@ export function LookStep({ settings, set, Footer }) {
                 aria-label={label}
                 title={label}
                 data-accent-choice={id}
-                onClick={() => set({ appearance: { accent: id } })}
+                onClick={() => tint(id, label)}
                 style={{ '--swatch': accentHex(id, resolved) }}
                 className={cn(
                   'size-6 rounded-full bg-[var(--swatch)] transition-transform hover:scale-110',
@@ -309,9 +342,18 @@ export function LookStep({ settings, set, Footer }) {
 
 const getProjects = () => project.projects;
 
-export function FoldersStep({ Footer }) {
+export function FoldersStep({ guide, Footer }) {
   const projects = useSyncExternalStore(onProject, getProjects, getProjects) || [];
   const [found, setFound] = useState(null);
+  // A folder added: the guide names it.
+  const seen = useRef(null);
+  useEffect(() => {
+    const added = seen.current && projects.find((p) => !seen.current.includes(p.dir));
+    seen.current = projects.map((p) => p.dir);
+    guide(added
+      ? { say: `Got it: ${added.name}. Teammates can work in there now.`, cue: `hop:${added.dir}` }
+      : { say: projects.length ? 'These are open already. Add more, or carry on.' : 'Add a folder your teammates can work in. No folder? They can each get their own.' });
+  }, [projects.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     window.conn.onboarding.recentRepos().then((r) => live && setFound(r || [])).catch(() => live && setFound([]));
@@ -378,19 +420,13 @@ export function ReadyStep({ settings, guide, Footer }) {
   const mate = teammateById(settings.onboarding?.teammate);
   // Skipped the teammate step with a team already: no "first" teammate.
   const team = teammatesState().list.length;
-  // The routine step 8 made, read back for its row.
-  const [routine, setRoutine] = useState(null);
-  const routineId = mate ? settings.onboarding?.routine : '';
-  useEffect(() => {
-    if (!routineId) { setRoutine(null); return; }
-    window.conn.routines.list().then((d) => setRoutine((d?.routines || []).find((r) => r.id === routineId) || null)).catch(() => {});
-  }, [routineId]);
   const task = mate ? settings.onboarding?.task || '' : '';
-  // Done: once the arrival hop has landed, a twirl.
+  // Done: once the arrival hop has landed, a twirl and a burst.
   useEffect(() => {
-    const t = setTimeout(() => guide({ cue: `twirl:${Date.now()}` }), 900);
+    guide({ say: `${mate ? `${mate.name} is ready.` : 'You are all set.'} Next, I will show you around the app.` });
+    const t = setTimeout(() => guide({ cue: `twirl:${Date.now()}`, party: Date.now() }), 700);
     return () => clearTimeout(t);
-  }, [guide]);
+  }, [guide]); // eslint-disable-line react-hooks/exhaustive-deps
   const agent = setupOf(settings.agent.provider);
   const theme = THEMES.find(([v]) => v === settings.appearance.theme)?.[1] || 'System';
   const rows = [
@@ -398,14 +434,13 @@ export function ReadyStep({ settings, guide, Footer }) {
     ['look', `${theme} theme, ${accentOf(settings.appearance.accent).label.toLowerCase()} accent`, true],
     ['folders', projects.length ? `${projects.length} ${projects.length === 1 ? 'folder' : 'folders'} added` : 'No folders yet: add one from the list any time', projects.length > 0],
     ...(mate ? [['teammate', `${mate.name}${mate.role ? `, ${mate.role.toLowerCase()},` : ''} works in ${shortPath(mate.dir)}`, true]] : []),
-    ...(routine ? [['routine', `${routine.name}, ${String(routine.sentence || '').replace(/^\w/, (c) => c.toLowerCase())}${settings.routines?.background ? ', in the background too' : ', while Conn is open'}`, true]] : []),
     ...(task ? [['task', `First job waiting in the chat: “${task}”`, true]] : []),
   ];
   return (
     <>
       {mate ? (
         <StepHead title={`${mate.name} is ready`}>
-          {task ? 'Its first job is waiting in the chat for you to send.' : 'Say hello and give it a first job.'} Everything you set here can be changed later.
+          {task ? 'Its first job is waiting in the chat for you to send.' : 'Open your chat and give it a first job.'} Everything you set here can be changed later.
         </StepHead>
       ) : team ? (
         <StepHead title="You're set up">Your teammates are on Home, ready for work.</StepHead>
@@ -413,8 +448,8 @@ export function ReadyStep({ settings, guide, Footer }) {
         <StepHead title="You're set up">Next, meet your first teammate: give it a name, a face and a job.</StepHead>
       )}
       <ul data-slot="onboarding-summary" className="flex flex-col gap-2">
-        {rows.map(([id, line, ok]) => (
-          <li key={id} data-summary={id} className="flex items-center gap-3 rounded-[12px] border border-line bg-sheet px-4 py-3 text-[14px]">
+        {rows.map(([id, line, ok], i) => (
+          <li key={id} data-summary={id} style={{ animationDelay: `${150 + i * 90}ms` }} className="onb-row flex items-center gap-3 rounded-[12px] border border-line bg-sheet px-4 py-3 text-[14px]">
             <span className={cn('grid size-6 shrink-0 place-items-center rounded-full', ok ? 'bg-working/15 text-working' : 'bg-hover text-fg-3')}>
               {ok ? <CheckIcon className="size-3.5" strokeWidth={3} /> : <span className="size-1.5 rounded-full bg-current" />}
             </span>
@@ -428,7 +463,7 @@ export function ReadyStep({ settings, guide, Footer }) {
           doneLabel={`Open ${mate.name}'s chat`}
           onDone={async () => {
             await window.connChat?.startTeammate?.(mate);
-            // Step 8's task waits in the composer, unsent.
+            // The hello step's job waits in the composer, unsent.
             if (task) setTimeout(() => window.connChat?.prefill?.(task), 150);
           }} />
       ) : (

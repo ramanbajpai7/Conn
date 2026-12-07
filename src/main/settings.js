@@ -141,11 +141,10 @@ const DEFAULTS = {
     // The teammate setup made, so the steps after it (and a resume) are about
     // that one rather than making another.
     teammate: '',
-    // The template it came from, for step 8's chips, and what was picked
-    // there: words for its first chat, and the routine made from one.
+    // The template it came from, for the hello step's first jobs, and the
+    // one picked there: words waiting in its first chat.
     template: '',
     task: '',
-    routine: '',
   },
   skills: {
     on: true,

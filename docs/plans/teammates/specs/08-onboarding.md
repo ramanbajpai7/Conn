@@ -1,6 +1,6 @@
 # 08 — First-run onboarding
 
-Status: settled 2026-12-06. PR 1 (frame and the setup steps) merged (PR #125); PR 2 (first teammate, what it can do, template gallery) merged (PR #126); PR 3 (keep it running, a first thing to do) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
+Status: settled 2026-12-06. PR 1 (frame and the setup steps) merged (PR #125); PR 2 (first teammate, what it can do, template gallery) merged (PR #126); PR 3 (keep it running, a first thing to do) merged. PR 4 (interactive pass: a guide that talks, Say hello, steps 6 to 8 folded into it) in review. Covers audit items 13 (first-run onboarding) and 14 (teammate
 templates) from `docs/plans/ui-pass/audit.md`, PR 4 of that plan.
 
 ## Why
@@ -24,7 +24,9 @@ one step per screen, and ends with a teammate that is ready and a first thing fo
   - a footer with Back on the left and Continue on the right. Steps that can be skipped also
     get a quiet Skip beside Continue.
 - **Progress:** a row of small dots under the title bar, one per step, with the current one
-  wider. Dots for finished steps can be clicked to jump back; later ones cannot.
+  wider and the step's name beside them ("Look · 3 of 7"). A small copy of the guide stands on
+  the current dot and walks to the next one. Dots for finished steps can be clicked to jump back;
+  later ones cannot.
 - **Keyboard:** Enter continues when the step is complete, Alt+Left goes back, and Tab moves
   through the controls in order. Esc does nothing, so setup can't be dropped by accident.
 - **Motion:** steps slide 24px and cross-fade over 220ms; with reduced motion they just
@@ -43,6 +45,12 @@ marks) in the brand colour, about 120px, lively. Its pose follows the step:
 
 From the teammate step on, the guide steps aside and the new teammate's own bot takes its place,
 updating live as the name, colour and body change.
+
+**It talks.** A bubble beside the bot, drawn like a tour bubble with its tail pointing at the bot,
+carries one line per step and answers what you pick: the agent it found, "Dark it is" for a theme,
+the accent's name, a folder added, and from the teammate step on the teammate speaking as itself
+("Hi, I am Ada, your researcher"). Confetti bursts round the bot when a teammate is made, a first
+job is picked and on Ready; with reduced motion there is none and the bubble only fades in.
 
 ## Steps
 
@@ -122,49 +130,31 @@ updating live as the name, colour and body change.
   on screen. Going back to this step edits the teammate made, never a second one; a rerun of
   setup clears it and starts from the gallery, with "Skip, I have a team".
 
-### 6. How it works with you
+### 6. Say hello
 
-- **Title:** "What {name} can do"
-- **Sentence:** "On by default. Change any of it later on {name}'s Profile."
-- **Body:** a list of rows, each a switch with one sentence:
-  - **Memory:** "Keeps short notes across chats, on this computer."
-  - **Learn from chats:** "Every few turns, saves what is worth remembering."
-  - **Talks to other teammates:** messenger and work (`messenger.on`, `work.on`).
-  - **Computer:** "A private Linux desktop it can use." Its state comes from
-    `computers:available`:
-    - Docker ready: the switch is on and works.
-    - No Docker: the switch is off and disabled, with "Needs Docker" and a link to set it up.
-      It doesn't block setup.
+- **Title:** "Say hello to {name}"
+- **Body:** the teammate's bubble greets you with its name, role and folder. An input ("Say hello
+  to {name}") and a one-click "Hi {name}!" chip send a first message, which shows as your bubble.
+  The teammate types (its laptop pose and three dots in its bubble) for about a second, then
+  answers and offers its template's first jobs as chips. Picking one opens {name}'s chat after
+  setup with the words in the composer, unsent.
+- **The answer is written by Conn**, not asked of the agent: it comes at once, costs nothing and
+  works before any CLI is signed in. The real first reply is the chat setup ends in.
+- **Skippable** before the answer; after it, "Continue without a job".
 
-### 7. Keep it running
-
-- **Title:** "Routines run while Conn is open"
-- **Sentence:** "Keep Conn running in the background so {name} can work on schedule."
-- **Body:**
-  - **Run in the background:** closing the window hides Conn to the tray (`routines.background`).
-  - **Open at login** (`routines.openAtLogin`).
-  - **Notifications:** a switch (`notifications.enabled`) and "Send a test", which fires one
-    notification so the system asks for permission now, not mid-task.
-- **Skippable.** The defaults stay off, as today.
-
-### 8. A first thing to do
-
-- **Title:** "Give {name} something to do"
-- **Body:** two groups of chips from the template:
-  - **A task now:** for Researcher, for example, "Find the five sites my competitors list on".
-    Picking one opens {name}'s chat after setup with the words in the composer, unsent.
-  - **A routine:** for example "Every weekday at 9am: what changed in {folder} yesterday". Picking
-    one shows its sentence and time and creates it, switched on, when the step continues. Coming
-    back changes or removes that one routine, never adds a second.
-  - Plus "Nothing for now".
-
-### 9. Ready
+### 7. Ready
 
 - **Title:** "{name} is ready"
-- **Body:** the teammate's bot does a twirl and a hop, with a summary of what was set up (agent,
-  folders, routine, background), each with a tick.
+- **Body:** the teammate's bot twirls and confetti bursts, with a summary that slides in a row at a
+  time (agent, look, folders, teammate, first job), each with a tick. The bubble says the tour is
+  next.
 - **Footer:** Open {name}'s chat (primary) and Go to Home.
-- **Writes** `onboarding.done = true`.
+- **Writes** `onboarding.done = true`. The Welcome tour (`src/renderer/ui/tours`) starts once the
+  setup screen is gone.
+
+What it can do (memory, learning, the messenger, a computer) and keeping Conn running in the
+background were steps of their own until PR 4. Their defaults stand, and they live on the
+teammate's Profile and in Settings › Startup and Notifications.
 
 ## When it shows
 
@@ -193,18 +183,15 @@ updating live as the name, colour and body change.
   - `routines[]`, each `{ name, prompt, schedule }`.
 
   `{folder}` in a task or a prompt becomes the teammate's folder name. Blank has plain tasks and
-  a daily summary, so a teammate set up by hand still gets chips in step 8. The template picked is
-  kept in `onboarding.template`, and step 8's picks in `onboarding.task` and `onboarding.routine`.
+  a daily summary, so a teammate set up by hand still gets chips in step 6. The template picked is
+  kept in `onboarding.template`, and the job picked in step 6 in `onboarding.task`.
 
   The words are Conn's own. Not copied from any other product's templates.
 - No new IPC except `onboarding:recentRepos`, the folder suggestions, `onboarding:ownFolder`,
-  which makes `~/Conn/<name>` for a teammate with a folder of its own, and
-  `onboarding:testNotification`, which shows one notification even while the window has focus. The folder walk lives in main and is
+  which makes `~/Conn/<name>` for a teammate with a folder of its own. The folder walk lives in main and is
   capped at depth 3, 5 results and 1.5s. Everything else uses calls that exist today:
   - `settings:set`;
   - `teammates:save` and `teammates:pickFolder`;
-  - `computers:available`;
-  - routine create;
   - the providers driver refresh.
 
 ## Testing
@@ -230,6 +217,8 @@ Three PRs, each driven and merged before the next.
    gallery in front of New teammate (audit 14).
 3. **Running and the first thing:** steps 7 and 8, the test notification, and routine creation
    from a template.
+4. **Interactive pass:** the guide's bubble and confetti, the walking progress, Say hello in
+   place of steps 6 to 8, and the hand-off to the Welcome tour.
 
 ## Decisions (2026-12-06)
 
@@ -238,3 +227,10 @@ Three PRs, each driven and merged before the next.
 3. Sign in runs the CLI's login in a terminal sheet inside the Agent step, then checks again.
 4. New installs only. Existing users are marked done and can run setup from Settings or the
    palette.
+
+## Decisions (2026-12-07)
+
+5. Setup is a short journey, under two minutes: seven steps. What a teammate can do, keeping Conn
+   running and a first routine leave setup; their defaults stand.
+6. Say hello answers with Conn's own words, not the agent's, so it is instant and free and works
+   with no CLI signed in.
