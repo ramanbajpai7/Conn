@@ -5,7 +5,6 @@ import { SearchIcon } from 'lucide-react';
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { PageHead } from '@/components/page';
-import { BrandTile } from '@/components/brand-tile';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 
@@ -55,25 +54,3 @@ export const matches = (query, ...fields) => {
   const q = query.trim().toLowerCase();
   return !q || fields.some((f) => (f || '').toLowerCase().includes(q));
 };
-
-export function AppCard({ entry, state, note, children }) {
-  return (
-    <article
-      data-app={entry.id}
-      data-app-state={state}
-      className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-line bg-sheet px-3.5 py-3">
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <BrandTile icon={entry.icon} name={entry.name} />
-        <div className="min-w-0">
-          <h2 className="break-words font-semibold text-[14px]">{entry.name}</h2>
-          <p className={cn('mt-0.5 break-words text-[13px] leading-snug', note ? 'text-failed' : 'text-fg-2')}>
-            {note || entry.description}
-          </p>
-        </div>
-      </div>
-      <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-        {children}
-      </div>
-    </article>
-  );
-}
