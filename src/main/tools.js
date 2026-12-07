@@ -23,8 +23,8 @@ const TOOLS = {
   waitFor: { args: '{ selector?, ms?, networkIdle?, timeout? }', help: 'Wait for a selector, a delay, or the network to go quiet.' },
   screenshot: { args: '{ fullPage?, target?, name? }', help: 'Capture a PNG and return its path on disk.' },
   record: { args: '{ action, name?, maxSeconds? }', help: 'Make a video of the preview pane. action "start" begins (maxSeconds defaults to 60, at most 120); "stop" ends it and returns the path, the length, and three stills (first, middle, last) saved beside it. No audio, and only the page, not the window.' },
-  setViewport: { args: '{ width, height }', help: 'Emulate a viewport size, for checking responsive layout.' },
-  clearViewport: { args: '{}', help: 'Drop viewport emulation.' },
+  setViewport: { args: '{ width?, height?, device?, colorScheme?, reducedMotion?, network?, cpu? }', help: 'Emulate iphone-15, pixel-8, ipad or desktop; light/dark media, reduced motion, offline/slow-3g/fast-3g/none network and 1–100× CPU slowdown. Width and height override the preset.' },
+  clearViewport: { args: '{}', help: 'Clear device, media, network and CPU overrides.' },
   console: { args: '{ level?, limit? }', help: 'Buffered console messages from the page.' },
   network: { args: '{ limit? }', help: 'Failed and 4xx/5xx requests seen since the last navigation.' },
   state: { args: '{}', help: 'Current url, title, loading state.' },
@@ -81,7 +81,7 @@ async function runTool(name, a, ctx) {
     case 'waitFor': return pane.waitFor(a);
     case 'screenshot': return pane.screenshot(a);
     case 'record': return pane.record({ action: a.action, name: a.name, maxSeconds: a.maxSeconds });
-    case 'setViewport': return pane.setViewport(a.width, a.height);
+    case 'setViewport': return pane.setViewport(a.width, a.height, a);
     case 'clearViewport': return pane.clearViewport();
     case 'console': return pane.consoleLog(a);
     case 'network': return pane.networkLog(a);

@@ -9,6 +9,7 @@ const { screenshotFilePath } = require('./screenshot-path');
 const { ensurePrivateDir } = require('./private-dir');
 const { Recorder } = require('./recorder');
 const { modelFit, cut } = require('../shared/browser-tools');
+const emulation = require('../shared/browser-emulation');
 
 // Electron's default user agent names the app and Electron, and Google's
 // sign-in refuses any browser that says so ("This browser or app may not be
@@ -61,12 +62,12 @@ function disguiseGoogleSignIn(ses) {
 
 // And the page's own navigator.userAgent, per webContents: a sign-in page that
 // hears Firefox and reads Chrome is turned away as surely as plain Chrome.
-function disguiseGoogleSignInPage(wc) {
+function disguiseGoogleSignInPage(wc, userAgent = () => '') {
   disguiseGoogleSignIn(wc.session);
   const firefox = firefoxUserAgent();
   wc.on('did-start-navigation', (_e, url, _inPlace, isMainFrame) => {
     if (!isMainFrame) return;
-    const want = isGoogleSignIn(url) ? firefox : app.userAgentFallback;
+    const want = isGoogleSignIn(url) ? firefox : userAgent() || app.userAgentFallback;
     if (wc.getUserAgent() !== want) wc.setUserAgent(want);
   });
 }
@@ -130,6 +131,8 @@ class BrowserPane extends EventEmitter {
     this.reqs = new Map();          // requestId -> the bits needed to log a failure
     this.lastActivity = Date.now();
     this.debuggerAttached = false;
+    this.emulation = null;
+    this.emulationResetPending = false;
     this.visible = false;           // born parked; the window says when it is in the box
     this.box = { x: 4000, y: 40, width: 900, height: 760 }; // where the window wants the view
     this.borrowed = false;          // #awake has the view; the window's moves wait for it
@@ -153,7 +156,7 @@ class BrowserPane extends EventEmitter {
     });
     this.view.setBorderRadius(10); // matches #paneslot's corners
     this.wc = this.view.webContents;
-    disguiseGoogleSignInPage(this.wc);
+    disguiseGoogleSignInPage(this.wc, () => this.emulation?.userAgent);
     this.wc.setBackgroundThrottling(false); // it runs parked offscreen when the pane is closed
     win.contentView.addChildView(this.view);
     // Parked offscreen at a real size: the renderer refines this once it has
@@ -247,6 +250,9 @@ class BrowserPane extends EventEmitter {
       this.wc.debugger.attach('1.3');
       this.debuggerAttached = true;
       await this.wc.debugger.sendCommand('Network.enable');
+      if (this.viewport) await this.#emulate();
+      else if (this.emulationResetPending) await this.wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+      if (this.emulation || this.emulationResetPending) await this.#applyEmulation();
     } catch (err) {
       this.debuggerAttached = false;
     }
@@ -367,6 +373,7 @@ class BrowserPane extends EventEmitter {
       favicon: this.favicon || '',
       // The agent can set this too, and the shell has to draw the frame for it.
       viewport: this.viewport ? `${this.viewport.width}x${this.viewport.height}` : '',
+      emulation: emulation.summary(this.emulation),
       recording: this.recorder.recording,
     };
   }
@@ -631,7 +638,8 @@ class BrowserPane extends EventEmitter {
     this.view.setBounds({ x: 0, y: 0, width: 1, height: 1 });
     this.view.setVisible(true);
     try {
-      await this.wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false });
+      await this.wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height,
+        deviceScaleFactor: this.emulation?.deviceScaleFactor || 0, mobile: !!this.emulation?.mobile });
       return await fn(true);
     } finally {
       if (this.viewport) await this.#emulate().catch(() => {});
@@ -738,23 +746,51 @@ class BrowserPane extends EventEmitter {
     const frame = this.bounds?.width;
     const scale = frame > 0 ? frame / width : 1;
     await this.wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
-      width, height, deviceScaleFactor: 0, mobile: false, scale,
+      width, height, deviceScaleFactor: this.emulation?.deviceScaleFactor || 0, mobile: !!this.emulation?.mobile, scale,
     });
   }
 
-  async setViewport(width, height) {
+  async #applyEmulation() {
+    for (const [method, args] of emulation.overrides(this.emulation)) await this.wc.debugger.sendCommand(method, args);
+    this.emulationResetPending = false;
+  }
+
+  async setViewport(width, height, options = {}) {
     if (!this.debuggerAttached) return { error: 'debugger not attached' };
-    this.viewport = { width: Math.round(width), height: Math.round(height) };
-    await this.#emulate();
+    const previous = this.emulation;
+    const previousViewport = this.viewport;
+    const next = emulation.configure(previous, { ...options,
+      ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}),
+    }, this.box);
+    this.emulation = next;
+    this.viewport = { width: next.width, height: next.height };
+    try {
+      await this.#emulate();
+      await this.#applyEmulation();
+      this.wc.setUserAgent(next.userAgent || app.userAgentFallback);
+    } catch (error) {
+      this.emulation = previous;
+      this.viewport = previousViewport;
+      this.emulationResetPending = true;
+      // A failed protocol call must not leave a partly applied environment.
+      if (this.viewport) await this.#emulate().catch(() => {});
+      else await this.wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => {});
+      await this.#applyEmulation().catch(() => {});
+      throw error;
+    }
     this.emit('state', this.state());
-    return { ok: true, width, height };
+    return { ok: true, width: next.width, height: next.height, emulation: emulation.summary(next) };
   }
 
   async clearViewport() {
     this.viewport = null;
+    this.emulation = null;
+    this.emulationResetPending = true;
+    this.wc.setUserAgent(app.userAgentFallback);
     this.emit('state', this.state());
     if (!this.debuggerAttached) return { ok: true };
     await this.wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+    await this.#applyEmulation();
     return { ok: true };
   }
 

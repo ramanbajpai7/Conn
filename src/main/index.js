@@ -4811,7 +4811,7 @@ function registerIpc() {
       case 'screenshot': return pane.screenshot(arg || {});
       case 'record': return pane.record(arg || {}, { library: true });
       case 'still': return pane.still();
-      case 'setViewport': return arg ? pane.setViewport(arg.width, arg.height) : pane.clearViewport();
+      case 'setViewport': return arg ? pane.setViewport(arg.width, arg.height, arg) : pane.clearViewport();
       case 'openExternal': return shell.openExternal(pane.state().url);
       case 'pick': return pane.pick();
       case 'cancelPick': return pane.cancelPick();

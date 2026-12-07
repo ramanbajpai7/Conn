@@ -308,6 +308,23 @@ small JPEG copy. The full-size PNG stays on disk.
 bar completes from your history and bookmarks and suggests searches. Pick Google, DuckDuckGo or Bing
 in Settings.
 
+**Browser emulation.** `browser_viewport` accepts `device: "iphone-15"`, `"pixel-8"`, `"ipad"`
+or `"desktop"`. Mobile presets set the CSS size, pixel ratio, touch and user agent together.
+These are Chromium emulations, including the iOS presets, rather than Safari or a physical device.
+You can still supply `width` and `height` together, including to resize a selected device.
+
+Add `colorScheme: "light"` or `"dark"`, `reducedMotion: true` or `false`,
+`network: "offline"`, `"slow-3g"`, `"fast-3g"` or `"none"`, and `cpu: 4` for a 4× CPU slowdown
+(1 restores normal speed; the supported range is 1–100). For example:
+
+```json
+{"device":"iphone-15","colorScheme":"dark","network":"slow-3g"}
+```
+
+The responsive toolbar shows the active overrides. Partial calls preserve other settings, and
+overrides survive navigation and debugger reattachment. Calling `browser_viewport {}` or closing
+responsive mode clears the size, device, media, network and CPU overrides together.
+
 **Hands off while the agent works.** While an agent is changing a page in the preview, a clear layer
 covers it, so a stray scroll or click cannot move the page out from under the agent. The page is shown
 as it is, with a thin edge round it. Its own clicks and typing still reach the page. Reach for the page

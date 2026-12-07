@@ -537,6 +537,7 @@ function DeviceBar({ tab, showing }) {
       <SizeInput label="Width" value={dims.width} onCommit={(w) => resize(w, dims.height)} />
       <span className="text-muted-foreground">×</span>
       <SizeInput label="Height" value={dims.height} onCommit={(h) => resize(dims.width, h)} />
+      {s.emulation && <span title={s.emulation} className="max-w-48 truncate text-muted-foreground" data-slot="emulation-state">{s.emulation}</span>}
 
       <Tip label="Rotate">
         <Button variant="ghost" size="icon" className="size-6" onClick={() => rotateViewport(tab)}>
