@@ -36,7 +36,7 @@ function schema(z) {
     model: z.string().optional().describe('The model, by id or name as the agent lists it, such as "opus" or "claude-opus-5-5". Default: the agent\'s own default.'),
     effort: z.enum(EFFORTS).optional().describe('How hard the model thinks, where the agent supports it. Default: the agent\'s own.'),
     mode: z.enum(MODES).optional().describe('Their permission mode: plan (only reads), ask (the default: asks before changes) or auto.'),
-    folder: z.string().optional().describe('The folder their chats run in, by full path. Default: your own folder.'),
+    folder: z.string().optional().describe('The folder their chats run in, by full path. Default: a folder of their own, ~/Conn/<name>.'),
   };
 }
 
