@@ -20,3 +20,19 @@ flushSync(() => {
 });
 
 boot();
+
+/* The boot splash (index.html) gives way once the shell has drawn its first
+   frame. It stays up at least 900 ms in all, its fade included, from when it
+   first painted, so a fast start does not flash it; it never holds a ready
+   app past that. It stops taking clicks the moment the fade starts. */
+const splash = document.getElementById('boot');
+if (splash) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    performance.mark('conn:app-painted');
+    const shown = performance.getEntriesByName('first-paint')[0]?.startTime ?? 0;
+    setTimeout(() => {
+      splash.classList.add('bs-out');
+      setTimeout(() => splash.remove(), 300);
+    }, Math.max(0, shown + 600 - performance.now()));
+  }));
+}
