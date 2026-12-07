@@ -18,9 +18,6 @@ export const layout = {
   // How many files git has not been told about yet. changes-store.js counts
   // them and the side panel's "+" menu wears the number on Changes.
   changesCount: 0,
-  // The Customize page's section while it is up, null otherwise. App.jsx owns
-  // it; the spaces rail reads it to say whether Customize is on.
-  customizeAt: null,
 };
 
 const listeners = new Set();
@@ -38,8 +35,7 @@ export function subscribe(fn) {
 /* The rail steps aside when the right column comes up in a narrow window, and
    comes back when the column goes or the window grows. Only on those edges: a
    rail somebody opens or closes in between is theirs, so any write that names
-   railOpen ends the yield, even one that changes nothing. Customize closing the
-   rail it already lost is that write, and must not bring it back. */
+   railOpen ends the yield, even one that changes nothing. */
 let crowded = false;
 let railYielded = false;
 

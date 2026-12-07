@@ -21,7 +21,7 @@ import { ChatOutline, SHOW_TURN } from '@/components/chat-outline';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Composer } from '@/components/composer';
 import { QuestionCard } from '@/components/question-card';
-import { CustomizePage } from '@/components/customize-page';
+import { MarketplaceDialog, marketplaceModal } from '@/components/customize-page';
 import { SettingsDialog, settingsModal } from '@/components/settings-page';
 import { ReleaseNotesText, PROVIDERS } from '@/components/settings-panel';
 import { openUsage, UsageDialog } from '@/components/usage-page';
@@ -411,20 +411,15 @@ export default function App() {
     set({ notices: { whatsNew: whatsNew.version } });
     setWhatsNew(null);
   }, [whatsNew, set]);
-  // The Customize page, in the chat's place. null when the chat is showing;
-  // otherwise the section on screen, so the skills chip lands on Customize ›
-  // Skills.
-  const [customizeAt, setCustomizeAt] = useState(null);
-  // Home or the Board, in the chat's place too, but with the rail left up.
-  // Settings, Pipelines, Schedule and Usage are modals over whichever is up.
+  // Home or the Board, in the chat's place, with the rail left up. Settings,
+  // the Marketplace, Pipelines, Schedule and Usage are modals over whichever
+  // is up.
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   const page = boardState().page;
   useLayoutEffect(() => {
-    setLayout({ customizeAt });
-    if (customizeAt !== null) enterFullPage();
-    else if (page) enterFullPage({ keepRail: true });
+    if (page) enterFullPage();
     else leaveFullPage();
-  }, [customizeAt, page]);
+  }, [page]);
   /* Where the window opens: the space it was last on, Home or the chats.
      A first launch with a team opens on Home, the place to see it at a
      glance; with no teammates the chats stay first, as they always were.
@@ -435,30 +430,20 @@ export default function App() {
     if (launched.current || !teammatesState().loaded) return;
     launched.current = true;
     const last = lastSpace();
-    if (teammatesState().list.length && last !== 'chats' && !boardState().page && customizeAtRef.current === null) setPage('home');
+    if (teammatesState().list.length && last !== 'chats' && !boardState().page) setPage('home');
   }, [teammatesVersion]);
   // Remembered from then on; the other pages are visits, not a space to
   // come back to.
   useEffect(() => {
     if (!launched.current) return;
     if (page === 'home') rememberSpace('home');
-    else if (!page && customizeAt === null) rememberSpace('chats');
-  }, [page, customizeAt]);
-  const customize = useCallback((at) => { setPage(null); setCustomizeAt(at); }, []);
-  const closeCustomize = useCallback(() => setCustomizeAt(null), []);
-  const customizeAtRef = useRef(customizeAt);
-  customizeAtRef.current = customizeAt;
-  // The pages with the rail left up. Opening one puts Customize away, which
-  // would otherwise stay drawn over it.
-  const showSpace = useCallback((which, show) => {
-    if (show !== false) setCustomizeAt(null);
-    showPage(which, show);
-  }, []);
+    else if (!page) rememberSpace('chats');
+  }, [page]);
   // Picking a chat, from the rail, the palette or a run's stage, means you want
   // to read it, so whichever full page or modal is up gives the window back.
   const showChat = useCallback(() => {
-    setCustomizeAt(null);
     setPage(null);
+    marketplaceModal.close();
     settingsModal.close();
     pipelinesModal.close();
     scheduleModal.close();
@@ -620,8 +605,8 @@ export default function App() {
         if (typeof at === 'string') return settingsModal.open(at);
         return settingsModal.get() === null ? settingsModal.open('appearance') : settingsModal.close();
       },
-      customize: (at) => customize(typeof at === 'string' ? at : 'templates'),
-      // Conn skills (phase 6): Customize › Skills at the Conn tab, the editor
+      customize: (at) => marketplaceModal.open(typeof at === 'string' ? at : 'templates'),
+      // Conn skills (phase 6): Marketplace › Skills at the Conn tab, the editor
       // on a new skill, or the oldest suggestion waiting for the person.
       skills: ({ create = false, review = false } = {}) => {
         const first = review ? openProposals()[0] : null;
@@ -635,10 +620,10 @@ export default function App() {
       spawn: agent.spawn,
       sendTo: agent.sendTo,
       chatOf: agent.chatOf,
-      board: (show) => showSpace('board', show),
+      board: (show) => showPage('board', show),
       // Home: the whole team at a glance, the spaces rail's first item.
       // (`home` above is the rail's Chats, named before Home existed.)
-      teamHome: (show) => showSpace('home', show),
+      teamHome: (show) => showPage('home', show),
       /* A permission answered away from its chat, from Home's Needs you.
          Only Allow and Deny: a question or a pause opens its chat, where the
          full card is. */
@@ -703,15 +688,13 @@ export default function App() {
       },
     };
     return () => { window.addAttachment = null; window.sendToAgent = null; window.connChat = null; };
-  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, agent.stopTeamMessages, agent.decide, customize, closeCustomize, showSpace, showChat, dictation.toggle, exportChat, copyLastReply]);
+  }, [agent.send, agent.sendTo, agent.spawn, agent.chatOf, agent.open, agent.reset, agent.startTeammate, agent.clear, agent.removeChat, agent.renameChat, agent.stopTeamMessages, agent.decide, showChat, dictation.toggle, exportChat, copyLastReply]);
 
   // Escape also stops the turn when focus is nowhere or in the transcript,
-  // wherever the transcript is drawn. Customize hides the chat, and its own
-  // Escape only runs with focus inside it, so a turn nobody can see is left
-  // alone. On the Board, Escape closes the sheet and then the Board, so a
-  // turn in the sheet is stopped from its composer.
+  // wherever the transcript is drawn. On the Board, Escape closes the sheet
+  // and then the Board, so a turn in the sheet is stopped from its composer.
   useEffect(() => {
-    if (!agent.busy || customizeAt !== null || page) return undefined;
+    if (!agent.busy || page) return undefined;
     const onKey = (e) => {
       const t = e.target;
       if (e.defaultPrevented || !matches(e, 'stopTurn') || inTerminal(t)) return;
@@ -724,7 +707,7 @@ export default function App() {
     const wins = [...new Set([window, chatDoc.defaultView])];
     for (const w of wins) w.addEventListener('keydown', onKey);
     return () => { for (const w of wins) w.removeEventListener('keydown', onKey); };
-  }, [agent.busy, agent.interrupt, customizeAt, page, chatDoc]);
+  }, [agent.busy, agent.interrupt, page, chatDoc]);
 
   // A card that arrives in the chat on screen is announced, and takes focus
   // when focus is idle. An answered card passes focus to the next one, then to
@@ -886,28 +869,6 @@ export default function App() {
   // is just as real a reason to think before restarting.
   const anyTurnRunning = agent.chats.some((c) => c.busy);
 
-  const settingsDialog = <SettingsDialog settings={settings} set={set} reset={reset} agent={agent} updates={updates} />;
-
-  if (customizeAt !== null) {
-    return (
-      <>
-        <RestartDialog updates={updates} busy={anyTurnRunning} open={restartOpen} onDismiss={dismissRestart} />
-        <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
-        <PipelineDialog />
-        <RoutineDialog />
-        {settingsDialog}
-        <PipelinesDialog />
-        <ScheduleDialog />
-        <CustomizePage
-          section={customizeAt}
-          onSection={setCustomizeAt}
-          onClose={closeCustomize}
-          catalog={catalog}
-          provider={agent.provider} />
-      </>
-    );
-  }
-
   // One composer either way, so a half-typed message, its attachments and the
   // queue are the same whether the chat or the float is showing it.
   const composer = (
@@ -991,7 +952,8 @@ export default function App() {
       <RoutineDialog />
       <KeptChat />
       <UsageDialog providers={agent.providers} />
-      {settingsDialog}
+      <MarketplaceDialog catalog={catalog} provider={agent.provider} />
+      <SettingsDialog settings={settings} set={set} reset={reset} agent={agent} updates={updates} />
       <PipelinesDialog />
       <ScheduleDialog />
     </>
