@@ -31,9 +31,10 @@ function matchModel(models, want) {
  * @param {() => { id: string, installed: boolean }[]} deps.agents What is installed.
  * @param {() => { value: string, displayName?: string, resolved?: string, provider: string }[]} deps.models
  * @param {(id: string) => string} deps.labelOf An agent's name, as "Claude".
+ * @param {(name: string) => string} deps.ownFolder A new teammate's own folder, made if missing.
  * @param {() => number} [deps.now]
  */
-function createHire({ teammates, agents, models, labelOf, now = Date.now }) {
+function createHire({ teammates, agents, models, labelOf, ownFolder, now = Date.now }) {
   // When each lead added its teammates, for the hourly brake. In memory:
   // a restart forgets, which only ever lets a person's request through.
   const added = new Map();
@@ -72,6 +73,9 @@ function createHire({ teammates, agents, models, labelOf, now = Date.now }) {
 
     let teammate;
     try {
+      // No folder named: a folder of its own, never the lead's, so what it
+      // saves on its computer does not land in the lead's project.
+      const dir = typeof a.folder === 'string' && a.folder.trim() ? a.folder.trim() : String(a.name || '').trim() ? ownFolder(a.name.trim()) : '';
       teammate = teammates.create({
         name: a.name,
         role: typeof a.role === 'string' ? a.role : '',
@@ -80,7 +84,7 @@ function createHire({ teammates, agents, models, labelOf, now = Date.now }) {
         model,
         effort,
         mode,
-        dir: typeof a.folder === 'string' && a.folder.trim() ? a.folder.trim() : mate.dir,
+        dir,
         lead: false,
       });
     } catch (e) {

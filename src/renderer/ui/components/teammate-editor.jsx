@@ -51,6 +51,10 @@ import { FixText } from '../shell/computer-screen.jsx';
 // "whatever the CLI picks" is stored as.
 const DEFAULT_MODEL = '__default';
 
+// A new teammate's folder until it is saved: ~/Conn/<name>, made then, so
+// what it saves on its computer never lands in whatever project was open.
+const OWN = '__own';
+
 const shortDir = (dir, home) => (home && dir?.startsWith(home) ? `~${dir.slice(home.length)}` : dir);
 
 function blank() {
@@ -64,7 +68,7 @@ function blank() {
     model: '',
     mode: settings.agent?.mode || 'ask',
     effort: '',
-    dir: project.focused || project.dir || '',
+    dir: OWN,
     instructions: '',
     // Settled once Docker has answered: on where it can run, off where not.
     computer: null,
@@ -162,7 +166,7 @@ function EditorDialog({ editing, template }) {
      folder is only where the chats run, so it is not asked about. */
   const [mount, setMount] = useState({ dir: null, problem: null });
   useEffect(() => {
-    if (!computerOn || !form.dir) return undefined;
+    if (!computerOn || !form.dir || form.dir === OWN) return undefined;
     let live = true;
     window.conn.computers?.checkFolder?.(form.dir)
       .then((r) => { if (live) setMount({ dir: form.dir, problem: r?.problem || null }); })
@@ -172,7 +176,8 @@ function EditorDialog({ editing, template }) {
   const mountProblem = computerOn && mount.dir === form.dir ? mount.problem : null;
 
   const others = teammatesState().list.filter((t) => t.id !== editing?.id);
-  const local = tried ? problems(form, others) : null;
+  const check = (f) => problems({ ...f, dir: f.dir === OWN ? '/own' : f.dir }, others);
+  const local = tried ? check(form) : null;
   const errors = { ...(mountProblem && { dir: mountProblem }), ...(local || {}), ...(refused || {}) };
   const set = (key) => (value) => { setRefused(null); setForm((f) => ({ ...f, [key]: value })); };
 
@@ -188,18 +193,24 @@ function EditorDialog({ editing, template }) {
   const pickProvider = (id) => setForm((f) => ({ ...f, provider: id, model: '' }));
 
   const pickFolder = async () => {
-    const dir = await window.conn.teammates.pickFolder(form.dir || undefined).catch(() => null);
+    const dir = await window.conn.teammates.pickFolder(form.dir && form.dir !== OWN ? form.dir : undefined).catch(() => null);
     if (dir) set('dir')(dir);
   };
 
   const save = async (e) => {
     e?.preventDefault?.();
     setTried(true);
-    if (problems(form, others) || mountProblem || saving) return;
+    if (check(form) || mountProblem || saving) return;
     setSaving(true);
+    let dir = form.dir;
+    if (dir === OWN) {
+      const own = await window.conn.onboarding.ownFolder(form.name.trim()).catch((err) => ({ error: err.message }));
+      if (own?.error) { setSaving(false); return setRefused({ dir: own.error }); }
+      dir = own.dir;
+    }
     const body = {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
-      effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead, hires: !!form.hires,
+      effort: form.effort, dir, instructions: form.instructions, lead: !!form.lead, hires: !!form.hires,
       memory: form.memory !== false, review: form.review !== false, history: form.history !== false,
       fullSetup: !!form.fullSetup,
       projects: (form.projects || []).map(({ dir, name, provider }) => ({ dir, name, ...(provider ? { provider } : {}) })),
@@ -220,7 +231,7 @@ function EditorDialog({ editing, template }) {
     const from = !editing && form.routines && res?.teammate ? templateById(form.template) : null;
     if (from?.routines?.length) {
       for (const r of from.routines) {
-        await window.conn.routines.create({ teammate: res.teammate.id, name: r.name, prompt: fill(r.prompt, form.dir), schedule: r.schedule, on: true }).catch(() => null);
+        await window.conn.routines.create({ teammate: res.teammate.id, name: r.name, prompt: fill(r.prompt, dir), schedule: r.schedule, on: true }).catch(() => null);
       }
       loadRoutines();
     }
@@ -425,10 +436,16 @@ function EditorDialog({ editing, template }) {
               <FieldLabel>Folder</FieldLabel>
               <div className="flex items-center gap-2">
                 <span
-                  title={form.dir}
+                  title={form.dir === OWN ? undefined : form.dir}
+                  data-slot="teammate-folder"
                   className={cn('min-w-0 flex-1 truncate rounded-md border px-2.5 py-1.5 text-[13px]', !form.dir && 'text-muted-foreground', errors.dir && 'border-destructive')}>
-                  {form.dir ? shortDir(form.dir, home) : 'No folder yet'}
+                  {form.dir === OWN
+                    ? <>A folder of its own <span className="text-fg-3">~/Conn/{form.name.trim() || 'its name'}</span></>
+                    : form.dir ? shortDir(form.dir, home) : 'No folder yet'}
                 </span>
+                {!editing && form.dir !== OWN && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => set('dir')(OWN)}>Its own</Button>
+                )}
                 <Button type="button" variant="outline" size="sm" onClick={pickFolder}>
                   <FolderIcon />
                   Choose
@@ -686,7 +703,7 @@ function ProjectsField({ form, set, others, home, providers, error }) {
     if (dir) add(dir);
   };
   // Its own folder first, then each teammate's, each once.
-  const theirs = [{ id: 'self', name: form.name.trim() || 'Its', dir: form.dir }, ...(others || [])]
+  const theirs = [{ id: 'self', name: form.name.trim() || 'Its', dir: form.dir === OWN ? '' : form.dir }, ...(others || [])]
     .filter((t, i, all) => t.dir && !have.has(t.dir) && all.findIndex((x) => x.dir === t.dir) === i);
   const recents = [...new Set([...(project.projects || []).map((p) => p.dir || p), ...(project.recents || []).map((r) => r.dir || r)])]
     .filter((d) => typeof d === 'string' && d && !have.has(d) && !theirs.some((t) => t.dir === d)).slice(0, 6);

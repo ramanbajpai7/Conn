@@ -178,6 +178,7 @@ const hire = createHire({
   agents: () => providerStates(),
   models: () => allModels(),
   labelOf: (id) => registry?.get(id)?.label || id,
+  ownFolder,
 });
 // Each teammate's own Linux desktop, in a local container. See computers.js.
 // The agent's copy of a screenshot is made the way the browser's is.
