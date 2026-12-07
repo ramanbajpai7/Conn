@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { useEscapeBack } from '../shell/modal-store';
 import { getSkillsVersion, skillsState, startSkills, subscribeSkills } from '../shell/skills-store.js';
 import { getTeammatesVersion, subscribeTeammates, teammatesState } from '../shell/teammates-store';
 import { repositoryOf } from '../../../shared/github-tool.js';
@@ -645,6 +646,7 @@ function DetailItem({ icon: Icon, name, description }) {
 // One app's page: what it does, its tools and skills when Conn knows them, and
 // where it comes from.
 function AppDetail({ app, state, note, tools, skills, onBack, onAct, onManage, onDisconnect }) {
+  useEscapeBack(onBack);
   const capabilities = [tools && plural(tools.length, 'tool'), skills.length && plural(skills.length, 'skill')].filter(Boolean);
   const info = [
     ['Capabilities', capabilities.join(', ') || app.capability || (state === 'connected' ? 'Shown once a chat uses it' : 'Shown once connected')],

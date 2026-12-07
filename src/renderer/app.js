@@ -733,27 +733,18 @@ function hideRight() {
   requestAnimationFrame(resizeActive);
 }
 
-/* Customize takes the whole window: the rail and the right column go while
-   it is up and come back as they were when it closes. A terminal it opened in
-   the meantime, to sign in or update, is one you are watching, so it stays. */
+/* Home and the Board take the chat's place and the right column's room, and
+   leave the rail, which is how you get back to one folder. The column comes
+   back as it was when they close. Showing or hiding the rail meanwhile is
+   yours, and naming railOpen ends its yield to the column (layout-store). */
 let beforeFullPage = null;
 
-// keepRail is the Board's: it takes the chat's place and the right column's
-// room, and leaves the rail, which is how you get back to one folder.
-// With the rail left up, showing or hiding it is yours, and leaving the page
-// keeps what you chose rather than putting back what it was on the way in.
-export function enterFullPage({ keepRail = false } = {}) {
+export function enterFullPage() {
   if (!beforeFullPage) {
-    beforeFullPage = { railOpen: state.railOpen, rightOpen: state.rightOpen, keepRail };
+    beforeFullPage = { rightOpen: state.rightOpen };
     setPreviewFull(false);
-  } else if (beforeFullPage.keepRail && !keepRail) {
-    beforeFullPage.railOpen = state.railOpen;
   }
-  // From Settings to the Board the rail comes back as it was before Settings
-  // put it away, rather than staying put away for good.
-  const railOpen = keepRail ? (beforeFullPage.keepRail ? state.railOpen : beforeFullPage.railOpen) : false;
-  beforeFullPage.keepRail = keepRail;
-  setLayout({ railOpen, rightOpen: false });
+  setLayout({ railOpen: state.railOpen, rightOpen: false });
   syncRight();
 }
 
@@ -761,7 +752,7 @@ export function leaveFullPage() {
   const was = beforeFullPage;
   if (!was) return;
   beforeFullPage = null;
-  setLayout({ railOpen: was.keepRail ? state.railOpen : was.railOpen, rightOpen: was.rightOpen || state.rightOpen });
+  setLayout({ railOpen: state.railOpen, rightOpen: was.rightOpen || state.rightOpen });
   syncRight();
   requestAnimationFrame(() => { syncBounds(); resizeActive(); });
 }

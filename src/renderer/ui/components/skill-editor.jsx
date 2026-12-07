@@ -39,6 +39,7 @@ import { Seg } from '@/components/page';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { AppChip, ago } from '@/components/conn-skills';
 import { cn } from '@/lib/utils';
+import { useEscapeBack } from '../shell/modal-store';
 import { toast } from '../shell/toast';
 import { SHOW_ROW } from '../shell/team-jump.js';
 import {
@@ -450,6 +451,9 @@ function Editor({ editing }) {
 
   const close = () => closeEditor();
   const leave = () => (dirty ? setAsking(true) : close());
+  // Escape asks before throwing edits away, and never also closes the
+  // Marketplace. A dialog or menu of this page takes Escape itself.
+  useEscapeBack(leave);
 
   const save = async (force = false) => {
     if (!form || saving || blocking) return;
@@ -481,15 +485,6 @@ function Editor({ editing }) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       save(false);
-      return;
-    }
-    // Escape asks before throwing edits away, and never also closes
-    // Customize, which listens for it further up.
-    if (e.key === 'Escape' && !e.defaultPrevented) {
-      e.preventDefault();
-      // A dialog or menu of this page closes itself; the page stays.
-      if (e.target?.closest?.('[role=dialog],[role=alertdialog],[role=menu],[role=listbox]')) return;
-      leave();
     }
   };
 
