@@ -38,6 +38,7 @@ import { messengerNote } from '../../shared/action-tool';
 import { workNote } from '../../shared/work-tool';
 import { splitRoutine } from '../../shared/routine';
 import { routinesNote } from '../../shared/routine-tool';
+import { hireNote } from '../../shared/hire-tool';
 
 const conn = () => window.conn;
 
@@ -843,7 +844,7 @@ export function useAgent() {
         const away = chat !== activeRef.current || chatCovered();
         edit(chat, (c) => {
           const turnError = failed && !c.stopped
-            ? msg.turnError ?? classify.claude({ ...c.failure, result: msg })
+            ? msg.turnError ?? (!c.provider || c.provider === 'claude' ? classify.claude({ ...c.failure, result: msg }) : classify.stopped(c.provider, msg.subtype))
             : null;
           return {
             ...c,
@@ -1344,7 +1345,7 @@ export function useAgent() {
       ? [messengerNote(''), workNote({ projects: snap.work?.on !== false ? mate.projects || [] : [], prefix: '' })]
       : [];
     const told = preamble
-      ? [computerNote, teamNote, routinesNote(), typeof skillsNote === 'string' ? skillsNote : '', ...messengerNotes, parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, routinesNote(), mate.lead ? hireNote() : '', typeof skillsNote === 'string' ? skillsNote : '', ...messengerNotes, parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
       : '';
     /* A packet owed by Continue in a new chat (a chat only Conn still has):
        built by main from its own copy, it rides ahead of the first message

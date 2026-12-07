@@ -36,6 +36,8 @@ const SUMMARY = {
   create_routine: (i) => i.name,
   update_routine: (i) => i.name || i.id,
   list_routines: nothing,
+  // Who the lead is adding, and as what.
+  create_teammate: (i) => [i.name, i.role].filter(Boolean).join(', '),
   // Never the note's words: a Memory line under the turn says what was
   // saved, and an export or a tool summary should not repeat the text.
   remember: nothing,
@@ -121,7 +123,7 @@ function toolLabel(name) {
   return BROWSER_BY_ROUTE.get(bare.slice('browser_'.length)) ?? bare;
 }
 
-const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine'], ['remember', 'Remember'], ['update_memory', 'Change memory'], ['list_memories', 'List memories'], ['list_skills', 'List skills'], ['save_skill', 'Save skill'], ['read_skill', 'Read skill'], ['github_read', 'Read GitHub'], ['gmail_read', 'Read Gmail'], ...Object.entries(RECALL_LABELS)]);
+const NAMES = new Map([['ExitPlanMode', 'Proposed plan'], ['conn_thread_read', 'Read earlier items'], ['message_teammate', 'Message teammate'], ['create_routine', 'Create routine'], ['list_routines', 'List routines'], ['update_routine', 'Change routine'], ['create_teammate', 'Add teammate'], ['remember', 'Remember'], ['update_memory', 'Change memory'], ['list_memories', 'List memories'], ['list_skills', 'List skills'], ['save_skill', 'Save skill'], ['read_skill', 'Read skill'], ['github_read', 'Read GitHub'], ['gmail_read', 'Read Gmail'], ...Object.entries(RECALL_LABELS)]);
 
 // What a person calls it: "Screenshot", not browser_screenshot.
 const toolName = (label) =>

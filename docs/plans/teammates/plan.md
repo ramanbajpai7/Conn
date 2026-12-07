@@ -53,6 +53,8 @@ Phase order is a recommendation.
 
 **Released in Conn 0.25.0 (2026-12-07):** phases 1 to 6c, routines, first-run setup, the vault and the GitHub and Gmail apps, without packaged browser sign-in (#196). Release pass and decisions: #192.
 
+**After 0.25.0 (2026-12-07):** the lead adds teammates itself with `create_teammate` (lead only, turns the person started only, Ask shows a card, Plan refuses, eight an hour). OpenCode's own `question` tool is denied, because over ACP it ended the turn as cancelled with the questions unseen. A turn an ACP agent ends early now names that agent, not Claude. Code: `src/shared/hire-tool.js`, `src/main/hire.js`.
+
 **Direction set by the owner on 2026-12-06.** Teammates are bots: they work on their own while the
 laptop is on (routines now, watchers later), and later on a VPS around the clock. The agent CLIs and
 subscriptions the person connects (Claude, Codex, OpenCode, Grok, Copilot, later OpenRouter) are only

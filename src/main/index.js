@@ -42,7 +42,7 @@ const { hideParts, showAgain, afterRetry } = require('./hidden-chats');
 const { createStitchCache } = require('./stitch-cache');
 const { createRelay } = require('./window-relay');
 const { createThreadReader } = require('./thread-read');
-const { THREAD_ROUTE, TEAM_ROUTE, ACTION_ROUTE, WORK_ROUTES, WORK_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE } = require('./bridge');
+const { THREAD_ROUTE, TEAM_ROUTE, ACTION_ROUTE, HIRE_ROUTE, WORK_ROUTES, WORK_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE } = require('./bridge');
 const { createTeamMessages, FILE_NAME: TEAM_FILE } = require('./team-messages');
 // The messenger (teammates phase 6c): cards for the person and project work.
 const { createActions, FILE_NAME: ACTIONS_FILE } = require('./actions');
@@ -54,6 +54,9 @@ const { teamInstructions } = require('../shared/team-message');
 const { createRoutines, FILE_NAME: ROUTINES_FILE, LEDGER_NAME: ROUTINE_RUNS_FILE, LOCK_NAME: ROUTINES_LOCK } = require('./routines');
 const { createBackground } = require('./background');
 const routineTools = require('../shared/routine-tool');
+// The lead adds teammates (create_teammate). See hire.js.
+const hireTools = require('../shared/hire-tool');
+const { createHire } = require('./hire');
 const routineRules = require('../shared/routine');
 const { createMemory, FILE_NAME: MEMORIES_FILE } = require('./memory');
 const { createReviewer, claudeRunner, codexRunner, acpRunner, cleanupDays } = require('./memory-review');
@@ -169,6 +172,13 @@ let chosenEffort = EFFORT.includes(settings.get('agent').effort) ? settings.get(
 const chatPrefs = createChatPrefs();
 // The saved agents the rail lists first. See teammates.js.
 const teammates = new Teammates();
+// create_teammate, judged against what this computer has installed.
+const hire = createHire({
+  teammates,
+  agents: () => providerStates(),
+  models: () => allModels(),
+  labelOf: (id) => registry?.get(id)?.label || id,
+});
 // Each teammate's own Linux desktop, in a local container. See computers.js.
 // The agent's copy of a screenshot is made the way the browser's is.
 // The panel's live picture is a small JPEG, so a thumbnail every few seconds
@@ -1445,6 +1455,12 @@ function workNoteFor(chat, resume, prefix = '') {
   const on = settings.get('work').on !== false;
   return workTools.workNote({ projects: on ? mate.projects || [] : [], prefix });
 }
+/* What the lead's chat is told about adding teammates, with the tool named
+   the way this agent sees it, or '' for any other chat. A lead alone on its
+   team has it too: that is when it is needed most. */
+function hireNoteFor(chat, resume, prefix = '') {
+  return teammateOfChat(chat, resume)?.lead ? hireTools.hireNote(prefix) : '';
+}
 // Whether this teammate's chat is offered the project work tools.
 function offersWork(chat, resume) {
   const mate = teammateOfChat(chat, resume);
@@ -1539,6 +1555,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   // full name there; Claude's in-process tool and the ACP agents' go bare.
   const teamNote = teamNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
   const routinesNote = routinesNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
+  const hireNote = hireNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
   // A teammate's Conn skills (phase 6), after the routines note and before
   // its memory note, then its own instructions, which keep the last word.
   // Claude also loads the skills it is given as the conn-skills plugin view.
@@ -1572,13 +1589,14 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     // the same way; Claude's in-process session adds it itself, and the ACP
     // agents read it off the conn MCP server.
     instructions: takesInstructions(runs)
-      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, skillsNote, messengerNote, workNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
+      ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, hireNote, skillsNote, messengerNote, workNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
       : '',
     computer,
     actions: !!messengerNote,
     work: workOn,
     team: !!teamNote,
     routines: !!routinesNote,
+    hire: !!hireNote,
     memory: memoryOn,
     recall: recallOn,
     skills: skillsOn ? { save: skillsSave } : null,
@@ -1601,6 +1619,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
       ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
+      ...(hireNote ? { CONN_HIRE: '1', CONN_HIRE_NOTE: hireNoteFor(chat, resume) } : {}),
       ...(memoryOn ? { CONN_MEMORY: '1', CONN_MEMORY_NOTE: memoryTools.memoryNote() } : {}),
       ...(recallOn ? { CONN_RECALL: '1', CONN_RECALL_NOTE: recallTools.recallNote() } : {}),
       ...(skillsOn ? { CONN_SKILLS: '1', CONN_SKILLS_SAVE: skillsSave ? '1' : '0', CONN_SKILLS_NOTE: skillTools.toolsNote('', skillsSave) } : {}),
@@ -1619,6 +1638,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         ? teamMessages.send({ chat, args }).then((result) => (opts?.report ? { result } : result))
       : ROUTINE_ROUTES.has(tool)
         ? Promise.resolve(routineToolCall(chat, tool, args)).then((result) => (opts?.report ? { result } : result))
+      : tool === HIRE_ROUTE
+        ? Promise.resolve(hireToolCall(chat, args)).then((result) => (opts?.report ? { result } : result))
       : MEMORY_ROUTES.has(tool)
         ? Promise.resolve(memoryToolCall(chat, tool, args, opts?.toolUseId)).then((result) => (opts?.report ? { result } : result))
       : RECALL_ROUTES.has(tool)
@@ -1985,6 +2006,14 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   if (ROUTINE_ROUTES.has(tool)) {
     if (!named || !chatProjects.has(named)) throw new Error(routineTools.notSaved(routineTools.REFUSE.notTeammate()));
     const out = routineToolCall(named, tool, args);
+    if (out.isError) throw new Error(out.text);
+    return report ? { result: out.text } : out.text;
+  }
+  /* create_teammate, as the calling chat's teammate, which must be the
+     lead. A terminal belongs to no teammate, so it cannot add one. */
+  if (tool === HIRE_ROUTE) {
+    if (!named || !chatProjects.has(named)) throw new Error(hireTools.notAdded(hireTools.REFUSE.notTeammate()));
+    const out = hireToolCall(named, args);
     if (out.isError) throw new Error(out.text);
     return report ? { result: out.text } : out.text;
   }
@@ -2509,6 +2538,14 @@ function routineToolCall(chat, tool, args) {
     args: args && typeof args === 'object' ? args : {},
     origin: { mate, mode: modeOfChat(chat), routine: !o.request && o.routine ? o.routine : null, message: !!o.request },
   });
+}
+
+/* create_teammate from a teammate's chat. The chat says who is asking;
+   hire.js refuses anyone but the lead, and any turn the person did not
+   start. */
+function hireToolCall(chat, args) {
+  const mate = teammateOfChat(chat, sessions.get(chat)?.sessionId || null);
+  return hire.call({ mate, origin: turnOrigin(chat), args: args && typeof args === 'object' ? args : {} });
 }
 
 /* A messenger tool call (phase 6c) from a teammate's chat: ask_person, or

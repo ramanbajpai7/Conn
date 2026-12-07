@@ -28,6 +28,17 @@ export function permPreview(label, input = {}, { rowShown = false } = {}) {
     ].filter(Boolean);
     return lines.length ? { kind: 'command', command: lines.join('\n'), description: 'A routine runs at set times in this teammate\'s chat, while you may be away' } : null;
   }
+  // A teammate the lead wants to add: who, on what, and the start of their
+  // instructions, since they can act once they are on the team.
+  if (label === 'create_teammate') {
+    const on = [input.agent, input.model, input.effort && `${input.effort} effort`, input.mode && `${input.mode} mode`].filter(Boolean).join(' · ');
+    const lines = [
+      [input.name, input.role].filter(Boolean).join(', '),
+      on,
+      typeof input.instructions === 'string' && input.instructions.trim() && input.instructions.trim().split('\n')[0],
+    ].filter(Boolean);
+    return lines.length ? { kind: 'command', command: lines.join('\n'), description: 'A new teammate on your team, who you and the lead can message' } : null;
+  }
   if (rowShown) return null;
   const hunks = editHunks(label, input);
   if (!hunks?.length) return null;

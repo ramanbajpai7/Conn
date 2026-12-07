@@ -12,6 +12,7 @@ const { githubTool } = require('../shared/github-tool');
 const { recallTool } = require('../shared/recall-tool');
 const { actionTool } = require('../shared/action-tool');
 const { workTool, STATUS: WORK_STATUS } = require('../shared/work-tool');
+const { hireTool } = require('../shared/hire-tool');
 
 // Matches bare browser_* names and mcp__(preview|conn)__browser_* only.
 const CONN_BROWSER_MCP = /^(?:mcp__(?:preview|conn)__)?(browser_\w+)$/;
@@ -164,6 +165,14 @@ function decide(mode, tool, input) {
     return mode === 'ask' ? ask() : ALLOW;
   }
 
+  // create_teammate grows the person's team with an agent that can then
+  // act, so it is judged like setting up a routine: Ask shows a card, Auto
+  // and Full bypass let it through, Plan refuses.
+  if (hireTool(tool)) {
+    if (mode === 'plan') return deny('plan mode does not add teammates');
+    return mode === 'ask' ? ask() : ALLOW;
+  }
+
   // Memory (teammates phase 5). The notes are Conn's own, not the project's,
   // and every save is shown with Undo, so they go in every mode, Plan
   // included: asking would only teach people to click Allow unread.
@@ -227,5 +236,5 @@ function decideCodex(mode, tool, input) {
 
 module.exports = {
   SDK_MODE, CODEX_MODE, DEFAULT_MODE, MODES, isMode, everyMode, normalizeMode, decide, decideCodex, riskOf, READ_ONLY,
-  browserTool, computerTool, teamTool, routineTool, memoryTool, skillTool, recallTool, actionTool, workTool,
+  browserTool, computerTool, teamTool, routineTool, hireTool, memoryTool, skillTool, recallTool, actionTool, workTool,
 };

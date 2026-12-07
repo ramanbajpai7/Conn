@@ -89,6 +89,20 @@ const classify = {
     return build(id, err?.code === ACP_AUTH_REQUIRED ? 'auth' : sniff(raw), raw);
   },
 
+  /* A turn an agent ended early by itself, by the reason it gave (ACP's
+     stopReason, or a result's subtype). A turn the person stopped never
+     comes here: the window draws that as stopped, not failed. */
+  stopped(id, reason) {
+    const { name } = PROVIDERS[id] || { name: id || 'The agent' };
+    const said = {
+      cancelled: `${name} cancelled the turn before it finished. Retry, or send a new message.`,
+      max_tokens: `${name} hit its output limit before it finished. Retry, or ask for less at once.`,
+      max_turn_requests: `${name} stopped after too many steps in one turn. Ask it to carry on.`,
+      refusal: `${name} declined to continue.`,
+    }[reason] || `${name} ended the turn early${reason && reason !== 'error' ? ` (${reason})` : ''}.`;
+    return build(id, 'unknown', '', { fallback: said });
+  },
+
   text(id, raw) {
     return build(id, sniff(String(raw || '')), raw);
   },
