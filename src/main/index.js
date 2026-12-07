@@ -4032,10 +4032,13 @@ function registerIpc() {
   // next open. A folder this window does not have open gets only yours.
   ipcMain.handle('pipelines:list', (_e, { dir } = {}) => {
     const root = typeof dir === 'string' && open.has(path.resolve(dir)) ? path.resolve(dir) : null;
-    return { pipelines: pipelines.list(root), userDir: pipelines.userDir() };
+    return { pipelines: pipelines.list(root), userDir: pipelines.userDir(), ran: pipelines.ranOnce() };
   });
   ipcMain.handle('pipelines:example', () => {
     try { return pipelines.writeExample(); } catch (e) { return { error: e.message }; }
+  });
+  ipcMain.handle('pipelines:starter', () => {
+    try { return pipelines.writeStarter(); } catch (e) { return { error: e.message }; }
   });
   ipcMain.handle('runs:list', () => pipelines.listRuns());
   ipcMain.handle('pipelines:hold', (_e, { dirs } = {}) => {

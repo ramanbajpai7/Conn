@@ -35,6 +35,9 @@ const showTeammates = () => {
   showChat();
 };
 
+// Pipelines, the modal, over whatever is up.
+const showPipelines = () => window.connChat?.pipelines?.(true);
+
 export const TOURS = {
   welcome: {
     id: 'welcome',
@@ -209,6 +212,82 @@ export const TOURS = {
           if (!active && list.length) await openTeammate(list[0]);
           if (teammatesState().active) runCommand('teammate', true);
         },
+      },
+    ],
+  },
+
+  pipelines: {
+    id: 'pipelines',
+    title: 'Your first pipeline',
+    summary: 'Run a small pipeline: two bots, one gate, one click each.',
+    // Only offered before a first run: the Pipelines page asks for it then.
+    trigger: { area: 'pipelines' },
+    steps: [
+      {
+        id: 'what',
+        target: 'pipelines-intro',
+        placement: 'bottom',
+        title: 'Work, passed along',
+        body: 'Each bot does one stage in its own chat and hands its reply to the next. Let us run a small one together.',
+        advance: 'next',
+        prepare: showPipelines,
+      },
+      {
+        id: 'open',
+        target: 'pipelines-run',
+        placement: 'bottom',
+        title: 'Run a pipeline',
+        body: 'I saved a small starter in your pipelines folder. It only reads, so nothing changes. Click Run pipeline.',
+        advance: { on: 'click' },
+        prepare: async () => {
+          showPipelines();
+          await window.conn.pipelines.starter();
+        },
+      },
+      {
+        id: 'pick',
+        target: 'pipeline-starter-option',
+        around: 'pipeline-dialog',
+        placement: 'right',
+        title: 'Look around, then Suggest',
+        body: 'The first stage stops at a gate, so you read its reply before the second one starts. Click it to choose it.',
+        advance: { on: 'click' },
+      },
+      {
+        id: 'start',
+        target: 'pipeline-start',
+        around: 'pipeline-dialog',
+        placement: 'right',
+        title: 'Start it',
+        body: 'It runs in the folder above. Every stage opens a chat of its own.',
+        advance: { until: (ctx) => ctx.since('pipeline-run') > 0, hint: 'Click Start to carry on' },
+      },
+      {
+        id: 'run',
+        target: 'pipeline-run',
+        placement: 'bottom',
+        title: 'There it goes',
+        body: 'This is the run. Click a stage any time to watch its chat work.',
+        advance: 'next',
+        prepare: showPipelines,
+      },
+      {
+        id: 'gate',
+        target: 'pipeline-run',
+        placement: 'bottom',
+        title: 'Your turn at the gate',
+        body: 'When Look around is done the run stops here. Read its reply, then press Continue to hand it to Suggest.',
+        advance: { until: (ctx) => ctx.since('pipeline-continued') > 0, hint: 'Press Continue when it stops' },
+        prepare: showPipelines,
+      },
+      {
+        id: 'done',
+        target: 'pipelines-run',
+        placement: 'bottom',
+        title: 'That is a pipeline',
+        body: 'Run it again any time, or write your own as a YAML file in .conn/pipelines/ in a project. This tour stays in Take a tour.',
+        advance: 'next',
+        prepare: showPipelines,
       },
     ],
   },

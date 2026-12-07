@@ -65,6 +65,37 @@ stages:
     same: build
 `;
 
+/* The pipeline the Pipelines intro offers for a first run: two read-only
+   stages, the first stopping at a gate, so a person sees work handed from
+   one chat to the next and what Continue does, and nothing in their folder
+   changes. */
+const STARTER = `# Your first Conn pipeline. Each stage runs in a chat of its own, in order.
+# {{look}} is the look stage's reply, handed on to the next stage.
+# Docs: https://github.com/umarbashirr/Conn/blob/main/docs/guide.md#pipelines
+name: First pipeline
+description: One bot looks around this folder, the next suggests what to do
+stages:
+  - id: look
+    title: Look around
+    prompt: |
+      Look around this folder without changing anything. In three short
+      sentences, say what it is and how it is laid out.
+    mode: plan
+    gate: true
+
+  - id: suggest
+    title: Suggest
+    prompt: |
+      Here is a short description of a folder:
+
+      {{look}}
+
+      Suggest three small, safe improvements, one line each. Do not change
+      any files.
+    mode: plan
+`;
+const STARTER_ID = 'user:first-pipeline';
+
 function readOne(file, scope) {
   const name = path.basename(file).replace(/\.ya?ml$/i, '');
   const base = { id: `${scope}:${name}`, scope, file, name };
@@ -101,16 +132,23 @@ function list(dir) {
   return [...own, ...readDir(userDir(), 'user')];
 }
 
-// Writes the example into ~/.conn/pipelines, or leaves one already there alone.
-function writeExample() {
+// Writes a pipeline into ~/.conn/pipelines, or leaves one already there alone.
+function writeOwn(name, text) {
   const dir = userDir();
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'feature.yml');
-  if (!fs.existsSync(file)) fs.writeFileSync(file, EXAMPLE);
+  const file = path.join(dir, name);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, text);
   return { ok: true, file, dir };
 }
+const writeExample = () => writeOwn('feature.yml', EXAMPLE);
+const writeStarter = () => ({ ...writeOwn('first-pipeline.yml', STARTER), id: STARTER_ID });
 
 // ------------------------------------------------------------------ runs
+
+/* Whether this person has ever run a pipeline. The runs folder is made by
+   the first saveRun and never removed (putting a run away deletes its file,
+   not the folder), so it outlasts the runs themselves. */
+const ranOnce = () => fs.existsSync(runsDir());
 
 // A window that may still be driving a run. Same test the bridge files use.
 function alive(pid) {
@@ -184,4 +222,4 @@ function removeRun(id, { pid = process.pid } = {}) {
   return { ok: true };
 }
 
-module.exports = { list, writeExample, saveRun, listRuns, removeRun, userDir, runsDir, PROJECT_DIR, EXAMPLE };
+module.exports = { list, writeExample, writeStarter, ranOnce, saveRun, listRuns, removeRun, userDir, runsDir, PROJECT_DIR, EXAMPLE, STARTER, STARTER_ID };
