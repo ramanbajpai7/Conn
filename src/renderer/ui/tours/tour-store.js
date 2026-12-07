@@ -158,16 +158,21 @@ let queue = [];
 let pump = 0;
 let firstRunAsked = false;
 
-/* Nothing starts over the boot splash, setup, a dialog, a menu or a
-   permission card: it waits until they are gone. */
-const blocked = () => !!(state.tour || state.picker
-  || document.getElementById('boot')
-  || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-perm-card]'));
+/* Nothing starts over the boot splash, setup, a menu, a permission card or
+   a dialog the tour is not about: it waits until they are gone. A tour whose
+   first target is inside every open dialog (Apps, in the Marketplace) is the
+   dialog's own and starts over it. */
+function blocked(id) {
+  if (state.tour || state.picker || document.getElementById('boot')) return true;
+  const first = findTarget(TOURS[id].steps[0].target);
+  return [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [data-perm-card]')]
+    .some((el) => !first || !el.contains(first));
+}
 
 function tick() {
   queue = queue.filter(eligible);
   if (!queue.length) { clearInterval(pump); pump = 0; return; }
-  if (!blocked()) startTour(queue.shift());
+  if (!blocked(queue[0])) startTour(queue.shift());
 }
 
 function request(id) {
