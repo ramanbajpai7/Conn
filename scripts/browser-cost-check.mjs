@@ -63,6 +63,9 @@ const defSize = (t) => {
   return t.name.length + t.description.length + J(schema).length;
 };
 const table = browserTools(z);
+const viewportSize = defSize(table.find((t) => t.name === 'browser_viewport'));
+const viewportGrowth = Math.max(0, viewportSize - 256); // before emulation options
+check('viewport-definition-growth-under-250-chars', viewportGrowth < 250, `${viewportGrowth} chars`);
 const always = table.filter((t) => ALWAYS_LOADED.has(t.name)).reduce((n, t) => n + defSize(t), 0);
 console.log(`always-loaded definitions: ${ALWAYS_LOADED.size} tools, ${always} chars (before ${BEFORE.alwaysLoaded})`);
 console.log(`appended instructions: ${INSTRUCTIONS.length} chars (before ${BEFORE.instructions})`);
@@ -84,7 +87,7 @@ const listChars = J(listed).length;
 const serverInstructions = client.getInstructions() || '';
 await client.close();
 console.log(`conn MCP server: ${listed.length} tools, tools/list ${listChars} chars (before ${BEFORE.mcpList}), instructions ${serverInstructions.length} chars`);
-check('mcp-tool-list-no-larger', listChars <= BEFORE.mcpList);
+check('mcp-tool-list-with-bounded-viewport-growth', listChars <= BEFORE.mcpList + viewportGrowth);
 
 // Recall (teammates phase 5b, spec 05b section 4.6): what the history tools
 // add to every session start of a teammate whose history Conn keeps. On

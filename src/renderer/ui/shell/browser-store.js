@@ -41,6 +41,7 @@ const blank = () => ({
   drawerOpen: false,
   drawerTab: 'console',
   viewport: '',
+  emulation: '',
   // The frame's scale, pinned while a handle is being dragged. Refitting on
   // every move would slide the handle out from under the pointer.
   hold: null,
@@ -588,7 +589,10 @@ window.conn.browser.onState((s) => {
   const wasLive = b.live;
   const hadError = !!b.error;
   const hadViewport = b.viewport;
+  const hadEmulation = b.emulation;
   if (s.viewport !== undefined) b.viewport = s.viewport;
+  if (s.emulation !== undefined) b.emulation = s.emulation;
+  if (hadEmulation !== b.emulation) changed();
   const wasRecording = b.recording;
   b.recording = !!s.recording;
   if (!drawing && wasRecording !== b.recording) changed();
