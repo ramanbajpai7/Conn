@@ -232,8 +232,17 @@ function runArgs({ key, mounts, image, owner = '', limits = LIMITS }) {
     '--workdir', '/workspace',
     '--user', '1000:1000',
     '--env', `CONN_SCREEN=${SCREEN.width}x${SCREEN.height}`,
+    // The desktop's clock should read the person's time, not the image's UTC.
+    ...(hostZone() ? ['--env', `TZ=${hostZone()}`] : []),
     image,
   ];
+}
+
+/* An IANA zone name such as Asia/Kolkata, or null when the host reports none
+   that looks like one, so a bad value never reaches docker run. */
+function hostZone() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return typeof zone === 'string' && /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/.test(zone) ? zone : null;
 }
 
 // Eight characters: the VNC handshake reads no more than that.

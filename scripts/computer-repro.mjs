@@ -209,7 +209,7 @@ try {
     // The VNC password is not among them; it went in over stdin.
     const env = info.Config.Env.map((e) => e.split('=')[0]).sort();
     assert.ok(!env.includes('CONN_VNC_PASSWORD'), 'no password in the environment');
-    assert.deepEqual(env.filter((k) => !['PATH', 'DEBIAN_FRONTEND', 'LANG', 'LC_ALL', 'HOME', 'DISPLAY', 'CONN_SCREEN'].includes(k)), []);
+    assert.deepEqual(env.filter((k) => !['PATH', 'DEBIAN_FRONTEND', 'LANG', 'LC_ALL', 'HOME', 'DISPLAY', 'CONN_SCREEN', 'TZ'].includes(k)), []);
     assert.equal(h.NetworkMode, networkOf(ID));
     const net = JSON.parse(docker('network', 'inspect', networkOf(ID)))[0];
     assert.equal(net.Options['com.docker.network.bridge.enable_icc'], 'false');
