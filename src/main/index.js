@@ -1606,6 +1606,9 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   const messengerNote = messengerNoteFor(chat, resume, own);
   const workNote = workNoteFor(chat, resume, own);
   const workOn = offersWork(chat, resume);
+  // A Claude teammate without Full Claude setup starts light: none of the
+  // person's own settings, MCP servers or connectors, and a few reading tools.
+  const light = runs === 'claude' && !!mate && !mate.fullSetup;
   const agent = row.createSession({
     resume: resume || null,
     // A teammate's standing instructions, read when the session starts so an
@@ -1638,7 +1641,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     mode: prefs.mode,
     effort: prefs.effort || undefined,
     cwd,
-    settings: row.catalogKind === 'claude' ? row.catalog.sessionSettings(cwd) : undefined,
+    settings: row.catalogKind === 'claude' ? { ...row.catalog.sessionSettings(cwd), ...(light && { disableClaudeAiConnectors: true }) } : undefined,
+    light,
     mcpOff: row.catalogKind === 'claude' ? row.catalog.offAtRuntime(cwd) : undefined,
     // The chat rides into the conn MCP server's environment, so its calls come
     // back naming this chat instead of being guessed from the folder.
@@ -1659,7 +1663,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(workOn ? { CONN_WORK: '1' } : {}),
     },
     mcp: previewMcp(cwd),
-    shared: mcpRegistry.launchList(nodeBin()),
+    shared: light ? [] : mcpRegistry.launchList(nodeBin()),
     invoke: (tool, args, actor, opts) => (tool === THREAD_ROUTE
       ? threadRead(chat, args).then((result) => (opts?.report ? { result } : result))
       : tool === githubTool.NAME

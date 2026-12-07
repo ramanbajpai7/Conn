@@ -69,7 +69,7 @@ function syncGuestVisibility() {
 // is a copy that is replaced whenever it changes, from here or from the
 // settings page.
 let prefs = {
-  appearance: { theme: 'dark', accent: DEFAULT_ACCENT, zoom: 1, fitWindow: true },
+  appearance: { theme: 'dark', accent: DEFAULT_ACCENT, zoom: 1, fitWindow: false },
   terminal: { fontSize: 13, fontFamily: '"JetBrainsMono Nerd Font Mono", ui-monospace, monospace' },
   chat: { fontSize: 15, fontFamily: '' },
 };
@@ -221,7 +221,7 @@ const FIT_BASE = { width: 1300, height: 820 };
 const FIT_MAX = 1.25;
 
 function windowFit() {
-  if (prefs.appearance?.fitWindow === false) return 1;
+  if (prefs.appearance?.fitWindow !== true) return 1;
   // innerWidth is in CSS pixels at the zoom now drawn; times that zoom is
   // the window's own size, which does not move when the zoom does.
   const now = window.conn.win.zoomFactor?.() || shown;

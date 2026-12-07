@@ -79,6 +79,8 @@ function blank() {
     review: true,
     // Keep history (phase 5b): Conn's own copy of its chats, on by default.
     history: true,
+    // Full Claude setup: off, so a teammate starts light.
+    fullSetup: false,
     // Projects it may hand work to (phase 6c).
     projects: [],
   };
@@ -199,6 +201,7 @@ function EditorDialog({ editing, template }) {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
       effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead, hires: !!form.hires,
       memory: form.memory !== false, review: form.review !== false, history: form.history !== false,
+      fullSetup: !!form.fullSetup,
       projects: (form.projects || []).map(({ dir, name, provider }) => ({ dir, name, ...(provider ? { provider } : {}) })),
       // Docker being away today does not take the computer off a teammate
       // that had one; only the switch does.
@@ -453,6 +456,17 @@ function EditorDialog({ editing, template }) {
                 the longer story is behind its (i). */}
             <div data-slot="teammate-switches" className="divide-y divide-line rounded-[10px] border border-line px-3.5">
               <MemoryRow form={form} set={set} editing={editing} />
+
+              {form.provider === 'claude' && (
+                <ToggleRow
+                  id="teammate-full-setup"
+                  slot="teammate-full-setup-switch"
+                  label="Full Claude setup"
+                  checked={!!form.fullSetup}
+                  onChange={set('fullSetup')}
+                  line={form.fullSetup ? 'Your CLAUDE.md, plugins, skills, MCP servers and every built-in tool.' : 'Light: Conn\'s tools plus reading files and the web.'}
+                  more="Off, a chat starts at about 7k tokens instead of about 30k. Your CLAUDE.md, plugins, MCP servers, connectors and Claude's coding tools stay out. Project work still runs in a full project session. Takes effect on the next session." />
+              )}
 
               <ToggleRow
                 id="teammate-computer"

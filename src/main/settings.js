@@ -23,7 +23,8 @@ const DEFAULTS = {
     accent: DEFAULT_ACCENT, // see shared/accents.js
     zoom: 1,
     // Grow the shell on a big window, on top of `zoom` (renderer app.js).
-    fitWindow: true,
+    // Off by default, so the zoom the menu shows is the zoom on screen.
+    fitWindow: false,
   },
   terminal: {
     fontSize: 13,

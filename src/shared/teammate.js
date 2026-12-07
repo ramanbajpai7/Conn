@@ -201,6 +201,10 @@ function normalize(raw) {
     // Recall (phase 5b): Conn keeps its own copy of the teammate's chats,
     // on unless turned off for this teammate alone.
     history: raw.history !== false,
+    // Full Claude setup: the person's own CLAUDE.md, plugins, skills, MCP
+    // servers, connectors and every built-in tool. Off by default, so a chat
+    // about anything carries only Conn's notes and a few reading tools.
+    fullSetup: raw.fullSetup === true,
     // Project work (phase 6c): none until the person adds one.
     projects: normalizeProjects(raw.projects),
     createdAt: Number(raw.createdAt) || 0,

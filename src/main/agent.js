@@ -33,9 +33,10 @@ const OWNER_WAIT = 400;
 
 // What Conn asks for when it compacts a Claude chat (section 8.4).
 const { COMPACT_PROMPT } = require('../shared/context-policy');
+const LIGHT_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'AskUserQuestion'];
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, pane, guard, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, pane, guard, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail, light }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -73,6 +74,8 @@ class AgentSession extends EventEmitter {
     // Whether the chat's teammate has a computer Docker can run, settled when
     // the session starts: the tools a session is offered are fixed then.
     this.computer = computer === true;
+    // A teammate without Full Claude setup (teammates.js fullSetup).
+    this.light = light === true;
     // Whether the chat is a teammate's on a team of two or more with messaging
     // on, so it is offered message_teammate. Settled at the start like the
     // computer; what it is told about the team comes in with `instructions`.
@@ -169,7 +172,11 @@ class AgentSession extends EventEmitter {
         // Without this a subagent is a black box: only its tool calls come
         // through, never what it was thinking or what it concluded.
         forwardSubagentText: true,
-        settingSources: ['user', 'project', 'local'],
+        settingSources: this.light ? [] : ['user', 'project', 'local'],
+        // Claude's built-in tools are about 17k tokens of every prompt; a light
+        // teammate keeps the ones for reading and asking. Conn's own tools
+        // come through its MCP server either way.
+        ...(this.light && { tools: LIGHT_TOOLS }),
         // Launched from a desktop launcher the app has a bare environment: every
         // MCP server configured as a plain command name fails to start, and a
         // key exported in an rc file is nowhere to be found. See shell-env.js.
