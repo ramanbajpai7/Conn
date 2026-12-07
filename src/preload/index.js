@@ -20,6 +20,20 @@ if (process.argv.includes('--conn-round')) {
   ipcRenderer.invoke('win:state').then(square).catch(() => {});
 }
 
+/* The theme on <html> before the first paint, so the boot splash in
+   index.html is drawn in it while the bundle still loads. app.js sets the
+   same attribute again once it runs, and owns it from then on. */
+{
+  let theme = 'dark';
+  try {
+    const pref = ipcRenderer.sendSync('settings:sync')?.appearance?.theme;
+    theme = pref === 'light' || pref === 'dark' ? pref : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  } catch {}
+  const mark = () => { if (!document.documentElement.dataset.theme) document.documentElement.dataset.theme = theme; };
+  if (document.documentElement) mark();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); mark(); } }).observe(document, { childList: true });
+}
+
 const on = (channel) => (cb) => {
   const handler = (_e, payload) => cb(payload);
   ipcRenderer.on(channel, handler);
