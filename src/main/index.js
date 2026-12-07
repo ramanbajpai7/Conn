@@ -1551,6 +1551,9 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
 
   const row = rowOf(runs);
   const computer = await offersComputer(teammateOfChat(chat, resume));
+  // A teammate given a computer never drives the person's pane, even while
+  // Docker is down and the computer cannot be offered: it says so instead.
+  const ownComputer = !!teammateOfChat(chat, resume)?.computer;
   // Codex reaches the tool through the conn MCP server, so it is told its
   // full name there; Claude's in-process tool and the ACP agents' go bare.
   const teamNote = teamNoteFor(chat, resume, runs === 'codex' ? 'mcp__conn__' : '');
@@ -1592,6 +1595,8 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ? [runs === 'codex' && computer ? computerInstructions('mcp__conn__') : '', teamNote, routinesNote, hireNote, skillsNote, messengerNote, workNote, memoryNote, teammateInstructions(chat, resume), memoryParts.blocks].filter(Boolean).join('\n\n')
       : '',
     computer,
+    // A teammate with a computer browses there, never in the person's pane.
+    pane: !ownComputer,
     actions: !!messengerNote,
     work: workOn,
     team: !!teamNote,
@@ -1617,6 +1622,7 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
       ...(gmailAccess?.capability && { CONN_GMAIL_CAPABILITY: gmailAccess.capability }),
       ...(githubAccess?.capability && { CONN_GITHUB_CAPABILITY: githubAccess.capability }),
       ...(computer ? { CONN_COMPUTER: '1' } : {}),
+      ...(ownComputer ? { CONN_PANE: '0' } : {}),
       ...(teamNote ? { CONN_TEAM: '1', CONN_TEAM_NOTE: teamNoteFor(chat, resume) } : {}),
       ...(routinesNote ? { CONN_ROUTINES: '1', CONN_ROUTINES_NOTE: routinesNoteFor(chat, resume) } : {}),
       ...(hireNote ? { CONN_HIRE: '1', CONN_HIRE_NOTE: hireNoteFor(chat, resume) } : {}),
@@ -2098,6 +2104,13 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
     return report ? { result, caused: null } : result;
   }
   if (named && !chatProjects.has(named)) throw new Error(`no chat ${named} in this window`);
+  // The pane is the person's browser. A teammate with a computer is offered
+  // none of its tools; a call that arrives anyway (an old server, a guess)
+  // is refused, pointing at its own browser.
+  // Read off the chat's teammate, not its session: a parked chat has none.
+  if (named && teammateOfChat(named, sessions.get(named)?.sessionId || null)?.computer) {
+    throw new Error('Not done: the browser pane is the person\'s own. Open pages in your computer\'s Chromium with computer_open, and look with computer_screenshot.');
+  }
   const chat = named || chatForTool(from);
   // Each step comes back through here under its own route, so it is judged,
   // asked about and leased exactly as the same call made alone would be.

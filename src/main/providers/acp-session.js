@@ -256,7 +256,7 @@ function optionFor(options, decision) {
 }
 
 class AcpSession extends EventEmitter {
-  constructor({ spec, cwd, resume, model, mode, effort, bridgeEnv, mcp, shared }) {
+  constructor({ spec, cwd, resume, model, mode, effort, bridgeEnv, mcp, shared, pane }) {
     super();
     this.spec = spec;
     this.cwd = cwd;
@@ -266,6 +266,7 @@ class AcpSession extends EventEmitter {
     this.effort = effort || null;
     this.bridgeEnv = bridgeEnv || {};
     this.mcp = mcp || null;
+    this.pane = pane;
     this.shared = shared || [];
     this.queue = [];
     this.closed = false;
@@ -279,7 +280,9 @@ class AcpSession extends EventEmitter {
     this.block = null;
     // Browser instructions ride ahead of the first turn only, the same way
     // Codex puts them on thread/start.
-    this.preface = this.mcp ? ACP_INSTRUCTIONS : null;
+    // A teammate with a computer is offered no pane tools (`pane: false`),
+    // so it hears nothing about the pane either.
+    this.preface = this.mcp && this.pane !== false ? ACP_INSTRUCTIONS : null;
     this.modes = [];
     this.config = [];
     this.startedAt = 0;

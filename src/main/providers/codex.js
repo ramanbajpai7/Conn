@@ -29,6 +29,7 @@ function create({ cacheDir, settings }) {
       effort: opts.effort,
       bridgeEnv: opts.bridgeEnv,
       previews: opts.mcp || null,
+      pane: opts.pane,
       shared: opts.shared,
       instructions: opts.instructions,
     }),

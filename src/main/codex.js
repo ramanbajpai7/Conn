@@ -153,7 +153,7 @@ class CodexSession extends EventEmitter {
   // Tests shorten it; see scripts/handoff-inject-repro.mjs.
   static injectMs = INJECT_MS;
 
-  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions }) {
+  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions, pane }) {
     super();
     // How a server is made, which a plain-node check swaps for a fake one.
     this.server = server || ((o) => new AppServer(o));
@@ -163,6 +163,8 @@ class CodexSession extends EventEmitter {
     this.effort = effort || null;
     this.bridgeEnv = bridgeEnv || {};
     this.previews = previews;
+    // A teammate with a computer has no pane tools, so no pane instructions.
+    this.pane = pane !== false;
     this.shared = shared || [];
     this.mode = normalizeMode(mode);
     this.preface = null;
@@ -244,7 +246,7 @@ class CodexSession extends EventEmitter {
       // Additive, unlike baseInstructions, which would replace the whole prompt
       // codex builds for itself and take its own tools with it.
       // A teammate's instructions go the same way, after Conn's.
-      ...(developer(this.previews ? CODEX_INSTRUCTIONS : '', this.instructions)),
+      ...(developer(this.previews && this.pane ? CODEX_INSTRUCTIONS : '', this.instructions)),
       ...(this.model ? { model: this.model } : {}),
     };
     const res = resume

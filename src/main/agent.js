@@ -34,7 +34,7 @@ const OWNER_WAIT = 400;
 const { COMPACT_PROMPT } = require('../shared/context-policy');
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, pane, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -79,6 +79,9 @@ class AgentSession extends EventEmitter {
     this.routines = routines === true;
     // Whether the chat is the lead's, so it is offered create_teammate.
     this.hire = hire === true;
+    // False for a teammate with a computer of its own: the pane is the
+    // person's browser, so it is offered none of the browser tools.
+    this.pane = pane !== false;
     // Whether the chat's teammate keeps notes (phase 5), so it is offered the
     // memory tools. Settled when the session starts.
     this.memory = memory === true;
@@ -193,7 +196,7 @@ class AgentSession extends EventEmitter {
   // What goes on the end of the CLI's own system prompt: the browser notes
   // when there is a browser to drive, then the teammate's instructions.
   #appended() {
-    return [this.preview ? INSTRUCTIONS : '', this.computer ? COMPUTER_INSTRUCTIONS : '', this.instructions].filter(Boolean).join('\n\n');
+    return [this.preview && this.pane ? INSTRUCTIONS : '', this.computer ? COMPUTER_INSTRUCTIONS : '', this.instructions].filter(Boolean).join('\n\n');
   }
 
   /**
@@ -203,7 +206,7 @@ class AgentSession extends EventEmitter {
    */
   browserHandlers(z) {
     if (!this.invoke) return [];
-    const table = browserTools(z);
+    const table = this.pane ? browserTools(z) : [];
     // Reading this chat's earlier items, which a handoff names by id. Main
     // knows which chat this session is, so nothing the agent passes can name
     // another.

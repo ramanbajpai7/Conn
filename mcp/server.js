@@ -29,6 +29,10 @@ const githubCapability = process.env.CONN_CHAT && process.env.CONN_GITHUB_CAPABI
 // The app starts this server for a teammate's chat with CONN_COMPUTER set when
 // that teammate has a computer Docker can run. Only then are its tools listed.
 const computer = process.env.CONN_COMPUTER === '1' && !!process.env.CONN_CHAT;
+// The preview pane is the person's browser. A teammate with a computer of its
+// own (CONN_PANE=0) is offered none of its tools: its pages go in its
+// computer's Chromium.
+const pane = process.env.CONN_PANE !== '0';
 // message_teammate: for a teammate's chat on a team of two or more with
 // messaging on (CONN_TEAM, with what the team is in CONN_TEAM_NOTE), and for
 // a server started from a shell, which belongs to no chat: its messages come
@@ -140,10 +144,12 @@ async function call(tool, args = {}, signal) {
 const server = new McpServer(
   { name: 'conn', version: '0.1.0' },
   { instructions: [
-    'Controls the preview browser pane next to this terminal.',
-    'browser_snapshot returns [ref=eN] handles that browser_click and other actions take.',
-    ...(ownRules ? [] : ['Put steps you can plan ahead in one browser_batch call; any browser tool is a step there, named bare.']),
-    'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console.',
+    ...(pane ? [
+      'Controls the preview browser pane next to this terminal.',
+      'browser_snapshot returns [ref=eN] handles that browser_click and other actions take.',
+      ...(ownRules ? [] : ['Put steps you can plan ahead in one browser_batch call; any browser tool is a step there, named bare.']),
+      'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console.',
+    ] : []),
     ...(computer ? [COMPUTER_INSTRUCTIONS] : []),
     ...(team && teamNote ? [teamNote] : []),
     ...(routinesNote ? [routinesNote] : []),
@@ -166,7 +172,7 @@ const wrap = (fn) => async (args, extra) => {
   catch (e) { return { content: [{ type: 'text', text: `error: ${e.message}` }], isError: true }; }
 };
 
-const table = browserTools(z);
+const table = pane ? browserTools(z) : [];
 let batch;
 for (const t of table) {
   const tool = server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.schema }, wrap(async (a, signal) => {
@@ -318,7 +324,7 @@ if (work) own(workTool.NAMES.map((n) => [n, workTool.DESCRIPTIONS[n], (zz) => wo
 // A client lists the tools only once it has said it is initialized, so the
 // batch is gone before Claude Code looks.
 server.server.oninitialized = () => {
-  if (ownRules && claudeCode()) batch.remove();
+  if (ownRules && claudeCode()) batch?.remove();
 };
 
 server.connect(new StdioServerTransport()).catch((e) => {

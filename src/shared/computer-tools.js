@@ -141,7 +141,7 @@ function computerInstructions(prefix = '') {
     `Use ${n('computer_screenshot')} to look before you click (coordinates are its screen pixels), and again after each meaningful step.`,
     'Ask the person before paying for anything or doing anything that cannot be undone.',
     'If a computer tool says the person has control, or that another teammate is using the computer, wait and try again.',
-    'Keep using the preview browser tools for this project\'s own dev server.',
+    'The browser pane beside this chat is the person\'s own, and you have no tools for it: every page you open, including a local dev server, goes in your computer\'s Chromium.',
   ].join(' ');
 }
 const COMPUTER_INSTRUCTIONS = computerInstructions();
