@@ -239,7 +239,7 @@ async function claudeApi(s) {
   };
 }
 
-export async function boot({ root = ROOT, xvfb = false, claude = false, onboarding = false, noAgents = false } = {}) {
+export async function boot({ root = ROOT, xvfb = false, claude = false, onboarding = false, noAgents = false, tours = false } = {}) {
   if (!fs.existsSync(path.join(root, 'build', 'renderer', 'index.html'))) throw new Error('no renderer build: run `npx vite build` first');
   const began = Date.now();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'conn-verify-'));
@@ -256,7 +256,11 @@ export async function boot({ root = ROOT, xvfb = false, claude = false, onboardi
   fs.writeFileSync(path.join(s.home, '.zshrc'), '');
   // A fresh HOME is a new install, and a new install opens on first-run setup.
   // Runs that are not about setup start past it; --onboarding leaves it on.
-  if (!onboarding) fs.writeFileSync(path.join(s.home, '.conn', 'settings.json'), J({ onboarding: { done: true, step: 0, version: 1 } }));
+  // Guided tours stay off so they do not cover what a run looks at; --tours
+  // leaves them on.
+  if (!onboarding) {
+    fs.writeFileSync(path.join(s.home, '.conn', 'settings.json'), J({ onboarding: { done: true, step: 0, version: 1 }, ...(!tours && { tours: { off: true } }) }));
+  }
 
   const electron = createRequire(path.join(root, 'package.json'))('electron');
   const args = [
@@ -784,7 +788,7 @@ const stdin = async () => { let t = ''; for await (const c of process.stdin) t +
 
 const COMMANDS = {
   async boot({ flags }) {
-    const s = await boot({ xvfb: !!flags.xvfb, claude: !!flags.claude, onboarding: !!flags.onboarding, noAgents: !!flags['no-agents'], ...(flags.root && { root: path.resolve(flags.root) }) });
+    const s = await boot({ xvfb: !!flags.xvfb, claude: !!flags.claude, onboarding: !!flags.onboarding, noAgents: !!flags['no-agents'], tours: !!flags.tours, ...(flags.root && { root: path.resolve(flags.root) }) });
     console.log(`ready inspect=${s.inspect} cdp=${s.cdp} boot=${s.bootMs}ms\nsession ${s.dir}\nproject ${s.project}`);
   },
   async doctor({ s, flags }) {
