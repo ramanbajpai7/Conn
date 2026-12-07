@@ -251,6 +251,7 @@ function createSessionSize({
     const idleFor = idle ? P.span(now() - (s.lastTurnEndedAt || now())) : '';
     let built = null;
     try { built = await packetFor(chat, { idle, idleFor }); } catch (e) { log(`[conn] session size: no rollover packet (${e.message})`); }
+    const armed = s.armed;
     s.armed = null;
     if (!built?.text) {
       shrunk(chat, { kind: idle ? 'idle' : 'fresh', ok: false, reason: 'Conn has no copy of this chat to start a fresh session from.' });
@@ -258,7 +259,7 @@ function createSessionSize({
     }
     const before = s.used || 0;
     Object.assign(s, { used: 0, shrinks: s.shrinks + 1, lastShrinkUsed: 0, failures: 0, effective: 0 });
-    const out = { packet: built.text, why: idle ? 'idle' : 'size', carried: built.carried, total: built.total, turns: built.turns, tokens: built.tokens, idleFor, before };
+    const out = { packet: built.text, why: idle ? 'idle' : armed || 'size', carried: built.carried, total: built.total, turns: built.turns, tokens: built.tokens, idleFor, before };
     shrunk(chat, { kind: idle ? 'idle' : 'fresh', ok: true, before, after: built.tokens || 0, carried: built.carried, total: built.total, turns: built.turns, idleFor, why: out.why });
     return out;
   }
@@ -270,8 +271,10 @@ function createSessionSize({
   }
 
   // Fresh session now: armed, and done at the next message, which costs nothing until then.
-  function freshNow(chat) {
-    watch.raw(chat).armed = 'person';
+  // `why` is 'person' from the meter, or 'computer' when the teammate's computer
+  // went on or off: a resumed session keeps the tools and notes it started with.
+  function freshNow(chat, why = 'person') {
+    watch.raw(chat).armed = why;
     announce(chat);
     return { ok: true, armed: true };
   }

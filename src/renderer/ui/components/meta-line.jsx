@@ -204,6 +204,7 @@ export function SeamLine({ seam = {}, className, ...props }) {
   const failed = seam.ok === false;
   const label = seamText(seam);
   const why = seam.why === 'person' ? 'You asked for it.'
+    : seam.why === 'computer' ? 'Its computer was switched on or off, and a resumed session keeps the browser it started with.'
     : seam.why === 'idle' || seam.kind === 'idle' ? 'The chat sat idle past the prompt cache, so resuming would have re-read all of it at full price.'
       : seam.why === 'kept' ? 'The agent no longer has this chat; Conn started it again from its own copy.'
         : seam.why === 'ineffective' ? 'The compaction left the chat near the threshold.'
