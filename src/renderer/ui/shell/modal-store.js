@@ -1,7 +1,7 @@
-/* A page that opens as a modal over whatever is on screen: Settings,
-   Pipelines and Schedule. Its value is null while it is shut, else what it
-   was opened on (Settings' section, or true). */
-import { useSyncExternalStore } from 'react';
+/* A page that opens as a modal over whatever is on screen: Settings, the
+   Marketplace, Pipelines and Schedule. Its value is null while it is shut,
+   else what it was opened on (a section, or true). */
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 export function modalStore() {
   let value = null;
@@ -30,4 +30,26 @@ export function modalStore() {
 export function focusDialog(e) {
   e.preventDefault();
   e.currentTarget.focus();
+}
+
+/* A page inside a modal (an app's page, the skill editor) that Escape steps
+   back out of before the modal closes. The newest one mounted answers. */
+const backs = [];
+
+export function useEscapeBack(back) {
+  const latest = useRef(back);
+  latest.current = back;
+  useEffect(() => {
+    const entry = () => latest.current();
+    backs.push(entry);
+    return () => backs.splice(backs.indexOf(entry), 1);
+  }, []);
+}
+
+// For a modal's onEscapeKeyDown: steps back, and keeps the modal open, when a
+// page inside it is showing.
+export function escapeBack(e) {
+  if (!backs.length) return;
+  e.preventDefault();
+  backs.at(-1)();
 }
