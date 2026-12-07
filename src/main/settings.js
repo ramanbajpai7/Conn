@@ -13,6 +13,7 @@ const { DIR } = require('./projects');
 const { defaultKeybindings } = require('../shared/keybindings');
 const { DEFAULT_ENGINE } = require('../shared/search-engines');
 const { ACCENTS, DEFAULT_ACCENT } = require('../shared/accents');
+const { ZOOM_BASE, nearestStep } = require('../shared/zoom');
 const { PER_HOUR_MAX } = require('../shared/team-message');
 
 const FILE = path.join(DIR, 'settings.json');
@@ -25,6 +26,9 @@ const DEFAULTS = {
     // Grow the shell on a big window, on top of `zoom` (renderer app.js).
     // Off by default, so the zoom the menu shows is the zoom on screen.
     fitWindow: false,
+    // Files written before the shell was drawn at ZOOM_BASE have no marker,
+    // and their zoom was measured from a true 100%. See normalize.
+    zoomBase: ZOOM_BASE,
   },
   terminal: {
     fontSize: 13,
@@ -284,6 +288,13 @@ function normalize(raw) {
   if (!out.routines.background) out.routines.openAtLogin = false;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;
   if (raw.chat && raw.chat.sizeFrom === undefined && out.chat.fontSize === 13) out.chat.fontSize = DEFAULTS.chat.fontSize;
+  // A size someone picked keeps looking the same on the new base; the old
+  // default, 1, grows with it.
+  const oldZoom = Number(raw.appearance?.zoom);
+  if (raw.appearance && raw.appearance.zoomBase === undefined && oldZoom > 0 && oldZoom !== 1) {
+    out.appearance.zoom = nearestStep(oldZoom / ZOOM_BASE);
+  }
+  out.appearance.zoomBase = ZOOM_BASE;
   const shown = out.opencode.shown;
   out.opencode.shown = Array.isArray(shown) ? shown.filter((v) => typeof v === 'string' && v) : null;
   return out;
