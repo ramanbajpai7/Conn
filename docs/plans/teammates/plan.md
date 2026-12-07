@@ -38,9 +38,9 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 5 | Memory and skills | Merged (PR #117, 2026-12-06) | `specs/05-memory.md` |
 | 5b | Recall: full history kept, searched locally, sessions kept small | Merged (PR #118, 2026-12-06) | `specs/05b-recall.md`, `research/` |
 | 6 | Conn skills: Conn's own skill library, used by teammates instead of each CLI's | Merged (PR #120, 2026-12-06) | `specs/06-conn-skills.md` |
-| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Pass 2 (Home) merged (PR #121); Pass 3 (Profile) merged (PR #123); teammate bots merged (PR #124); first-run setup merged parts 1 and 2 (PR #125, #126), part 3 in review | `docs/plans/ui-pass/` |
+| 6b | UI pass: lessons from the Grok Bot and OpenBot tours | Pass 1 merged (PR #119); Pass 2 (Home) merged (PR #121); Pass 3 (Profile) merged (PR #123); teammate bots merged (PR #124); first-run setup merged (PR #125, #126, #127) | `docs/plans/ui-pass/` |
 | 6c | Teammate messenger: plain messages, action cards, project work handed to project sessions | Merged (PR #122) | `specs/07-messenger.md` |
-| 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | Not started | |
+| 7 | Conn apps, vault and approval rules: GitHub and Gmail first, one app at a time | In progress: vault (PR #132), Marketplace UI (PR #133), GitHub read-only (PR #134), Gmail read-only (PR #189), browser sign-in code (PR #191); approval rules and shared connections open (#139, #140) | `specs/13-gmail.md` |
 | 8 | Bot mode: teammates use only Conn's tools, apps and skills, not the CLI's own | Not started | |
 | 9 | Marketplace: Conn apps, skills, plugins and bot templates | Not started | |
 | 10 | Watchers: Conn checks sources itself at no usage cost and wakes a teammate on change | Later | |
@@ -50,6 +50,8 @@ Noncommercial: read for ideas only, never copy code. Grok Bot is proprietary: id
 | 14 | Voice, run trace, backup models | Later | |
 
 Phase order is a recommendation.
+
+**Released in Conn 0.25.0 (2026-12-07):** phases 1 to 6c, routines, first-run setup, the vault and the GitHub and Gmail apps, without packaged browser sign-in (#196). Release pass and decisions: #192.
 
 **Direction set by the owner on 2026-12-06.** Teammates are bots: they work on their own while the
 laptop is on (routines now, watchers later), and later on a VPS around the clock. The agent CLIs and

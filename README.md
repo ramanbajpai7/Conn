@@ -1,8 +1,8 @@
 # Conn
 
-**Your agent can finally see the page.**
+**A team of AI agents that works on your machine.**
 
-Conn puts your coding agent next to your shell and a live browser, in one window. It edits the code, opens the page, clicks through it, and checks its own work before it says it's done. You watch it happen, and you can take the browser back any time.
+Conn turns the agent CLIs you already use into teammates: agents with a name, a role and a memory, that work in your folders, run routines on a schedule, message each other, and use a computer and a browser you can watch and take over. Everything runs on your own computer. Conn is also the workbench it started as: your coding agent next to your shell and a live browser, in one window.
 
 [![Release](https://img.shields.io/github/v/release/umarbashirr/Conn?filter=v*&label=release)](https://github.com/umarbashirr/Conn/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -17,7 +17,16 @@ Conn runs the agent CLI you already have, with its own login. No API key and no 
 
 **Claude Code** · **Codex** · **Cursor** · **Grok** · **OpenCode** · **GitHub Copilot**
 
-## What it does
+## Teammates
+
+- **Agents you talk to by name.** Start from a role (Builder, Tester, Researcher, Writer, Chief of staff) and give it a face, a folder and instructions. Each teammate chat reads like a messenger, and a teammate asks you with a card when it needs a decision.
+- **Routines.** Weekdays at 9:00, every Friday, or whenever you press Run now. Keep Conn in the tray and they run while the window is closed.
+- **A team, not a single agent.** Teammates message each other, a lead hands out work, and a teammate can hand a task to a project chat and report back.
+- **Memory, history and skills.** Teammates save short notes as they work, search their own past chats, and keep procedures they worked out as skills. All of it stays on your computer.
+- **A computer they can use.** With Docker, a teammate gets a Linux desktop. Watch it work, or take control and hand back.
+- **Apps.** Connect GitHub and Gmail from the Marketplace, with secrets kept in Conn's Vault, and choose which teammates may use them.
+
+## The workbench
 
 - **A browser the agent can drive.** It loads your app, reads the page, clicks, fills forms, waits, reads the console and network, and takes screenshots it can actually see. Several steps go in one call, which keeps usage close to the agent on its own.
 - **Point instead of describe.** Press `Ctrl+Shift+E`, click any element, and it lands in your message with its selector, size and a screenshot.
@@ -46,7 +55,7 @@ irm https://raw.githubusercontent.com/umarbashirr/Conn/main/install.ps1 | iex
 
 Run the same command again to upgrade. Add `--user` on Linux to install without a password.
 
-**Android:** download the phone companion `.apk` from the [releases](https://github.com/umarbashirr/Conn/releases), then pair it from **Customize → Phone** in Conn.
+**Android:** download the phone companion `.apk` from the [releases](https://github.com/umarbashirr/Conn/releases), then pair it from **Settings → Phone** in Conn.
 
 **macOS:** there's no build yet. You can [run Conn from source](CONTRIBUTING.md#run-it-from-source).
 
@@ -54,7 +63,7 @@ Every release, with checksums, is on the [releases page](https://github.com/umar
 
 ## Quick start
 
-1. Open Conn and choose your project folder.
+1. Open Conn. First-run setup picks your agent CLI, your folders and a first teammate.
 2. Start your dev server in Conn's terminal (`` Ctrl+` ``). When it prints a local URL, open it in the browser pane.
 3. Ask the agent for a change and to check it in the browser, for example: *"Make the signup button the same height as the email field, and check it in the browser."*
 
@@ -63,6 +72,7 @@ Every release, with checksums, is on the [releases page](https://github.com/umar
 The [Conn guide](docs/guide.md) covers everything in detail:
 
 - [Install options](docs/guide.md#install) and building from source
+- [Teammates](docs/guide.md#teammates): routines, memory, the computer, apps and the Vault
 - [Projects](docs/guide.md#opening-a-project) and [worktrees](docs/guide.md#worktrees)
 - [The agent panel](docs/guide.md#the-agent-panel), [the Board](docs/guide.md#the-board), [pipelines](docs/guide.md#pipelines) and [skills and MCP servers](docs/guide.md#skills-and-mcp-servers)
 - [The terminal](docs/guide.md#the-terminal) and [recording the page](docs/guide.md#recording-the-page)

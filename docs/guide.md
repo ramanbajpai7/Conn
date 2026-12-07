@@ -168,6 +168,47 @@ Running an AppImage you downloaded yourself, rather than one the installer unpac
 export CONN_APP=~/Apps/conn-0.7.1-x86_64.AppImage
 ```
 
+## Teammates
+
+A teammate is an agent you keep by name: a role, a face, a folder it works in, instructions, and the
+agent CLI and model it runs on. First-run setup makes your first one from a template (Builder,
+Tester, Researcher, Writer, Chief of staff, or Blank). Add more with the `+` beside **Teammates** in
+the conversation list, or **New → New teammate**.
+
+- **Chat.** A teammate's chat reads like a messenger. Its tool steps fold into one line, and the
+  Steps sheet shows them in full. When it needs a decision it asks with a card ("Bram asks"), and
+  your answer goes back to it as a message. Teammates waiting on you show under **Needs you**.
+- **Profile.** The side panel opens on the teammate's Profile: **Activity** (suggestions, routines,
+  its computer, recent runs), **Knows** (memory, skills, history, open work) and **Library** (files
+  it made). Click the pill at the top of the chat to edit the teammate.
+- **Teammates talk to each other.** One teammate can message another and gets the reply back in its
+  own chat. Mark one as the lead to plan and hand out work. A hop limit, an hourly budget and loop
+  detection keep two teammates from talking forever, and a teammate never answers another's
+  permission cards. Give a teammate projects in its editor, and it can hand work to a project chat
+  and report back.
+- **Routines.** A routine is a prompt on a schedule, such as weekdays at 9:00. Make one from the
+  Profile, the **Schedule** page in the rail, or by asking the teammate. Each run starts a new chat,
+  and **Run now** starts one straight away. Routines run only while Conn is running: turn on
+  **Keep running in the background** (Settings → Startup) so closing the window leaves Conn in the
+  tray. Runs missed while the computer was off are reported, not replayed.
+- **Memory.** Every few turns a cheap review pass saves what is worth keeping as short notes, shown
+  under the turn as "Memory: 1 saved" with an Undo. Notes stay on this computer and can be edited
+  under Knows.
+- **Recall.** Conn keeps each teammate's full chat history on this computer and lets the teammate
+  search it, so long work survives a fresh session. Search uses a small local embedding model,
+  downloaded once (about 34 MB for English, 118 MB for the multilingual one; Settings → Teammates).
+- **Skills.** A teammate can save a procedure it worked out as a Conn skill and use it again later.
+  Skills live in Conn's own library (Marketplace → Skills), not in each CLI's.
+- **A computer.** With Docker installed, a teammate gets a Linux desktop to work on, shown in Conn.
+  **Watching** lets you look while it works, and **Take control** pauses it until you hand back. By
+  default the team shares one computer, with a folder for each teammate; Settings → Computer and
+  Docker gives each teammate its own.
+- **Apps and the Vault.** Marketplace → Apps connects **GitHub** (read issues and pull requests from
+  one repository) and **Gmail** (search and read one mailbox, read-only), and you choose which
+  teammates may use each. Secrets go in the **Vault** (Settings → Vault), encrypted with the
+  system's credential storage, and never into prompts. In 0.25 GitHub connects with a token from
+  the Vault and Gmail with your own Google OAuth client; browser sign-in comes later.
+
 ## The agent panel
 
 Type what you want changed and press Enter. The agent has the usual file and shell tools plus the
@@ -590,5 +631,7 @@ outside those terminals can reach the tool routes without that token.
 - Cross-origin iframes appear in snapshots but their contents cannot be read.
 - `screenshot --full`, viewport emulation and `record` go through CDP, and none works while DevTools
   is open, since only one debugger can attach at a time.
+- Routines and teammate-to-teammate work happen only while Conn is running. A teammate's computer
+  needs Docker, and containers made before 0.25 keep UTC on their clock until they are recreated.
 - Updates are not installed silently. Conn finds a new release, downloads the installer for your
   system and hands it over, and you finish the install.
