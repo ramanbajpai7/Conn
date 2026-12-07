@@ -147,6 +147,14 @@ const DEFAULTS = {
     on: true,
     teammatesSave: true,
   },
+  // Guided tours (src/renderer/ui/tours). `off` stops tours starting on their
+  // own; `done` and `skipped` map a tour's id to when that happened, and a
+  // tour in either never starts on its own again. Replay always works.
+  tours: {
+    off: false,
+    done: {},
+    skipped: {},
+  },
   // Recall (phase 5b): Conn's own copy of every teammate chat, searched on
   // this machine, and sessions kept small. `model` is the embedding model
   // (english, multilingual, or off for keyword search only). `shrinkAt` is
@@ -284,6 +292,11 @@ function normalize(raw) {
   if (!out.routines.background) out.routines.openAtLogin = false;
   if (out.chat.fontFamily === OLD_CHAT_SANS) out.chat.fontFamily = DEFAULTS.chat.fontFamily;
   if (raw.chat && raw.chat.sizeFrom === undefined && out.chat.fontSize === 13) out.chat.fontSize = DEFAULTS.chat.fontSize;
+  for (const key of ['done', 'skipped']) {
+    const given = out.tours[key];
+    const ok = given && typeof given === 'object' && !Array.isArray(given);
+    out.tours[key] = ok ? Object.fromEntries(Object.entries(given).filter(([, at]) => typeof at === 'string')) : {};
+  }
   const shown = out.opencode.shown;
   out.opencode.shown = Array.isArray(shown) ? shown.filter((v) => typeof v === 'string' && v) : null;
   return out;
