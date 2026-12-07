@@ -123,7 +123,7 @@ import { ActionCard, actionChip } from '@/components/action-card';
 import { WorkLine } from '@/components/work-line';
 import { TypingBubble } from '@/components/typing-bubble';
 import { StepsSheet } from '@/components/steps-sheet';
-import { messengerRows, plainAsk, presenceOf, PRESENCE_WORD, hiddenTarget } from '@/lib/messenger';
+import { messengerRows, plainAsk, presenceOf, PRESENCE_WORD, activityOf, hiddenTarget } from '@/lib/messenger';
 import { actionCard, answerCard, getActionsVersion, loadActions, subscribeActions } from './shell/actions-store.js';
 import { getWorkVersion, loadWork, openWork as openWorkList, subscribeWork, workEntry, delegatedBy } from './shell/work-store.js';
 import { openWork, openWorkLine } from './shell/team-jump.js';
@@ -956,7 +956,7 @@ export default function App() {
         )}
         {messenger && !empty && <WorkAskCards agent={agent} who={speaker(teammate, agent.provider)} />}
         {messenger
-          ? agent.busy && <TypingBubble avatar={<TeammateAvatar teammate={teammate} size={40} state="working" />} word={PRESENCE_WORD[presence] || 'working…'} />
+          ? agent.busy && <TypingBubble avatar={<TeammateAvatar teammate={teammate} size={40} state="working" />} word={agent.busy ? activityOf(agent.items) : PRESENCE_WORD[presence] || 'working…'} since={agent.busy ? agent.startedAt : 0} />
           : thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
       </ConversationContent>
       {!empty && <ChatOutline items={agent.items} />}

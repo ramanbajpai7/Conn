@@ -124,6 +124,49 @@ export function presenceOf(chat, { work = [], waitingOn = false } = {}) {
 
 export const PRESENCE_WORD = { typing: 'typing…', working: 'working…', idle: '' };
 
+/* What a busy teammate is doing this moment, for the line beside its bot at
+   the foot of the chat: typing, thinking, or the tool it is in, in plain
+   words ("reading index.html", "opening example.com"). A slow model can take
+   a minute over a turn, and a bare "working…" for all of it reads as stuck;
+   this changes as each step does. The gap between two steps is the model
+   deciding what to do next, so it reads as thinking. */
+export function activityOf(items = []) {
+  const top = items.filter(isTop);
+  const last = top[top.length - 1];
+  if (last?.kind === 'assistant' && last.streaming) return 'typing…';
+  if (last?.kind === 'tool' && (last.state === 'input-available' || last.state === 'input-streaming')) return `${doing(last.name, last.input)}…`;
+  if (last?.kind === 'agent' && last.status === 'running') return 'handing off a task…';
+  return 'thinking…';
+}
+
+function doing(tool, raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const name = String(tool || '').replace(/^mcp__[^_]+__/, '').replace(/^conn[-_]/, '');
+  const file = base(input.file_path || input.path || input.notebook_path || input.filePath);
+  switch (name) {
+    case 'Bash': case 'shell': case 'bash': return 'running a command';
+    case 'Read': case 'read': return file ? `reading ${file}` : 'reading files';
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': case 'edit': return file ? `editing ${file}` : 'editing files';
+    case 'Write': case 'write': return file ? `writing ${file}` : 'writing a file';
+    case 'Grep': case 'Glob': case 'grep': case 'glob': return 'searching the files';
+    case 'WebFetch': case 'webfetch': return input.url ? `reading ${host(input.url)}` : 'reading a page';
+    case 'WebSearch': case 'websearch': return 'searching the web';
+    case 'Skill': case 'skill': return 'reading a skill';
+    case 'execute': return 'working through its tools';
+    case 'message_teammate': return input.to ? `messaging ${input.to}` : 'messaging a teammate';
+    case 'start_project_work': return input.project ? `handing work to ${input.project}` : 'handing off work';
+    case 'create_teammate': return input.name ? `adding ${input.name}` : 'adding a teammate';
+    case 'remember': case 'update_memory': return 'remembering';
+    case 'search_history': case 'read_history': return 'looking back through past chats';
+    default:
+      if (name === 'browser_navigate' && input.url) return `opening ${host(input.url)}`;
+      if (/^browser_/.test(name)) return 'using the browser';
+      if (/^computer_/.test(name)) return 'using its computer';
+      if (/routine/.test(name)) return 'setting up a routine';
+      return 'working';
+  }
+}
+
 const base = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
 const host = (u) => {
   try { return new URL(String(u)).host || String(u); } catch { return String(u || '').slice(0, 60); }
