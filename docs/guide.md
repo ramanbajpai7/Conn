@@ -375,6 +375,11 @@ A pipeline is a workflow you repeat, saved once: plan, build, review, fix. Start
 runs in a chat of its own, in order, with what the earlier stages said handed on. **Run pipeline** on
 the Board, or **Run pipeline** in the palette (`Ctrl+K`), lists the ones you have.
 
+Until you have run one, the Pipelines page shows a short intro instead of an empty list.
+**Try a starter pipeline** saves `~/.conn/pipelines/first-pipeline.yml`, two read-only stages
+(Look around, which stops at a gate, then Suggest), and opens it ready to start. **Show me how**
+walks you through the same run, and the tour stays in **Take a tour** after that.
+
 ![A pipeline waiting at its gate, its plan in Needs you](media/pipeline-gate.png)
 
 A pipeline is a YAML file. Put it in `.conn/pipelines/` in a project to keep it with that project,
