@@ -1404,6 +1404,11 @@ function teammateOfChat(chat, resume) {
   return (id && teammates.get(id)) || null;
 }
 
+const PANE_REFUSED = 'Not done: the browser pane is the person\'s own. Open pages in your computer\'s Chromium with computer_open, and look with computer_screenshot.';
+// Whether the chat's teammate has a computer now, which an edit can change
+// under a running session.
+const ownsComputer = (chat) => !!teammateOfChat(chat, sessions.get(chat)?.sessionId || null)?.computer;
+
 function teammateInstructions(chat, resume) {
   return teammateOfChat(chat, resume)?.instructions?.trim() || '';
 }
@@ -1550,7 +1555,10 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   const live = sessions.get(chat);
   const started = live && !live.closed ? (live.provider || chatPrefs.providerOf(chat, provider)) : null;
   const requested = isProviderId(want) ? want : null;
-  if (live && !live.closed && reuseLive(started, requested)) return live;
+  // A session's tools are fixed when it starts, so one started before its
+  // teammate's computer was switched on or off is resumed with the right ones.
+  const stale = live && !live.closed && live.ownComputer !== ownsComputer(chat);
+  if (live && !live.closed && !stale && reuseLive(started, requested)) return live;
   if (live && !live.closed) {
     if (live.working ?? live.busy) return live;
     stopChat(chat);
@@ -1686,9 +1694,12 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
         ? messengerToolCall(chat, tool, args, opts?.toolUseId).then((result) => (opts?.report ? { result } : result))
       : computerTool(tool)
         ? runComputerTool(chat, tool, args).then((result) => (opts?.report ? { result } : result))
-        : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
+        : ownsComputer(chat)
+          ? Promise.reject(new Error(PANE_REFUSED))
+          : driveTool(tool, args, { cwd, actor: actorOf(chat, actor), ...opts })),
   });
   agent.provider = runs;
+  agent.ownComputer = ownComputer;
   agent.githubAccess = githubAccess;
   agent.gmailAccess = gmailAccess;
   sessions.set(chat, agent);
@@ -2142,8 +2153,8 @@ async function runBridgeTool(tool, args, from, named = null, { report = false, s
   // none of its tools; a call that arrives anyway (an old server, a guess)
   // is refused, pointing at its own browser.
   // Read off the chat's teammate, not its session: a parked chat has none.
-  if (named && teammateOfChat(named, sessions.get(named)?.sessionId || null)?.computer) {
-    throw new Error('Not done: the browser pane is the person\'s own. Open pages in your computer\'s Chromium with computer_open, and look with computer_screenshot.');
+  if (named && ownsComputer(named)) {
+    throw new Error(PANE_REFUSED);
   }
   const chat = named || chatForTool(from);
   // Each step comes back through here under its own route, so it is judged,
@@ -4065,7 +4076,14 @@ function registerIpc() {
     try { return { teammate: teammates.create(teammate) }; } catch (e) { return refused(e); }
   });
   ipcMain.handle('teammates:update', (_e, { id, teammate } = {}) => {
-    try { return { teammate: teammates.update(id, teammate) }; } catch (e) { return refused(e); }
+    try {
+      const had = !!teammates.get(id)?.computer;
+      const saved = teammates.update(id, teammate);
+      // Its chats' sessions were offered the pane or the computer when they
+      // started, so each starts fresh at its next message with the other.
+      if (!!saved?.computer !== had) for (const chat of chatPrefs.chatsOf(id)) sessionSize.freshNow(chat, 'computer');
+      return { teammate: saved };
+    } catch (e) { return refused(e); }
   });
   // Its chats stay where they are on disk and in their folders; only the tag
   // that drew them under the teammate goes.

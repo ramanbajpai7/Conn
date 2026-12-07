@@ -56,6 +56,10 @@ function createChatPrefs() {
     return byChat.get(chat)?.teammate ?? null;
   }
 
+  function chatsOf(teammate) {
+    return [...byChat].filter(([, e]) => e.teammate === teammate).map(([chat]) => chat);
+  }
+
   function setTeammate(chat, teammate) {
     entry(chat).teammate = teammate || null;
     return teammate || null;
@@ -91,7 +95,7 @@ function createChatPrefs() {
 
   return {
     modeOf, modelOf, effortOf, providerOf, setMode, setModel, setEffort, setProvider,
-    teammateOf, setTeammate, managesSize, setManageSize, resolve, forget, clear,
+    teammateOf, chatsOf, setTeammate, managesSize, setManageSize, resolve, forget, clear,
   };
 }
 
