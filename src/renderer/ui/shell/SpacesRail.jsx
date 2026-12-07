@@ -574,7 +574,7 @@ export default function SpacesRail() {
             chat's place. */}
         <Space
           label="Marketplace"
-          title="Apps, skills and teammate templates"
+          title="Teammates, apps and skills"
           active={customizing}
           onClick={() => window.connChat?.customize()}>
           <StoreIcon />

@@ -1345,7 +1345,7 @@ export function useAgent() {
       ? [messengerNote(''), workNote({ projects: snap.work?.on !== false ? mate.projects || [] : [], prefix: '' })]
       : [];
     const told = preamble
-      ? [computerNote, teamNote, routinesNote(), mate.lead ? hireNote() : '', typeof skillsNote === 'string' ? skillsNote : '', ...messengerNotes, parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
+      ? [computerNote, teamNote, routinesNote(), mate.lead || mate.hires ? hireNote('', !!mate.lead) : '', typeof skillsNote === 'string' ? skillsNote : '', ...messengerNotes, parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')
       : '';
     /* A packet owed by Continue in a new chat (a chat only Conn still has):
        built by main from its own copy, it rides ahead of the first message

@@ -92,6 +92,7 @@ class Teammates extends EventEmitter {
       instructions: pick('instructions'),
       computer: pick('computer'),
       lead: pick('lead'),
+      hires: pick('hires'),
       memory: pick('memory'),
       review: pick('review'),
       history: pick('history'),
