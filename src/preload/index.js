@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('conn', {
   pipelines: {
     list: (dir) => ipcRenderer.invoke('pipelines:list', { dir }),
     example: () => ipcRenderer.invoke('pipelines:example'),
+    starter: () => ipcRenderer.invoke('pipelines:starter'),
     runs: () => ipcRenderer.invoke('runs:list'),
     saveRun: (run) => ipcRenderer.invoke('runs:save', { run }),
     removeRun: (id) => ipcRenderer.invoke('runs:remove', { id }),
