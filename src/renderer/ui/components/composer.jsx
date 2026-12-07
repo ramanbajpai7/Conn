@@ -1158,6 +1158,16 @@ export function Composer({
   const [rows, setRows] = useState([]);
   const box = useRef(null);
   const toolbar = useRef(null);
+  // A draft that no longer fits one line takes the box's full width, with the
+  // buttons on a row under it. It stays that way until the draft is cleared,
+  // so the box does not jump back and forth as the text gets wider.
+  const seat = useRef(null);
+  const [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    if (!text) { setStacked(false); return; }
+    const el = seat.current?.querySelector('.conn-input');
+    if (!stacked && el && (text.includes('\n') || el.scrollHeight > el.clientHeight + 2 || el.scrollHeight > (float ? 46 : 52))) setStacked(true);
+  }, [text, stacked, float]);
   useFold(toolbar, float);
 
   // Dropping onto the composer is the gesture people try first, so the whole
@@ -1392,6 +1402,8 @@ export function Composer({
     // box is in another document, out from under #agent-root.
     <div
       id="composer"
+      ref={seat}
+      data-stacked={stacked || undefined}
       data-tour={float ? undefined : 'composer'}
       style={tintStyle(teammateById(agent.teammate))}
       className={float ? 'w-full' : 'conn-seat mx-auto w-full max-w-[792px] flex-none px-4 pb-4'}>
@@ -1476,7 +1488,7 @@ export function Composer({
             {/* The attach menu leads the one row. Floating, the way to peek at
                 the chat the page has covered comes first; its dot says the
                 agent or a subagent is at work there. */}
-            <div className={cn('flex flex-none items-center self-end pl-1.5', float ? 'h-[42px]' : 'h-[48px] pl-2')}>
+            <div className={cn('flex flex-none items-center self-end pl-1.5', float ? 'h-[42px]' : 'h-[48px] pl-2', stacked && 'order-2')}>
               {float && (
                 <Button
                   type="button"
@@ -1512,13 +1524,14 @@ export function Composer({
               className={cn(
                 'min-w-40 flex-1 basis-0 px-1.5 text-[14px] leading-[20px]',
                 float ? 'min-h-0 max-h-44 py-[11px]' : 'min-h-0 max-h-60 py-[14px]',
+                stacked && 'order-1 basis-full px-4 pb-1',
               )} />
           </PromptInputBody>
 
           {/* One line of the floating box's input is 42px, and so are the
               ends, so a short draft sits centred and a long one keeps the
               buttons down by the last line. */}
-          <PromptInputFooter className={cn('w-auto min-w-0 shrink py-0 pl-0', float ? 'h-[42px] pr-1.5' : 'h-[48px] pr-2')}>
+          <PromptInputFooter className={cn('w-auto min-w-0 shrink py-0 pl-0', float ? 'h-[42px] pr-1.5' : 'h-[48px] pr-2', stacked && 'order-3 flex-1')}>
             <PromptInputTools ref={toolbar} className="min-w-0 flex-1 gap-1">
 
               <ModeMenu agent={agent} />
