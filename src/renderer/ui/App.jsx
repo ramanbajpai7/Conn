@@ -1489,7 +1489,7 @@ function MessengerLine({ item, agent, who }) {
       </MetaLine>
     );
   }
-  if (item.kind === 'tool' && workTool(item.name)) return <WorkLine item={item} />;
+  if (item.kind === 'tool' && workTool(item.name)) return <WorkLine item={item} agent={agent} />;
   return <Item item={item} agent={agent} who={who} />;
 }
 
@@ -1606,8 +1606,10 @@ function PermActionCard({ item, agent, who }) {
 }
 
 /* A project session a teammate started needs the person (spec section 7.2):
-   its card, relayed into the teammate's chat. Allow and Deny answer the
-   project chat's own card; Always is left to the project chat. */
+   its card, relayed into the teammate's chat. While the project chat is
+   loaded here it is that chat's own card, whole (Always, a question's
+   choices, a plan), answered for that chat, so the person never has to go
+   there; otherwise Allow and Deny on its one line. */
 function WorkAskCards({ agent, who }) {
   useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
@@ -1620,6 +1622,19 @@ function WorkAskCards({ agent, who }) {
     const e = workEntry(a.chat.workId) || null;
     const where = e?.project?.name || folderName({}, a.chat.project) || 'A project';
     const title = e?.title || a.chat.title;
+    const perm = (agent.chats || []).find((c) => c.key === a.chat.key)?.items.find((it) => it.id === a.id && it.kind === 'perm') || null;
+    if (perm) {
+      return (
+        <Row key={`${a.chat.key}:${a.id}`}>
+          <div data-work-ask={a.id} data-work-ask-of={e?.id || ''} className="flex flex-col gap-1">
+            <PermActionCard
+              item={perm}
+              agent={{ ...agent, decide: (id, v, input) => agent.decide(id, v, input, a.chat.key) }}
+              who={{ name: `The ${where} session` }} />
+          </div>
+        </Row>
+      );
+    }
     return (
       <Row key={`${a.chat.key}:${a.id}`}>
         <ActionCard

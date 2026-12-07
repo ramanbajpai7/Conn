@@ -80,6 +80,8 @@ function createDelegations({
   originOf = () => null, relay, report = async () => ({ ok: true }), interrupt = async () => {}, isDir = (d) => {
     try { return fs.statSync(d).isDirectory(); } catch { return false; }
   }, emit = () => {}, now = Date.now, isAlive = alive, tag = () => {},
+  // A teammate's projects, its own folder included when that is a repo.
+  projectsOf = (mate) => mate?.projects || [],
 } = {}) {
   let ledger = readLedger(file, now());
   const touched = new Set();
@@ -265,8 +267,9 @@ function createDelegations({
         const e = byId(workId);
         if (!e || e.teammate !== mate.id) return refuse(W.REFUSE.unknownWork(workId));
         if (e.state === 'removed' || e.chatGone || !e.chat) return refuse(W.REFUSE.chatGone());
-        const project = W.matchProject(mate.projects, e.project.name) || (mate.projects || []).find((p) => p.dir === e.project.dir);
-        if (!project) return refuse(W.REFUSE.unknown(e.project.name, mate.projects || []));
+        const mine = projectsOf(mate);
+        const project = W.matchProject(mine, e.project.name) || mine.find((p) => p.dir === e.project.dir);
+        if (!project) return refuse(W.REFUSE.unknown(e.project.name, mine));
         if ((e.followUps || 0) >= W.LIMITS.followUps) return refuse(W.REFUSE.followUps(e.followUps));
         e.followUps = (e.followUps || 0) + 1;
         e.from = { chat, session: sessionOf(chat) };
@@ -275,7 +278,7 @@ function createDelegations({
         return { text: W.continuedText({ id: e.id, project: e.project.name, title: e.title, busy: !!res.busy || res.ahead > 0 }) };
       }
 
-      const list = mate.projects || [];
+      const list = projectsOf(mate);
       if (!list.length) return refuse(W.REFUSE.none());
       const name = typeof args.project === 'string' ? args.project.trim() : '';
       const project = W.matchProject(list, name);

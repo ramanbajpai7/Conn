@@ -19,6 +19,7 @@ const skillTools = require('../shared/skill-tool');
 const githubTool = require('../shared/github-tool');
 const gmailTool = require('../shared/gmail-tool');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
+const { refusal: guardRefusal } = require('../shared/project-guard');
 const { claudeBinary, takesThinkingDisplay } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
 const { ruleFor, hookWatch, toolLists } = require('./permission-rules');
@@ -34,7 +35,7 @@ const OWNER_WAIT = 400;
 const { COMPACT_PROMPT } = require('../shared/context-policy');
 
 class AgentSession extends EventEmitter {
-  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, pane, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail }) {
+  constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, pane, guard, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail }) {
     super();
     this.cwd = cwd;
     this.invoke = invoke;              // (bridgeTool, args, actor) => Promise<result>
@@ -56,7 +57,9 @@ class AgentSession extends EventEmitter {
     // decide() is what actually gates the call, and it is the same function the
     // other agents use.
     this.mode = normalizeMode(mode);
-    this.permissionMode = SDK_MODE[this.mode];
+    // A teammate's projects' folders, where it may not write (project-guard.js).
+    this.guard = Array.isArray(guard) ? guard : [];
+    this.permissionMode = this.#sdkMode(this.mode);
     this.preface = null;
     // Chosen from the cached catalogue before any session existed, so the first
     // query starts on the right model instead of switching after it is up.
@@ -557,8 +560,18 @@ class AgentSession extends EventEmitter {
   // `agentID` is the subagent's id, the same value task_started calls task_id,
   // so a permission card can say which agent is asking. `title` and
   // `displayName` are the CLI's own wording for the prompt.
+  /* The SDK's mode for a composer mode. Auto and Full bypass let the CLI
+     pass edits without asking canUseTool, so a guarded chat runs them as
+     Ask: every edit comes here, the guard sees it, and decide() lets through
+     what the mode would have. */
+  #sdkMode(mode) {
+    return this.guard.length && (mode === 'auto' || mode === 'bypass') ? SDK_MODE.ask : SDK_MODE[mode];
+  }
+
   canUse(name, input, { suggestions, agentID, title, displayName, toolUseID } = {}) {
     if (agentID && toolUseID) this.#setOwner(toolUseID, agentID);
+    const guarded = guardRefusal(this.guard, name, input, this.cwd);
+    if (guarded) return Promise.resolve({ behavior: 'deny', message: guarded });
     const verdict = decide(this.mode, name, input);
     // A computer call the person already said Always to, in this session.
     const computer = computerTool(name);
@@ -871,7 +884,7 @@ class AgentSession extends EventEmitter {
     this.mode = mode;
     this.grants.clear();
     this.computerGrants.clear();
-    this.permissionMode = SDK_MODE[mode];
+    this.permissionMode = this.#sdkMode(mode);
     this.preface = null;
     try { await this.query?.setPermissionMode(this.permissionMode); } catch {}
     return this.mode;

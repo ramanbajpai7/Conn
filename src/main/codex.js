@@ -27,6 +27,7 @@ const { codexBinary, CLIENT } = require('./codex-driver');
 const { configuredServers } = require('./codex-catalog');
 const { INSTRUCTIONS, TOOL_PREFIX } = require('../shared/browser-tools');
 const { CODEX_MODE, isMode, normalizeMode, decideCodex } = require('./modes');
+const { refusal: guardRefusal, within } = require('../shared/project-guard');
 const { classify } = require('../shared/turn-error');
 const { codexFiles } = require('../shared/unified-diff');
 const { todoInput } = require('../shared/plan');
@@ -153,7 +154,7 @@ class CodexSession extends EventEmitter {
   // Tests shorten it; see scripts/handoff-inject-repro.mjs.
   static injectMs = INJECT_MS;
 
-  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions, pane }) {
+  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions, pane, guard }) {
     super();
     // How a server is made, which a plain-node check swaps for a fake one.
     this.server = server || ((o) => new AppServer(o));
@@ -165,6 +166,8 @@ class CodexSession extends EventEmitter {
     this.previews = previews;
     // A teammate with a computer has no pane tools, so no pane instructions.
     this.pane = pane !== false;
+    // A teammate's projects' folders, where it may not write (project-guard.js).
+    this.guard = Array.isArray(guard) ? guard : [];
     this.shared = shared || [];
     this.mode = normalizeMode(mode);
     this.preface = null;
@@ -214,7 +217,7 @@ class CodexSession extends EventEmitter {
 
   // A server and a thread on it: the one resumed, or a new one.
   async #boot(resume) {
-    const { sandbox, approvalPolicy } = CODEX_MODE[this.mode];
+    const { sandbox, approvalPolicy } = this.#mode();
 
     const rpc = this.server({ bin: this.bin, cwd: this.cwd, config: this.#config() });
     this.rpc = rpc;
@@ -501,7 +504,7 @@ class CodexSession extends EventEmitter {
      difference is enough, and sending nothing while the mode has not moved
      leaves a config.toml that tunes workspace-write with its say. */
   #policy() {
-    const { sandbox, approvalPolicy } = CODEX_MODE[this.mode];
+    const { sandbox, approvalPolicy } = this.#mode();
     const out = {};
     if (sandbox !== this.applied.sandbox && SANDBOX_POLICY[sandbox]) {
       out.sandboxPolicy = SANDBOX_POLICY[sandbox](this.cwd);
@@ -934,6 +937,16 @@ class CodexSession extends EventEmitter {
     return {};
   }
 
+  /* The sandbox and approvals for this mode. A teammate working in one of
+     its projects runs read-only, so a write has to ask and #ask can refuse
+     it; Full bypass, which would never ask, runs as Ask there. */
+  #mode() {
+    if (!this.guard.length) return CODEX_MODE[this.mode];
+    const m = CODEX_MODE[this.mode === 'bypass' ? 'ask' : this.mode];
+    const inside = this.guard.some((r) => r?.dir && within(r.dir, this.cwd));
+    return inside && m.sandbox === 'workspace-write' ? { ...m, sandbox: 'read-only' } : m;
+  }
+
   // --- approvals ------------------------------------------------------------
 
   #ask(method, params, respond) {
@@ -952,6 +965,8 @@ class CodexSession extends EventEmitter {
     // card. codex gets the same: the pane is the point of the chat.
     if (spec.family === 'elicit' && params.serverName === 'conn') return respond(answer.allow(params));
     const input = this.#askInput(spec, params);
+    // A write into one of a teammate's projects is refused whatever the mode.
+    if (spec.tool === 'Edit' && guardRefusal(this.guard, 'Edit', input, this.cwd)) return respond(answer.deny(params));
     const verdict = decideCodex(this.mode, spec.tool, input);
     if (verdict.action === 'allow') return respond(answer.allow(params));
     if (verdict.action === 'deny') return respond(answer.deny(params));

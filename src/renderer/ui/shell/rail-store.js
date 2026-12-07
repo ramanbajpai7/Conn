@@ -114,16 +114,18 @@ export function setProjectOpen(dir, open) {
   changed();
 }
 
-// The filter tabs over the list, kept with the folds so the docked list and
-// the peek show the same thing and a restart keeps it.
+// The two tabs over the list, teammates or projects, kept with the folds so
+// the docked list and the peek show the same thing and a restart keeps it.
+// Teammates is where the list opens; a saved All or Needs you from before the
+// split opens there too.
 const FILTER_KEY = 'conn.rail.filter';
-export const FILTERS = ['all', 'teammates', 'projects', 'needs'];
+export const FILTERS = ['teammates', 'projects'];
 let filter = (() => {
   try {
     const saved = localStorage.getItem(FILTER_KEY);
-    return FILTERS.includes(saved) ? saved : 'all';
+    return FILTERS.includes(saved) ? saved : 'teammates';
   } catch {
-    return 'all';
+    return 'teammates';
   }
 })();
 

@@ -1453,7 +1453,29 @@ function workNoteFor(chat, resume, prefix = '') {
   const mate = teammateOfChat(chat, resume);
   if (!mate || !messengerOn()) return '';
   const on = settings.get('work').on !== false;
-  return workTools.workNote({ projects: on ? mate.projects || [] : [], prefix });
+  return workTools.workNote({ projects: on ? projectsOf(mate) : [], prefix });
+}
+/* A teammate's projects: the ones it was given, and its own folder when that
+   is a git repo, so a teammate set up on a repo hands its changes to a
+   project session there rather than making them itself. */
+function projectsOf(mate) {
+  const list = Array.isArray(mate?.projects) ? mate.projects : [];
+  const dir = mate?.dir;
+  if (!dir || path.resolve(dir) === path.resolve(os.homedir()) || list.some((p) => p?.dir && path.resolve(p.dir) === path.resolve(dir))) return list;
+  return isRepo(dir) ? [...list, { dir, name: path.basename(dir) || dir }] : list;
+}
+function isRepo(dir) {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    if (d === path.resolve(os.homedir())) return fs.existsSync(path.join(d, '.git'));
+    if (fs.existsSync(path.join(d, '.git'))) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+/* The folders a teammate's chat may not write in: its projects', while
+   project work is on. With it off the teammate has nowhere to hand a change,
+   so it makes it itself as before. */
+function guardOf(chat, resume) {
+  return offersWork(chat, resume) ? projectsOf(teammateOfChat(chat, resume)).map(({ dir, name }) => ({ dir, name })) : [];
 }
 /* What the lead's chat is told about adding teammates, with the tool named
    the way this agent sees it, or '' for any other chat. A lead alone on its
@@ -1464,7 +1486,7 @@ function hireNoteFor(chat, resume, prefix = '') {
 // Whether this teammate's chat is offered the project work tools.
 function offersWork(chat, resume) {
   const mate = teammateOfChat(chat, resume);
-  return !!mate && messengerOn() && settings.get('work').on !== false && (mate.projects || []).length > 0;
+  return !!mate && messengerOn() && settings.get('work').on !== false && projectsOf(mate).length > 0;
 }
 
 /* The Claude plugin view of the skills a teammate is given, rebuilt at each
@@ -1597,6 +1619,9 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
     computer,
     // A teammate with a computer browses there, never in the person's pane.
     pane: !ownComputer,
+    // Its projects' folders, where its writes are refused: a change there
+    // goes to a project session (project-guard.js).
+    guard: guardOf(chat, resume),
     actions: !!messengerNote,
     work: workOn,
     team: !!teamNote,
@@ -2488,6 +2513,7 @@ const delegations = createDelegations({
   settings: () => settings.get('work'),
   teammates,
   teammateOf: (chat) => teammateOfChat(chat, sessions.get(chat)?.sessionId || null),
+  projectsOf: (mate) => projectsOf(mate),
   modeOf: (chat) => modeOfChat(chat),
   sessionOf: (chat) => sessions.get(chat)?.sessionId || null,
   originOf: (chat) => teamMessages.originOf(chat),
@@ -3976,9 +4002,12 @@ function registerIpc() {
   });
   // The team. Every change goes out whole on teammates:changed, so the rail
   // and the editor never have to merge.
-  teammates.on('changed', (list) => { if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', list); });
+  // Each with `workProjects`, its projects with its own folder when that is a
+  // repo, which the window needs for the ACP agents' first-message notes.
+  const withWork = (list) => list.map((t) => ({ ...t, workProjects: projectsOf(t) }));
+  teammates.on('changed', (list) => { if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', withWork(list)); });
   const refused = (e) => (e instanceof Refusal ? { error: e.message, fields: e.fields } : { error: e.message });
-  ipcMain.handle('teammates:list', () => teammates.list());
+  ipcMain.handle('teammates:list', () => withWork(teammates.list()));
   ipcMain.handle('teammates:create', (_e, { teammate } = {}) => {
     try { return { teammate: teammates.create(teammate) }; } catch (e) { return refused(e); }
   });

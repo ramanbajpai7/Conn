@@ -56,7 +56,7 @@ import { closeProject, needsFolder, openFolder, project } from '../../project.js
 import { shortPath, useProject } from '../useProject.js';
 import {
   activeKey, activeProject, canMarkDone, doneOpen, forgetPin, getRailVersion, grouped, isDone, isPinned, isProjectPinned, isSaved, markAllDone, markDone,
-  pinChat, pinProject, projectOpen, railFilter, refreshRail, relative, setDoneOpen, setProjectOpen, setRailFilter, subscribeRail, teammateChats, teammateLatest,
+  pinChat, pinProject, projectOpen, railFilter, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats, teammateLatest,
   teammateState,
 } from './rail-store';
 import { toast } from './toast';
@@ -665,17 +665,15 @@ const HEAD_BUTTON = 'flex size-6 shrink-0 cursor-pointer items-center justify-ce
 
    The rows stay SidebarMenuItem rather than SidebarMenuSubItem. The row
    actions read their hover and active state off the menu-item group and the
-   menu-button peer, and the sub variants carry neither.
-
-   `needs` narrows it to the chats waiting on you, for that filter. */
-function Folder({ folder, active, current, onDelete, onRename, onRemove, needs = false }) {
+   menu-button peer, and the sub variants carry neither. */
+function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
   const open = projectOpen(folder.dir);
   const pinned = isProjectPinned(folder.dir);
   const togglePin = async () => {
     const res = await pinProject(folder.dir, !pinned);
     if (res?.error) toast(`Could not ${pinned ? 'unpin' : 'pin'} ${folder.name}`, res.error, [{ label: 'OK' }]);
   };
-  const rows = needs ? folder.rows.filter((c) => chatState(c) === 'waiting') : folder.rows;
+  const rows = folder.rows;
   const count = folder.rows.length + folder.done.length;
   const finishable = folder.rows.filter(canMarkDone);
   const worktree = worktreeOf(folder.dir);
@@ -770,7 +768,7 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove, needs =
 
         <CollapsibleContent>
           <SidebarGroupContent className="pb-1">
-            {!needs && <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />}
+            <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />
 
             {!rows.length && !folder.done.length ? (
               /* A folder you have just opened has no chats yet. Sitting where
@@ -805,11 +803,11 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove, needs =
 /* The chats with no project, above the projects. They have no folder to fold,
    open or remove, so this is a plain list under a label with a way to start
    another one. */
-function Chats({ folder, active, onDelete, onRename, needs = false }) {
-  const rows = needs ? folder.rows.filter((c) => chatState(c) === 'waiting') : folder.rows;
+function Chats({ folder, active, onDelete, onRename }) {
+  const rows = folder.rows;
   /* Empty, it would be a heading over nothing above the projects. New chat
      still offers "No folder, just chat". */
-  if (!rows.length && (needs || !folder.done.length)) return null;
+  if (!rows.length && !folder.done.length) return null;
 
   return (
     <SidebarGroup className="gap-0.5 px-1.5 py-1">
@@ -818,7 +816,7 @@ function Chats({ folder, active, onDelete, onRename, needs = false }) {
         <PlusIcon />
       </SidebarGroupAction>
       <SidebarGroupContent>
-        {!needs && <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />}
+        <Completed folder={folder} active={active} onDelete={onDelete} onRename={onRename} />
         <SidebarMenu className="gap-px">
           {rows.map((chat) => (
             <Row
@@ -1073,7 +1071,6 @@ function RenameDialog({ chat, onCancel, onConfirm }) {
   );
 }
 
-const FILTER_TABS = [['all', 'All'], ['teammates', 'Teammates'], ['projects', 'Projects'], ['needs', 'Needs you']];
 
 export default function Rail() {
   useRail();
@@ -1149,16 +1146,9 @@ export default function Rail() {
     setLeaving(null);
   };
 
-  /* What the Needs you tab holds and counts: teammates waiting on you, and
-     the project chats that are. */
-  // A card a teammate sent (phase 6c) makes it wait on you too.
-  const waitingTeammates = new Set(team.filter((t) => teammateStatus(t).state === 'waiting').map((t) => t.id));
-  const waitingChats = all.reduce((n, f) => n + f.rows.filter((c) => chatState(c) === 'waiting').length, 0);
-  const needsCount = waitingTeammates.size + waitingChats;
-  const needs = filter === 'needs';
-  const showTeam = filter === 'all' || filter === 'teammates' || (needs && waitingTeammates.size > 0);
-  const showProjects = filter === 'all' || filter === 'projects' || (needs && waitingChats > 0);
-  const needFolders = needs ? folders.filter((f) => f.rows.some((c) => chatState(c) === 'waiting')) : folders;
+  // Teammates and projects are two lists, one at a time.
+  const showTeam = filter === 'teammates';
+  const showProjects = filter === 'projects';
 
   const chord = (id) => formatChord(keyOf(settings?.keybindings, id));
   const searchChord = chord('palette');
@@ -1218,33 +1208,11 @@ export default function Rail() {
 
         <PinnedStrip list={team} active={teammatesState().active} />
 
-        <div role="tablist" aria-label="Show" data-slot="list-filters" className="flex shrink-0 overflow-x-auto px-2 py-2 [scrollbar-width:none]">
-          {FILTER_TABS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={filter === value}
-              data-filter={value}
-              onClick={() => setRailFilter(value)}
-              className={cn(
-                'inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-[11.5px] font-medium whitespace-nowrap transition-colors',
-                filter === value ? 'bg-raised text-fg shadow-[inset_0_0_0_1px_hsl(var(--line))]' : 'text-fg-3 hover:bg-hover hover:text-fg-2',
-              )}>
-              {label}
-              {value === 'needs' && needsCount > 0 && (
-                <span data-slot="needs-count" className="min-w-4 rounded-full bg-needs/20 px-1 text-center text-[10.5px] leading-4 text-needs tabular-nums">
-                  {needsCount}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
       </SidebarHeader>
 
       <SidebarContent className="gap-0 pt-0.5 pb-16">
-        {showTeam && <Teammates list={team} onDelete={setParting} only={needs ? waitingTeammates : null} />}
-        {showProjects && chats && <Chats folder={chats} active={active} onDelete={setDoomed} onRename={setNaming} needs={needs} />}
+        {showTeam && <Teammates list={team} onDelete={setParting} />}
+        {showProjects && chats && <Chats folder={chats} active={active} onDelete={setDoomed} onRename={setNaming} />}
         {showProjects && (
           <SidebarGroup className="gap-0.5 px-1.5 py-1">
             {/* The rail is the list of folders, so the way to add one belongs at
@@ -1265,22 +1233,18 @@ export default function Rail() {
                 </EmptyHeader>
               </Empty>
             ) : (
-              needFolders.map((folder) => (
+              folders.map((folder) => (
                 <Folder
                   key={folder.dir}
                   folder={folder}
                   active={active}
                   current={folder.dir === currentDir}
-                  needs={needs}
                   onDelete={setDoomed}
                   onRename={setNaming}
                   onRemove={setLeaving} />
               ))
             )}
           </SidebarGroup>
-        )}
-        {needs && !needsCount && (
-          <p data-slot="needs-empty" className="px-6 py-8 text-center text-[12.5px] text-fg-3">Nothing needs you right now.</p>
         )}
       </SidebarContent>
 

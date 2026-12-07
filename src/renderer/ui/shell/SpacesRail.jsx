@@ -20,7 +20,8 @@ import {
   HouseIcon,
   LayoutDashboardIcon,
   LoaderCircleIcon,
-  MessageSquareIcon,
+  FolderIcon,
+  UsersRoundIcon,
   MoonStarIcon,
   RotateCcwIcon,
   SettingsIcon,
@@ -52,7 +53,7 @@ import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-
 import { chosenEditor, editors, getEditorsVersion, loadEditors, openEditor, subscribeEditors } from './editors-store';
 import { getVersion, layout, subscribe } from './layout-store';
 import { syncPaneCover } from './pane-cover';
-import { getRailVersion, grouped, subscribeRail } from './rail-store';
+import { getRailVersion, grouped, railFilter, setRailFilter, subscribeRail } from './rail-store';
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
 import { getRoutinesVersion, loadRoutines, routineById, routinesState, scheduleCounts, subscribeRoutines } from './routines-store';
 import { countdown } from '@/lib/home';
@@ -488,8 +489,13 @@ export default function SpacesRail() {
   const setting = at !== null && !IS_CATALOG.has(at);
   const chats = !page && at === null;
 
-  // Chats waiting on you, across every folder and teammate in this window.
-  const waiting = grouped().reduce((n, f) => n + [...f.rows, ...f.done].filter((r) => r.waiting).length, 0);
+  // Chats waiting on you in this window: teammates' and projects', counted
+  // on their own icons.
+  const waitingRows = grouped().flatMap((f) => [...f.rows, ...f.done]).filter((r) => r.waiting);
+  const waitingTeam = waitingRows.filter((r) => r.teammate).length;
+  const waitingProjects = waitingRows.length - waitingTeam;
+  const list = railFilter();
+  const showList = (which) => { setRailFilter(which); window.connChat?.home?.(); };
   // The Board's Needs-you lane for this window.
   const needs = needsHere();
   const going = runsState().runs.filter(isGoing).length;
@@ -525,13 +531,25 @@ export default function SpacesRail() {
           onClick={() => window.connChat?.teamHome?.(true)}>
           <HouseIcon />
         </Space>
+        {/* The two lists beside the chat, one at a time: the teammates you
+            talk to, and the project folders and their chats. */}
         <Space
-          label="Chats"
-          title={waiting ? `Chats: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Chats'}
-          active={chats}
-          onClick={() => window.connChat?.home?.()}>
-          <MessageSquareIcon />
-          <Count n={waiting} slot="chats-needs" title={`${waiting} ${waiting === 1 ? 'chat needs' : 'chats need'} you`} />
+          label="Teammates"
+          title={waitingTeam ? `Teammates: ${waitingTeam} ${waitingTeam === 1 ? 'needs' : 'need'} you` : 'Teammates'}
+          data-slot="teammates-space"
+          active={chats && list === 'teammates'}
+          onClick={() => showList('teammates')}>
+          <UsersRoundIcon />
+          <Count n={waitingTeam} slot="teammates-needs" title={`${waitingTeam} ${waitingTeam === 1 ? 'chat needs' : 'chats need'} you`} />
+        </Space>
+        <Space
+          label="Projects"
+          title={waitingProjects ? `Projects: ${waitingProjects} ${waitingProjects === 1 ? 'needs' : 'need'} you` : 'Projects'}
+          data-slot="projects-space"
+          active={chats && list === 'projects'}
+          onClick={() => showList('projects')}>
+          <FolderIcon />
+          <Count n={waitingProjects} slot="projects-needs" title={`${waitingProjects} ${waitingProjects === 1 ? 'chat needs' : 'chats need'} you`} />
         </Space>
         {/* Every agent in every window on one page, sorted by what each
             wants from you. The count is this window's Needs-you lane. */}

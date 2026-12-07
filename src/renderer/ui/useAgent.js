@@ -1342,7 +1342,7 @@ export function useAgent() {
     const snap = conn().settings.snapshot?.() || {};
     const messengerOn = snap.messenger?.on !== false;
     const messengerNotes = preamble && messengerOn
-      ? [messengerNote(''), workNote({ projects: snap.work?.on !== false ? mate.projects || [] : [], prefix: '' })]
+      ? [messengerNote(''), workNote({ projects: snap.work?.on !== false ? mate.workProjects || mate.projects || [] : [], prefix: '' })]
       : [];
     const told = preamble
       ? [computerNote, teamNote, routinesNote(), mate.lead ? hireNote() : '', typeof skillsNote === 'string' ? skillsNote : '', ...messengerNotes, parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n')

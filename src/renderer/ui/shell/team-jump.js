@@ -147,7 +147,7 @@ export function openHistoryHit(hit, teammate) {
 /* Project work (teammates phase 6c). The work line in a teammate's chat opens
    the project chat at the task's turn; Back to Ada in that project chat opens
    the teammate's chat at the work line. */
-const workTaskOf = (it) => it?.work?.id
+export const workTaskOf = (it) => it?.work?.id
   || (it?.kind === 'user' && it.text ? splitTask(it.text).task?.id : null)
   || null;
 

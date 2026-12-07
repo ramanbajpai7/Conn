@@ -13,7 +13,10 @@
    STUB_ACP_LOG      file to append { name, method, params } to
 
    A prompt whose last line is `stop: <reason>` ends its turn with that
-   stopReason (cancelled, max_tokens, refusal...) instead of end_turn. */
+   stopReason (cancelled, max_tokens, refusal...) instead of end_turn.
+   A prompt whose last line is `edit: <path>` first asks permission to edit
+   that file (kind edit, the path in locations and rawInput) and answers
+   `acp edit <path>: <optionId or cancelled>`. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,6 +48,14 @@ const result = (id, r) => send({ id, result: r });
 const fail = (id, message) => send({ id, error: { code: -32000, message } });
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Requests the stub makes of the client, by id, waiting on their answer.
+const asked = new Map();
+let askSeq = 0;
+const ask = (method, params) => new Promise((resolve) => {
+  const id = `stub_ask_${++askSeq}`;
+  asked.set(id, resolve);
+  send({ id, method, params });
+});
 let minted = 0;
 const mint = () => `stub_${NAME}_${process.pid}_${Date.now()}_${++minted}`;
 const sessionInfo = (id) => ({
@@ -98,7 +109,17 @@ async function handle({ id, method, params = {} }) {
   if (method === 'session/close' || method === 'session/set_model' || method === 'session/set_mode' || method === 'session/set_config_option') return result(id, {});
   if (method === 'session/prompt') {
     const text = (params.prompt || []).map((b) => (b?.type === 'text' ? b.text : '')).join('\n');
-    const said = `acp heard: ${text.trim().split('\n').at(-1) || ''}`;
+    let said = `acp heard: ${text.trim().split('\n').at(-1) || ''}`;
+    const edit = /^edit: *(.+)$/.exec(text.trim().split('\n').at(-1) || '');
+    if (edit) {
+      const file = edit[1].trim();
+      const answer = await ask('session/request_permission', {
+        sessionId: params.sessionId,
+        toolCall: { toolCallId: `call_${Date.now()}`, title: `Edit ${file}`, kind: 'edit', status: 'pending', locations: [{ path: file }], rawInput: { filePath: file } },
+        options: [{ optionId: 'allow', kind: 'allow_once', name: 'Allow' }, { optionId: 'reject', kind: 'reject_once', name: 'Reject' }],
+      });
+      said = `acp edit ${file}: ${answer?.outcome?.optionId || answer?.outcome?.outcome || 'no answer'}`;
+    }
     const db = load();
     const s = db[params.sessionId] || (db[params.sessionId] = { cwd: params.cwd || process.cwd(), turns: [], at: 0 });
     s.turns.push({ role: 'user', text }, { role: 'agent', text: said });
@@ -117,6 +138,11 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
+  if (!msg.method && msg.id !== undefined && asked.has(msg.id)) {
+    asked.get(msg.id)(msg.result);
+    asked.delete(msg.id);
+    return;
+  }
   if (msg.method === 'session/new' || msg.method === 'session/load') cwds.set('last', msg.params?.cwd);
   if (msg.method === 'session/prompt') msg.params = { ...msg.params, cwd: msg.params?.cwd || cwds.get('last') };
   handle(msg).catch((e) => fail(msg.id, e.message));

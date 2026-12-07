@@ -188,12 +188,16 @@ function workNote({ projects = [], prefix = '' } = {}) {
     return 'You have no projects to hand work to; do small things yourself and tell the person when something needs a project.';
   }
   const list = projects.map((p) => `${p.name} (${short(p.dir)})`).join(', ');
-  return `Your projects: ${list}. For engineering work in one of them (changing code, running builds or tests, a fix that spans files), `
-    + `use ${prefix}${START} with the project and a complete task; a separate session does it there and its result comes back to you as a new message. `
-    + 'Do small things yourself: answer, read a file or two, plan, remember, set up routines. '
+  return `Your projects: ${list}. Any change to a project's files, however small (a README line, a config value, a one-line fix), `
+    + `goes to a project session: call ${prefix}${START} with the project and the whole task, with everything the session needs. `
+    + 'You do not write in a project yourself, and Conn refuses it if you try. '
+    + 'Do these yourself: answer, read the code to understand it or plan, remember, set up routines. '
+    + 'Once work has started, tell the person in one short line what you started. Conn shows them the session\'s progress live in this chat, '
+    + `so do not call ${prefix}${STATUS} just to report progress. `
+    + 'When the session needs the person (a permission or a question), its card appears in this chat for them to answer; you never approve anything. '
+    + `When they ask for more on work that is under way or done, send it to the same session: ${prefix}${START} with work set to its dlg_ id. `
     + `If you can't tell which project a request is for, ask with ${prefix}ask_person (choice). `
-    + 'When work comes back, tell the person in a sentence or two what changed and what they need to do. '
-    + 'You never approve anything; the person answers the session\'s own requests.';
+    + 'When work comes back, tell the person in a sentence or two what changed and anything they need to do.';
 }
 
 module.exports = {

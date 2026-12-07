@@ -7,6 +7,7 @@ const { AcpRpc, HANDSHAKE_MS } = require('./acp-rpc');
 const { isMode, normalizeMode, decideCodex, browserTool } = require('../modes');
 const { READS } = require('../pane-lease');
 const { INSTRUCTIONS, BROWSER_BY_TITLE } = require('../../shared/browser-tools');
+const { refusal: guardRefusal } = require('../../shared/project-guard');
 const { computerTool } = require('../../shared/computer-tools');
 const { teamTool } = require('../../shared/team-message');
 const { routineTool } = require('../../shared/routine-tool');
@@ -256,7 +257,7 @@ function optionFor(options, decision) {
 }
 
 class AcpSession extends EventEmitter {
-  constructor({ spec, cwd, resume, model, mode, effort, bridgeEnv, mcp, shared, pane }) {
+  constructor({ spec, cwd, resume, model, mode, effort, bridgeEnv, mcp, shared, pane, guard }) {
     super();
     this.spec = spec;
     this.cwd = cwd;
@@ -267,6 +268,8 @@ class AcpSession extends EventEmitter {
     this.bridgeEnv = bridgeEnv || {};
     this.mcp = mcp || null;
     this.pane = pane;
+    // A teammate's projects' folders, where it may not write (project-guard.js).
+    this.guard = Array.isArray(guard) ? guard : [];
     this.shared = shared || [];
     this.queue = [];
     this.closed = false;
@@ -295,7 +298,7 @@ class AcpSession extends EventEmitter {
 
   // Whether this session was started under settings its mode no longer has.
   get stale() {
-    return this.launched !== null && launchOf(this.spec.modes[this.mode]) !== this.launched;
+    return this.launched !== null && launchOf(this.#launch()) !== this.launched;
   }
 
   async start() {
@@ -306,7 +309,7 @@ class AcpSession extends EventEmitter {
     }
     this.emit('stderr', `using ${this.spec.cli} binary at ${bin}\n`);
 
-    const launch = this.spec.modes[this.mode];
+    const launch = this.#launch();
     // An agent whose spec puts the servers on its command line gets none on
     // session/new. See copilot.js.
     const servers = this.#servers();
@@ -668,9 +671,22 @@ class AcpSession extends EventEmitter {
     respond.error({ code: -32601, message: `unsupported ${method}` });
   }
 
+  /* How the agent is started for this mode. Full bypass starts an agent
+     that writes without asking, so a guarded chat starts it as Ask: every
+     write then comes to #permission, and permissionOf still answers by the
+     bypass mode, so nothing else is asked about. */
+  #launch() {
+    return this.spec.modes[this.guard.length && this.mode === 'bypass' && this.spec.modes.ask ? 'ask' : this.mode];
+  }
+
   #permission(params, respond) {
     const call = params.toolCall || {};
     const { tool, input, verdict, answer, bridgePass } = permissionOf(this.mode, call, this.ownCalls);
+    // A write into one of a teammate's projects is refused whatever the mode.
+    if (guardRefusal(this.guard, KIND_TOOL[call?.kind] === 'Edit' ? 'Edit' : tool, input, this.cwd)) {
+      const opt = optionFor(params.options || [], 'deny');
+      return respond.result({ outcome: opt ? { outcome: 'selected', optionId: opt.optionId } : { outcome: 'cancelled' } });
+    }
     // OpenCode sends an edit's diff on the permission request and the finished
     // update only (opencode 2.0.15, scripts/fixtures/acp-real/opencode.json), so
     // the row would wait for the answer before it could show what it asks.
@@ -703,6 +719,8 @@ class AcpSession extends EventEmitter {
   #writeFile(params, respond) {
     try {
       const file = this.#within(params.path);
+      const guarded = guardRefusal(this.guard, 'write', { path: file }, this.cwd);
+      if (guarded) throw new Error(guarded);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, params.content ?? '');
       respond.result({});

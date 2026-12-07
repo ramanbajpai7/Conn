@@ -1,36 +1,30 @@
-/* Project work in a teammate's chat (teammates phase 6c, spec section 1.3):
-   one centred line with the project's folder icon, "Rename the heading ·
-   shop". The ring spins while the session's turn runs or waits in the queue,
-   and is amber while it waits on the person; otherwise there is no ring and
-   no state word. The whole line is a link to the project chat. A refused
-   call is the same line in the failed tone. */
+/* Project work in a teammate's chat (teammates phase 6c): a card that
+   follows the project session as it works (see WorkCard), so the person can
+   watch it, answer it and see what changed without leaving the chat. A
+   refused call is one line in the failed tone, and stopping one a quiet line. */
 import { useState, useSyncExternalStore } from 'react';
-import { FolderIcon, MoreHorizontalIcon } from 'lucide-react';
+import { CheckIcon, FolderIcon, GitCompareIcon, MoreHorizontalIcon, XIcon } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { clock, useTick } from '@/lib/clock';
+import { workProgress } from '@/lib/work-progress';
 
 import { MetaLine } from '@/components/meta-line';
 import { toolText } from '@/lib/tools';
 import { cn } from '@/lib/utils';
 import { getWorkVersion, subscribeWork, workEntry, stopWork } from '../shell/work-store.js';
-import { openWork } from '../shell/team-jump.js';
+import { openWork, workTaskOf } from '../shell/team-jump.js';
+import { openTab } from '../shell/tabs-store.js';
 import { toast } from '../shell/toast.jsx';
 import { idOf, isRefusal, workTool, START } from '../../../shared/work-tool.js';
-
-const ago = (t) => {
-  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
-};
 
 const brief = (why) => {
   const first = String(why || '').replace(/<\/?tool_use_error>/g, '').replace(/^Error:\s*/, '').split(/(?<=\.)\s/)[0].replace(/\.$/, '');
   return first.length > 70 ? `${first.slice(0, 67).trimEnd()}…` : first;
 };
 
-export function WorkLine({ item }) {
+export function WorkLine({ item, agent = null }) {
   useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
-  const [menu, setMenu] = useState(false);
   const out = toolText(item.output);
   const which = workTool(item.name);
   const e = workEntry(idOf(out) || item.input?.work);
@@ -62,47 +56,130 @@ export function WorkLine({ item }) {
     );
   }
 
-  const title = e?.title || String(item.input?.title || '').trim() || 'Project work';
+  return <WorkCard item={item} entry={e} sending={sending} project={project} agent={agent} />;
+}
+
+const STATE_LINE = {
+  queued: 'Waiting to start',
+  starting: 'Starting…',
+  waiting: 'Needs you',
+  idle: 'Done',
+  failed: 'Failed',
+  stopped: 'Stopped',
+  removed: 'Chat deleted',
+};
+
+/* The work as a card in the teammate's chat: the step the session is on with
+   its clock, the steps so far, the session's own questions to answer right
+   here, and when it is done, what changed. Everything is read from the
+   project chat in this window, so it moves as the session does; after a
+   reload, with that chat not loaded, it is the ledger's state alone. */
+function WorkCard({ item, entry: e, sending, project, agent }) {
+  const [menu, setMenu] = useState(false);
+  const [all, setAll] = useState(false);
+  const chat = e?.chat ? (agent?.chats || []).find((c) => c.key === e.chat) || null : null;
+  const progress = e ? workProgress(chat, e.id, workTaskOf) : null;
   const live = sending || ['queued', 'starting', 'working'].includes(e?.state);
-  const waiting = e?.state === 'waiting';
-  const hint = [String(item.input?.task || '').slice(0, 120), e && `started ${ago(e.at)}`].filter(Boolean).join(' · ');
+  const waiting = e?.state === 'waiting' || (progress?.asks?.length > 0);
+  const done = e && !live && !waiting;
+  useTick(live && !!progress?.startedAt);
+  const title = e?.title || String(item.input?.title || '').trim() || 'Project work';
+  const steps = progress?.steps || [];
+  const shown = all ? steps : steps.slice(-5);
+  const files = [...new Set([...(e?.files || []).map((f) => String(f).split(/[\\/]/).pop()), ...(progress?.edited || [])])];
+  const status = waiting ? 'Needs you · answer below'
+    : live ? (progress?.now ? progress.now : STATE_LINE[e?.state] || 'Starting…')
+      : STATE_LINE[e?.state] || '';
+  const viewChanges = () => {
+    if (!e) return;
+    // The teammate's own folder shows its changes beside this chat; another
+    // project's are in that project, so the session opens first.
+    if (agent?.project !== e.project?.dir) openWork(e);
+    openTab(e.project.dir, 'changes');
+  };
+
   return (
-    <div id={`row-${item.id}`} data-work-line={e?.id || ''} data-state={waiting ? 'waiting' : live ? 'working' : 'idle'} className="group relative">
-      <MetaLine>
-        <button
-          type="button"
-          title={hint}
-          disabled={!e}
-          onClick={() => openWork(e)}
-          onContextMenu={(ev) => { ev.preventDefault(); setMenu(true); }}
-          className={cn('flex min-w-0 items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors', e ? 'cursor-pointer hover:bg-hover hover:text-fg-2' : 'cursor-default')}>
+    <div
+      id={`row-${item.id}`}
+      data-work-line={e?.id || ''}
+      data-work-card=""
+      data-state={waiting ? 'waiting' : live ? 'working' : e?.state === 'failed' ? 'failed' : 'idle'}
+      className="group relative my-1 w-full max-w-[560px]">
+      <div className={cn('flex flex-col gap-2 rounded-[14px] border bg-sheet px-3.5 py-3', waiting ? 'border-needs/50' : 'border-line')}>
+        <div className="flex min-w-0 items-center gap-2">
           {(live || waiting) ? (
             <span
               aria-hidden="true"
               data-work-ring={waiting ? 'waiting' : 'working'}
               className={cn('size-3 shrink-0 rounded-full border-2', waiting ? 'border-needs' : 'animate-spin border-working border-t-transparent motion-reduce:animate-none')} />
-          ) : <FolderIcon className="size-3.5 shrink-0" />}
-          <span className="truncate">
-            <span className="font-medium text-fg-2">{title}</span> · {project}
+          ) : e?.state === 'failed' ? <XIcon className="size-3.5 shrink-0 text-failed" />
+            : <FolderIcon className="size-3.5 shrink-0 text-fg-3" />}
+          <span className="min-w-0 flex-1 truncate text-[13px]">
+            <span className="font-medium">{title}</span>
+            <span className="text-fg-3"> · {project}</span>
           </span>
-          <span aria-hidden="true">›</span>
-        </button>
-        {e && (
-          <button
-            type="button"
-            aria-label="Work options"
-            onClick={() => setMenu((v) => !v)}
-            className="grid size-5 shrink-0 cursor-pointer place-items-center rounded opacity-0 transition-opacity hover:bg-hover group-hover:opacity-100 focus:opacity-100">
-            <MoreHorizontalIcon className="size-3.5" />
-          </button>
+          {e && (
+            <button
+              type="button"
+              aria-label="Work options"
+              onClick={() => setMenu((v) => !v)}
+              className="grid size-5 shrink-0 cursor-pointer place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg">
+              <MoreHorizontalIcon className="size-3.5" />
+            </button>
+          )}
+        </div>
+
+        {status && (
+          <div data-work-status="" className={cn('flex items-center gap-2 text-[12.5px]', waiting ? 'text-needs' : live ? 'text-fg-2' : e?.state === 'failed' ? 'text-failed' : 'text-fg-2')}>
+            <span className={cn(live && 'conn-typing-word')}>{status}</span>
+            {live && progress?.startedAt > 0 && <span className="text-fg-3 tabular-nums">{clock(Date.now() - progress.startedAt)}</span>}
+            {e?.state === 'failed' && e.reason && <span className="truncate text-fg-3" title={e.reason}>· {brief(e.reason)}</span>}
+          </div>
         )}
-      </MetaLine>
+
+        {steps.length > 0 && (
+          <ol data-work-steps="" className="flex flex-col gap-0.5 border-line border-l pl-3 text-[12.5px] text-fg-2">
+            {!all && steps.length > shown.length && (
+              <li>
+                <button type="button" className="cursor-pointer text-fg-3 hover:text-fg-2" onClick={() => setAll(true)}>
+                  {steps.length - shown.length} earlier {steps.length - shown.length === 1 ? 'step' : 'steps'}
+                </button>
+              </li>
+            )}
+            {shown.map((st, i) => (
+              <li key={`${i}-${st.text}`} data-work-step={st.verb} className="flex min-w-0 items-center gap-1.5">
+                {st.running ? <span aria-hidden="true" className="size-2.5 shrink-0 animate-spin rounded-full border-[1.5px] border-working border-t-transparent motion-reduce:animate-none" />
+                  : st.failed ? <XIcon className="size-3 shrink-0 text-failed" />
+                    : <CheckIcon className="size-3 shrink-0 text-working" />}
+                <span className="truncate">{st.text}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {done && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {files.length > 0 && (
+              <span data-work-files="" className="mr-auto min-w-0 truncate text-[12px] text-fg-3" title={files.join(', ')}>
+                {files.length === 1 ? `${files[0]} changed` : `${files.length} files changed`}
+              </span>
+            )}
+            {files.length > 0 && e?.state !== 'removed' && (
+              <Button size="xs" variant="outline" className="rounded-full px-3" data-work-view-changes="" onClick={viewChanges}>
+                <GitCompareIcon data-icon="inline-start" />View changes
+              </Button>
+            )}
+            <Button size="xs" variant="ghost" className="rounded-full px-3 text-fg-2" onClick={() => openWork(e)}>Open session</Button>
+          </div>
+        )}
+      </div>
+
       {menu && e && (
         <div
           role="menu"
           onMouseLeave={() => setMenu(false)}
-          className="absolute top-full left-1/2 z-10 flex -translate-x-1/2 flex-col rounded-lg border border-line bg-sheet p-1 text-[13px] shadow-md">
-          <button type="button" role="menuitem" className="rounded px-3 py-1 text-left hover:bg-hover" onClick={() => { setMenu(false); openWork(e); }}>Open</button>
+          className="absolute top-9 right-2 z-10 flex flex-col rounded-lg border border-line bg-sheet p-1 text-[13px] shadow-md">
+          <button type="button" role="menuitem" className="rounded px-3 py-1 text-left hover:bg-hover" onClick={() => { setMenu(false); openWork(e); }}>Open session</button>
           {(live || waiting) && (
             <button
               type="button"
