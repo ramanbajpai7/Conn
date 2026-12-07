@@ -53,6 +53,8 @@ import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-
 import { chosenEditor, editors, getEditorsVersion, loadEditors, openEditor, subscribeEditors } from './editors-store';
 import { getVersion, layout, subscribe } from './layout-store';
 import { syncPaneCover } from './pane-cover';
+import { PlanMeters, usePlans } from './plan-meters';
+import { useUsageOpen } from '@/components/usage-page';
 import { getRailVersion, grouped, railFilter, setRailFilter, subscribeRail } from './rail-store';
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
 import { getRoutinesVersion, loadRoutines, routineById, routinesState, scheduleCounts, subscribeRoutines } from './routines-store';
@@ -495,6 +497,8 @@ export default function SpacesRail() {
   const waitingTeam = waitingRows.filter((r) => r.teammate).length;
   const waitingProjects = waitingRows.length - waitingTeam;
   const list = railFilter();
+  const plans = usePlans();
+  const usageOn = useUsageOpen();
   const showList = (which) => { setRailFilter(which); window.connChat?.home?.(); };
   // The Board's Needs-you lane for this window.
   const needs = needsHere();
@@ -588,6 +592,9 @@ export default function SpacesRail() {
       <div data-slot="rail-foot" className="flex flex-col items-center gap-1">
         <RoutinesBackground />
         <UpdateButton />
+        {/* One meter per signed-in plan: weekly ring, and the five-hour ring
+            inside it where the plan has one. */}
+        <PlanMeters plans={plans} active={usageOn} />
         {/* Skills, agents and MCP servers for this folder, on a page in the
             chat's place. */}
         <Space
@@ -604,13 +611,17 @@ export default function SpacesRail() {
           onClick={() => (setting ? undefined : window.connChat?.settings('appearance'))}>
           <SettingsIcon />
         </Space>
-        <Space
-          label="Usage"
-          title="Tokens, cost and plan limits for every chat and agent"
-          active={page === 'usage'}
-          onClick={() => window.connChat?.usage()}>
-          <GaugeIcon />
-        </Space>
+        {/* Usage stays reachable with no plan to meter (an API key, or a CLI
+            that reports no limits). */}
+        {!Object.keys(plans).length && (
+          <Space
+            label="Usage"
+            title="Tokens, cost and plan limits for every chat and agent"
+            active={!!usageOn}
+            onClick={() => window.connChat?.usage()}>
+            <GaugeIcon />
+          </Space>
+        )}
       </div>
     </nav>
   );

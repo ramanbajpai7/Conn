@@ -266,6 +266,9 @@ contextBridge.exposeInMainWorld('conn', {
     // One chat's per-model totals, replaced whole, and every chat's summed.
     recordUsage: (chat, provider, models) => ipcRenderer.invoke('usage:record', { chat, provider, models }),
     allUsage: () => ipcRenderer.invoke('usage:all'),
+    // Each signed-in plan's windows, and every change to them, for the rail.
+    plans: () => ipcRenderer.invoke('usage:plans'),
+    onPlans: on('usage:plans'),
     active: (chat, session) => ipcRenderer.send('agent:active', { chat, session }),
     history: () => ipcRenderer.invoke('agent:history'),
     search: (query) => ipcRenderer.invoke('agent:search', { query }),

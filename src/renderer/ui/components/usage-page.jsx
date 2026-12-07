@@ -5,19 +5,18 @@
    from the first time it opens. The other CLIs keep no
    history Conn can read, so they are not shown here. Money is API list prices,
    for scale. */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { RefreshCwIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Group, PAGE_COLUMN, PageHead, PageTop, Seg } from '@/components/page';
+import { Group, PageHead, Seg } from '@/components/page';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PROVIDERS } from '@/components/settings-panel';
 import { PlanRow } from '@/components/usage-meter';
 import { blankUsage, compact, money, shortModel, totals } from '@/lib/usage';
 import { cn } from '@/lib/utils';
-import { setPage } from '../shell/board-store';
 import { teammatesState } from '../shell/teammates-store.js';
-import { usePageEscape } from './board-page';
 
 const DAY = 24 * 60 * 60 * 1000;
 const COUNTS = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'costUSD'];
@@ -365,12 +364,49 @@ function OverallTab({ ids, data, span }) {
 }
 
 /* Usage: what Claude and Codex have spent, on a page in the chat's place. */
-export function UsagePage({ providers }) {
+// Usage opens as a modal over whatever is up, from a plan meter in the rail
+// (on that CLI's tab) or the Usage icon. Read when it opens, and passed on
+// to one already open.
+let askedTab = null;
+let usageOpen = false;
+const listeners = new Set();
+const tell = () => listeners.forEach((fn) => fn());
+export function openUsage(id) {
+  askedTab = id || null;
+  usageOpen = true;
+  window.dispatchEvent(new CustomEvent('conn:usage-tab', { detail: askedTab }));
+  tell();
+}
+export function closeUsage() { usageOpen = false; tell(); }
+export const usageTab = () => (usageOpen ? askedTab || 'overall' : null);
+// The tab showing while Usage is open, else null.
+export function useUsageOpen() {
+  return useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, usageTab);
+}
+
+export function UsageDialog({ providers }) {
+  const open = !!useUsageOpen();
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) closeUsage(); }}>
+      <DialogContent data-slot="usage-dialog" className="flex max-h-[86vh] flex-col gap-0 overflow-hidden bg-sheet p-0 sm:max-w-[920px]">
+        <DialogTitle className="sr-only">Usage</DialogTitle>
+        {open && <UsageBody providers={providers} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UsageBody({ providers }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [tab, setTab] = useState('overall');
+  const [tab, pickTab] = useState(() => askedTab || 'overall');
+  const setTab = useCallback((id) => { askedTab = id === 'overall' ? null : id; pickTab(id); tell(); }, []);
+  useEffect(() => {
+    const on = (e) => pickTab(e.detail || 'overall');
+    window.addEventListener('conn:usage-tab', on);
+    return () => window.removeEventListener('conn:usage-tab', on);
+  }, []);
   const [span, setSpan] = useState(30);
-  usePageEscape(() => setPage(null), '120px');
 
   const load = useCallback(() => {
     setLoading(true);
@@ -391,10 +427,9 @@ export function UsagePage({ providers }) {
   const shown = tab === 'overall' || ids.includes(tab) ? tab : 'overall';
 
   return (
-    <div data-slot="usage-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
-      <PageTop />
+    <div data-slot="usage-page" className="flex min-h-0 flex-1 flex-col text-foreground">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn(PAGE_COLUMN, 'pt-2 pb-16')}>
+        <div className="w-full px-7 pt-5 pb-8">
           <PageHead title="Usage" description="What your agents spent, read from each CLI's own history on this machine.">
             <Seg label="Period" value={span} onChange={setSpan} options={SPANS} />
             <Button variant="ghost" size="icon-sm" title="Read again" aria-label="Read again" onClick={load} disabled={loading}>

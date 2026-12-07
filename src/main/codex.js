@@ -784,6 +784,8 @@ class CodexSession extends EventEmitter {
 
     if (method === 'account/rateLimits/updated') {
       this.limits = params.rateLimits || null;
+      // The rail's plan meters read again (main's refreshPlans).
+      this.emit('limits');
       return;
     }
 

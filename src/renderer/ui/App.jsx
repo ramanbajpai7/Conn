@@ -25,7 +25,7 @@ import { CustomizePage } from '@/components/customize-page';
 import { CATALOG_SECTIONS } from '@/components/catalog-panel';
 import { SettingsPage } from '@/components/settings-page';
 import { ReleaseNotesText, PROVIDERS } from '@/components/settings-panel';
-import { UsagePage } from '@/components/usage-page';
+import { openUsage, UsageDialog } from '@/components/usage-page';
 import { TokenInput } from '@/components/token-input';
 import { StarterPrompts } from '@/components/starter-prompts';
 import { TeammateWelcome } from '@/components/teammate-welcome';
@@ -626,7 +626,9 @@ export default function App() {
         const first = review ? openProposals()[0] : null;
         return openSkills(first ? { proposal: first.id } : { create });
       },
-      usage: () => showSpace('usage', true),
+      // Usage, a modal over whatever is up, on one CLI's tab when a plan
+      // meter in the rail asks for it.
+      usage: (id) => openUsage(typeof id === 'string' ? id : null),
       // What a pipeline run needs from the chats: start one off screen, send to
       // it, read it back.
       spawn: agent.spawn,
@@ -994,6 +996,7 @@ export default function App() {
       <PipelineDialog />
       <RoutineDialog />
       <KeptChat />
+      <UsageDialog providers={agent.providers} />
     </>
   );
 
@@ -1033,7 +1036,6 @@ export default function App() {
   if (page === 'home') return <>{dialogs}<HomePage /></>;
   if (page === 'pipelines') return <>{dialogs}<PipelinesPage /></>;
   if (page === 'schedule') return <>{dialogs}<SchedulePage /></>;
-  if (page === 'usage') return <>{dialogs}<UsagePage providers={agent.providers} /></>;
 
   if (page === 'board') {
     const sheet = boardState().selected?.where === 'here' && (

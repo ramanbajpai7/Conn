@@ -1689,7 +1689,11 @@ async function ensureAgent({ chat = 'main', resume, project, provider: want } = 
   agent.gmailAccess = gmailAccess;
   sessions.set(chat, agent);
 
+  // A turn ending or the account saying its limits moved: the rail's plan
+  // meters read again.
+  agent.on('limits', soonPlans);
   agent.on('message', (m) => {
+    if (m?.type === 'result' || m?.type === 'rate_limit_event') soonPlans();
     wrote(agent.sessionId);
     // How full the chat is, for Conn's session size (phase 5b).
     contextWatch.feed(chat, m, { provider: runs });
@@ -2768,6 +2772,49 @@ settings.on('changed', () => {
   recall.publish();
 });
 
+/* Each signed-in plan's windows, for the meters in the left rail: Claude's
+   and Codex's five-hour and weekly use. A live chat of that CLI answers
+   first; else Claude's idle probe (no tokens) and Codex's last transcript.
+   Read again when a turn ends or an account says its limits moved, and every
+   two minutes for use made outside Conn, then pushed to the window. The
+   other CLIs report no limits. */
+const PLANS_EVERY_MS = 2 * 60 * 1000;
+let plansNow = null;
+let plansAt = 0;
+let plansReading = null;
+let plansAgain = false;
+let plansSoon = null;
+async function readPlans() {
+  const live = (on) => {
+    const a = [...sessions.entries()].find(([chat, s]) => !s.closed && (s.provider || chatPrefs.providerOf(chat, provider)) === on)?.[1];
+    return a ? Promise.race([Promise.resolve(a.planUsage()).catch(() => null), new Promise((r) => { setTimeout(() => r(null), 5000); })]) : null;
+  };
+  const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => { setTimeout(() => r(null), ms); })]);
+  const [claudeLive, codexLive] = await Promise.all([live('claude'), live('codex')]);
+  const claude = planLimits.fromClaude(claudeLive && !claudeLive.error ? claudeLive : await within(planLimits.claudeIdleProbe(), 16000));
+  const codex = planLimits.fromCodex(codexLive && !codexLive.error ? codexLive : (await within(usageHistory().summary(), 20000))?.codex?.limits);
+  const out = {};
+  if (claude?.windows?.length) out.claude = claude;
+  if (codex?.windows?.length) out.codex = codex;
+  return out;
+}
+function refreshPlans() {
+  if (plansReading) { plansAgain = true; return plansReading; }
+  plansReading = readPlans()
+    .then((plans) => { plansNow = plans; plansAt = Date.now(); send('usage:plans', plans); return plans; })
+    .catch(() => plansNow || {})
+    .finally(() => {
+      plansReading = null;
+      if (plansAgain) { plansAgain = false; refreshPlans(); }
+    });
+  return plansReading;
+}
+function soonPlans() {
+  clearTimeout(plansSoon);
+  plansSoon = setTimeout(refreshPlans, 1500);
+}
+setInterval(() => { if (win && !win.isDestroyed()) refreshPlans(); }, PLANS_EVERY_MS).unref?.();
+
 /* How full the person's plan is, for the review's skip (section 7.4): the
    newest reading a live chat of that CLI gives, else for Claude the idle
    probe (cached, costs no tokens). Null where Conn cannot know. */
@@ -3671,6 +3718,7 @@ function registerIpc() {
     const mate = typeof chat === 'string' ? teammateOfChat(chat, sessions.get(chat)?.sessionId || null) : null;
     usageLedger().record(chat, on || chatPrefs.providerOf(chat, provider), models, { teammate: mate?.id || null, source: 'chat' });
   });
+  ipcMain.handle('usage:plans', () => (plansNow && Date.now() - plansAt < PLANS_EVERY_MS ? plansNow : refreshPlans()));
   ipcMain.handle('usage:all', async () => {
     const one = new Map();
     for (const [chat, a] of sessions) {
