@@ -1,11 +1,16 @@
-/* Settings: how the app behaves, on a page of its own in the sheet. The nav
-   splits it into what is yours, what belongs to this machine and the agents;
-   each section is a title over card groups of rows. */
+/* Settings: how the app behaves, in a modal over whatever is on screen. The
+   nav splits it into what is yours, what belongs to this machine and the
+   agents; each section is a title over card groups of rows. */
 import { useEffect, useRef } from 'react';
 
-import { NavItem, NavLabel, PageHead, PageNav, PageTop, SETTINGS_COLUMN } from '@/components/page';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { NavItem, NavLabel, PageHead, PageNav, SETTINGS_COLUMN } from '@/components/page';
 import { cn } from '@/lib/utils';
 import { ABOUT, PROVIDERS, SETTINGS_GROUPS, SettingsPanel, updatesBehind } from '@/components/settings-panel';
+import { focusDialog, modalStore } from '../shell/modal-store';
+
+// The section on screen while Settings is open.
+export const settingsModal = modalStore();
 
 const Dot = () => <span className="size-2 shrink-0 rounded-full bg-info" />;
 
@@ -17,17 +22,26 @@ const titleOf = (section) => {
   return section === ABOUT[0] ? ABOUT[1] : 'Settings';
 };
 
-export function SettingsPage({ section, onSection, onClose, settings, set, reset, agent, updates }) {
+export function SettingsDialog(props) {
+  const section = settingsModal.use();
+  return (
+    <Dialog open={section !== null} onOpenChange={(next) => { if (!next) settingsModal.close(); }}>
+      <DialogContent
+        data-slot="settings-dialog"
+        className="flex h-[min(86vh,820px)] gap-0 overflow-hidden bg-sheet p-0 sm:max-w-[960px]"
+        onOpenAutoFocus={focusDialog}>
+        <DialogTitle className="sr-only">Settings</DialogTitle>
+        {section !== null && <SettingsPage section={section} {...props} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SettingsPage({ section, settings, set, reset, agent, updates }) {
   const panel = useRef(null);
 
   useEffect(() => { updates.check(); }, []);
   useEffect(() => { panel.current?.scrollTo?.(0, 0); }, [section]);
-
-  // Escape goes back to the chat, unless something inside the page is using it:
-  // a menu, a select, a field being cleared.
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape' && !e.defaultPrevented) onClose();
-  };
 
   const note = (id) => {
     if (id === 'updates') return updatesBehind(updates) && <Dot />;
@@ -35,13 +49,13 @@ export function SettingsPage({ section, onSection, onClose, settings, set, reset
     return null;
   };
   const item = ([id, label, icon]) => (
-    <NavItem key={id} on={section === id} icon={icon} label={label} note={note(id)} onClick={() => onSection(id)} />
+    <NavItem key={id} on={section === id} icon={icon} label={label} note={note(id)} onClick={() => settingsModal.open(id)} />
   );
   const provider = section?.startsWith('agent-') ? section.slice(6) : null;
 
   return (
-    <div data-slot="settings-page" className="flex h-full min-h-0 bg-sheet text-foreground" onKeyDown={onKeyDown}>
-      <PageNav title="Settings" onBack={onClose}>
+    <div data-slot="settings-page" className="flex min-h-0 min-w-0 flex-1 text-foreground">
+      <PageNav title="Settings">
         {SETTINGS_GROUPS.map(([label, rows]) => (
           <div key={label} className="flex flex-col gap-px">
             <NavLabel>{label}</NavLabel>
@@ -53,8 +67,7 @@ export function SettingsPage({ section, onSection, onClose, settings, set, reset
       </PageNav>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <PageTop />
-        <div ref={panel} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={panel} className="min-h-0 flex-1 overflow-y-auto pt-5">
           {/* Beside the nav, not centred in what is left of the page: centred,
               a wide window left a dead band between the nav and the rows. */}
           <div className={cn(SETTINGS_COLUMN, 'pt-2 pb-16')}>
