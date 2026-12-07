@@ -13,6 +13,7 @@ import {
 import { activeKey, activeProject, liveKeys, subscribeRail } from './ui/shell/rail-store.js';
 import { teammateById, teammatesState } from './ui/shell/teammates-store.js';
 import { DEFAULT_ACCENT, accentOf, hslTriple } from '../shared/accents.js';
+import { ZOOM_BASE, ZOOM_STEPS, nearestStep } from '../shared/zoom.js';
 import { chordSteals, findBinding, inTerminal, setOverrides } from './ui/lib/keys.js';
 import { openLink, wantsExternal } from './ui/lib/links.js';
 
@@ -206,7 +207,7 @@ export const themeState = () => ({ pref: prefs.appearance.theme, resolved: resol
 // One zoom for the whole app shell. The preview pane is its own web contents
 // and keeps whatever zoom the page has; what changes here is the chrome around
 // it, which is the part people squint at.
-export const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+export { ZOOM_STEPS };
 // The person's step, from the menu, the keys or Settings.
 let zoom = 1;
 // Fit to window (appearance.fitWindow): the shell is laid out for a window
@@ -214,7 +215,7 @@ let zoom = 1;
 // the person's step, so a large screen is not a small island of 13px text.
 // A smaller window keeps 1.
 let fit = 1;
-// What is drawn: the step times the fit. Every measurement that turns CSS
+// What is drawn: the step times the fit times ZOOM_BASE. Every measurement that turns CSS
 // pixels into window pixels uses this one (zoomLevel).
 let shown = 1;
 const FIT_BASE = { width: 1300, height: 820 };
@@ -234,9 +235,9 @@ function windowFit() {
 // Draws the zoom without writing it down. applyZoom is the one that remembers,
 // which keeps a settings change echoing back here from being saved twice.
 function drawZoom(next) {
-  zoom = ZOOM_STEPS.reduce((best, z) => (Math.abs(z - next) < Math.abs(best - next) ? z : best), 1);
+  zoom = nearestStep(next);
   fit = windowFit();
-  shown = Math.round(zoom * fit * 1000) / 1000;
+  shown = Math.round(zoom * fit * ZOOM_BASE * 1000) / 1000;
   window.conn.win.zoom(shown);
   // Every measurement the layout makes is in CSS pixels, which just changed
   // size, so the terminal and the pane both need telling.
@@ -732,27 +733,18 @@ function hideRight() {
   requestAnimationFrame(resizeActive);
 }
 
-/* Customize takes the whole window: the rail and the right column go while
-   it is up and come back as they were when it closes. A terminal it opened in
-   the meantime, to sign in or update, is one you are watching, so it stays. */
+/* Home and the Board take the chat's place and the right column's room, and
+   leave the rail, which is how you get back to one folder. The column comes
+   back as it was when they close. Showing or hiding the rail meanwhile is
+   yours, and naming railOpen ends its yield to the column (layout-store). */
 let beforeFullPage = null;
 
-// keepRail is the Board's: it takes the chat's place and the right column's
-// room, and leaves the rail, which is how you get back to one folder.
-// With the rail left up, showing or hiding it is yours, and leaving the page
-// keeps what you chose rather than putting back what it was on the way in.
-export function enterFullPage({ keepRail = false } = {}) {
+export function enterFullPage() {
   if (!beforeFullPage) {
-    beforeFullPage = { railOpen: state.railOpen, rightOpen: state.rightOpen, keepRail };
+    beforeFullPage = { rightOpen: state.rightOpen };
     setPreviewFull(false);
-  } else if (beforeFullPage.keepRail && !keepRail) {
-    beforeFullPage.railOpen = state.railOpen;
   }
-  // From Settings to the Board the rail comes back as it was before Settings
-  // put it away, rather than staying put away for good.
-  const railOpen = keepRail ? (beforeFullPage.keepRail ? state.railOpen : beforeFullPage.railOpen) : false;
-  beforeFullPage.keepRail = keepRail;
-  setLayout({ railOpen, rightOpen: false });
+  setLayout({ railOpen: state.railOpen, rightOpen: false });
   syncRight();
 }
 
@@ -760,7 +752,7 @@ export function leaveFullPage() {
   const was = beforeFullPage;
   if (!was) return;
   beforeFullPage = null;
-  setLayout({ railOpen: was.keepRail ? state.railOpen : was.railOpen, rightOpen: was.rightOpen || state.rightOpen });
+  setLayout({ railOpen: state.railOpen, rightOpen: was.rightOpen || state.rightOpen });
   syncRight();
   requestAnimationFrame(() => { syncBounds(); resizeActive(); });
 }

@@ -3,7 +3,7 @@
    The Conn mark opens the app menu, which carries everything the menu bar
    used to (File, Edit, View, Help). Below it the spaces: Home, Chats, the
    Board, Pipelines and the Schedule. At the bottom whether routines run in
-   the background (once there are routines), Customize, Settings, the update
+   the background (once there are routines), the Marketplace, Settings, the update
    button while there is one to act on, and Usage.
 
    The rail's empty space is part of the window's drag region; its buttons are
@@ -50,11 +50,11 @@ import { onProject, openFolder, openRecent, project, shortPath } from '../../pro
 import { useSettings, useUpdates } from '../useSettings';
 import { boardState, getBoardVersion, needsHere, subscribeBoard } from './board-store';
 import { chosenEditor, editors, getEditorsVersion, loadEditors, openEditor, subscribeEditors } from './editors-store';
-import { getVersion, layout, subscribe } from './layout-store';
 import { syncPaneCover } from './pane-cover';
 import { PlanMeters, usePlans } from './plan-meters';
 import { useUsageOpen } from '@/components/usage-page';
 import { settingsModal } from '@/components/settings-page';
+import { marketplaceModal } from '@/components/customize-page';
 import { pipelinesModal } from '@/components/pipelines-page';
 import { scheduleModal } from '@/components/schedule-page';
 import { getRailVersion, grouped, railFilter, setRailFilter, subscribeRail } from './rail-store';
@@ -481,7 +481,6 @@ function RoutinesBackground() {
 }
 
 export default function SpacesRail() {
-  useSyncExternalStore(subscribe, getVersion, getVersion);
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   useSyncExternalStore(subscribeRail, getRailVersion, getRailVersion);
   useSyncExternalStore(subscribeRuns, getRunsVersion, getRunsVersion);
@@ -489,11 +488,11 @@ export default function SpacesRail() {
   const { settings } = useSettings();
 
   const page = boardState().page;
-  const customizing = layout.customizeAt !== null;
+  const marketplaceOpen = marketplaceModal.use() !== null;
   const setting = settingsModal.use() !== null;
   const pipelinesOpen = pipelinesModal.use() !== null;
   const scheduleOpen = scheduleModal.use() !== null;
-  const chats = !page && !customizing;
+  const chats = !page;
 
   // Chats waiting on you in this window: teammates' and projects', counted
   // on their own icons.
@@ -603,13 +602,13 @@ export default function SpacesRail() {
         {/* One meter per signed-in plan: weekly ring, and the five-hour ring
             inside it where the plan has one. */}
         <PlanMeters plans={plans} active={usageOn} />
-        {/* Skills, agents and MCP servers for this folder, on a page in the
-            chat's place. */}
+        {/* Teammates, apps, skills and MCP servers, in a modal over whatever
+            is up. */}
         <Space
           label="Marketplace"
           data-tour="marketplace"
           title="Teammates, apps and skills"
-          active={customizing}
+          active={marketplaceOpen}
           onClick={() => window.connChat?.customize()}>
           <StoreIcon />
         </Space>

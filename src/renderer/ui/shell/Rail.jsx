@@ -61,6 +61,9 @@ import {
 } from './rail-store';
 import { toast } from './toast';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
+import { TeammateBot } from '@/components/teammate-bot';
+import { STARTERS, TEMPLATES } from '../../../shared/teammate-templates.js';
+import { hexOf } from '../../../shared/teammate.js';
 import { statusTone, teammateStatus } from './teammate-status.js';
 import { getTeamVersion, loadTeam, subscribeTeam } from './team-store.js';
 import { getRoutinesVersion, loadRoutines, subscribeRoutines, teammateRoutines } from './routines-store.js';
@@ -335,18 +338,53 @@ function Teammates({ list, onDelete, only }) {
                 ))}
               </SidebarMenu>
             ) : (
-              <div className="flex flex-col items-start gap-1.5 px-2.5 py-1 text-[12px] text-fg-3">
-                <span>Agents you talk to by name.</span>
-                <Button variant="outline" size="xs" onClick={() => openEditor()}>
-                  <UserRoundPlusIcon />
-                  New teammate
-                </Button>
-              </div>
+              <TeamEmpty />
             )}
           </SidebarGroupContent>
         </CollapsibleContent>
       </SidebarGroup>
     </Collapsible>
+  );
+}
+
+// No teammates yet: the starters, each a click from a filled-in editor.
+const STARTER_BOTS = STARTERS.filter((t) => t.mark);
+const CATALOGUE_SIZE = TEMPLATES.filter((t) => t.mark).length;
+
+function TeamEmpty() {
+  return (
+    <div data-slot="teammates-empty" className="flex flex-col gap-3 px-1 pt-1 pb-2">
+      <div className="flex items-end justify-center gap-2 pt-3" aria-hidden="true">
+        {STARTER_BOTS.slice(0, 3).map((t) => <TeammateBot key={t.id} mark={t.mark} hex={hexOf(t.color)} size={40} lively />)}
+      </div>
+      <div className="px-2 text-center">
+        <div className="font-medium text-[13.5px] text-foreground">Build your team</div>
+        <p className="mt-1 text-[12px] leading-snug text-fg-3">Agents with a name, a job and their own memory. Message them like people.</p>
+      </div>
+      <div className="flex flex-col gap-px">
+        {STARTER_BOTS.map((t) => (
+          <button key={t.id} type="button" title={t.pitch} data-starter={t.id}
+            className="group/starter flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-hover"
+            onClick={() => openEditor(null, { template: t })}>
+            <TeammateBot mark={t.mark} hex={hexOf(t.color)} size={26} lively={false} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] text-foreground">{t.role}</span>
+              <span className="block truncate text-[11.5px] text-fg-3">{t.pitch}</span>
+            </span>
+            <PlusIcon className="size-3.5 shrink-0 text-fg-3 opacity-0 transition-opacity group-hover/starter:opacity-100" />
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col gap-1 px-1">
+        <Button size="sm" className="w-full" onClick={() => openEditor()}>
+          <UserRoundPlusIcon />
+          New teammate
+        </Button>
+        <Button size="sm" variant="ghost" className="w-full text-fg-2" onClick={() => window.connChat?.customize()}>
+          Browse all {CATALOGUE_SIZE} in Marketplace
+        </Button>
+      </div>
+    </div>
   );
 }
 
