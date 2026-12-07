@@ -15,15 +15,30 @@ const WIN = process.platform === 'win32';
 const isJs = (p) => /\.[cm]?js$/i.test(p || '');
 const isBatch = (p) => /\.(cmd|bat)$/i.test(p || '');
 
-function unwrapShim(p) {
-  if (!isBatch(p)) return p;
+// npm writes "%dp0%\\...", pnpm "%~dp0\\...", yarn a second wrapper under
+// %~dp0\\..\\Data, and others an absolute path or one under %APPDATA% or
+// %LOCALAPPDATA%. A wrapper that points at another wrapper is followed, a few
+// levels deep.
+const TARGET = /"?((?:%~?dp0%?|%[A-Z_]+%|[A-Za-z]:)[^"%\r\n]*?\.(?:exe|js|mjs|cjs|cmd|bat))"?/gi;
+function unwrapShim(p, depth = 0) {
+  if (!isBatch(p) || depth > 3) return p;
   let text = '';
   try { text = fs.readFileSync(p, 'utf8'); } catch { return p; }
   const dir = path.dirname(p);
-  for (const m of text.matchAll(/"%~?dp0%?\\?([^"%]+\.(?:exe|js|mjs|cjs))"/gi)) {
-    const target = path.join(dir, ...m[1].split(/[\\/]/));
-    if (/(^|[\\/])node\.exe$/i.test(target)) continue;
-    try { if (fs.existsSync(target)) return fs.realpathSync(target); } catch {}
+  const env = (name) => process.env[name] ?? process.env[Object.keys(process.env).find((k) => k.toUpperCase() === name) || ''];
+  for (const m of text.matchAll(TARGET)) {
+    const raw = m[1]
+      .replace(/^%~?dp0%?[\\/]?/i, `${dir}${path.sep}`)
+      .replace(/%([A-Z_]+)%/gi, (all, name) => env(name.toUpperCase()) ?? all);
+    if (raw.includes('%')) continue;
+    const target = path.resolve(dir, raw.replace(/[\\/]+/g, path.sep));
+    // The interpreter or shell a wrapper calls is not the program it wraps.
+    if (/(^|[\\/])(node|cmd|powershell|pwsh)\.exe$/i.test(target) || target.toLowerCase() === p.toLowerCase()) continue;
+    try {
+      if (!fs.existsSync(target)) continue;
+      const real = unwrapShim(fs.realpathSync(target), depth + 1);
+      if (!isBatch(real)) return real;
+    } catch {}
   }
   return p;
 }
@@ -62,4 +77,4 @@ function killTree(child) {
   } catch {}
 }
 
-module.exports = { unwrapShim, launchSpec, commandLine, killTree, isJs };
+module.exports = { unwrapShim, launchSpec, commandLine, killTree, isJs, isBatch };

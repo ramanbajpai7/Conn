@@ -148,6 +148,11 @@ class AgentSession extends EventEmitter {
     // missing optional dependency, which is nothing the person can act on.
     const bin = claudeBinary();
     if (!bin) throw new Error('No claude on your PATH. Install the Claude CLI, then open a new chat.');
+    // Windows will not start a .cmd without a shell (spawn EINVAL), and this
+    // is one Conn could not see through (driver.js).
+    if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin)) {
+      throw new Error(`Conn found claude at ${bin}, a wrapper script Windows will not start directly. Install Claude with its native installer (claude.exe), or set the path to claude.exe in Settings › Claude, then open a new chat.`);
+    }
     this.emit('stderr', `using claude binary at ${bin}\n`);
     // Worth saying out loud. When this is wrong the CLI asks for a login, and
     // there is nothing else on screen to explain why.

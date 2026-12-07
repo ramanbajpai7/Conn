@@ -13,7 +13,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const shellEnv = require('./shell-env');
-const { unwrapShim, launchSpec } = require('./launch');
+const { unwrapShim, launchSpec, isBatch } = require('./launch');
 
 const PROBE_TIMEOUT_MS = 4000;
 const TTL_MS = 6 * 60 * 60 * 1000;
@@ -38,19 +38,43 @@ const EXE = process.platform === 'win32'
 // The PATH here is the login shell's, not the desktop launcher's. See
 // shell-env.js: launched from a .desktop file the app inherits almost nothing,
 // and ~/.local/bin is exactly the sort of directory that goes missing.
+//
+// The SDK spawns this file with no shell, and Windows refuses a .cmd that way
+// (spawn EINVAL), so a wrapper Conn cannot see through loses to any real
+// claude.exe: one anywhere on PATH, then the native installer's and npm's
+// usual places. A wrapper is still returned when nothing else is found, and
+// the session says what to do about it rather than fail on the spawn.
 function systemBinary() {
-  for (const dir of (shellEnv.cached() || '').split(path.delimiter)) {
-    if (!dir) continue;
-    for (const name of EXE) {
-      const candidate = path.join(dir, name);
-      try {
-        // Resolve it: a shim points at the real install, and the version probe
-        // and the settings page should name the same file the SDK will spawn.
-        if (fs.existsSync(candidate)) return unwrapShim(fs.realpathSync(candidate));
-      } catch {}
+  const dirs = (shellEnv.cached() || '').split(path.delimiter).filter(Boolean);
+  let wrapper = null;
+  for (const names of process.platform === 'win32' ? [['claude.exe'], ['claude.cmd', 'claude.bat']] : [EXE]) {
+    for (const dir of dirs) {
+      for (const name of names) {
+        const candidate = path.join(dir, name);
+        try {
+          // Resolve it: a shim points at the real install, and the version probe
+          // and the settings page should name the same file the SDK will spawn.
+          if (!fs.existsSync(candidate)) continue;
+          const real = unwrapShim(fs.realpathSync(candidate));
+          if (!isBatch(real)) return real;
+          wrapper ||= real;
+        } catch {}
+      }
     }
   }
-  return null;
+  if (process.platform === 'win32') {
+    const home = require('os').homedir();
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    const npmPkg = path.join(appData, 'npm', 'node_modules', '@anthropic-ai', 'claude-code');
+    for (const known of [
+      path.join(home, '.local', 'bin', 'claude.exe'),
+      path.join(npmPkg, 'bin', 'claude.exe'),
+      path.join(npmPkg, 'cli.js'),
+    ]) {
+      try { if (fs.existsSync(known)) return fs.realpathSync(known); } catch {}
+    }
+  }
+  return wrapper;
 }
 
 // An install somewhere PATH does not reach. Settings holds the path; empty
