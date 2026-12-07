@@ -471,7 +471,7 @@ function RowEnd({ app, state, onAct }) {
   const shows = SHOWS[state];
   if (shows.button) {
     return (
-      <Button size="xs" variant="secondary" className="h-7 shrink-0 rounded-full px-3.5"
+      <Button size="sm" variant="secondary" className="h-8 min-w-[84px] shrink-0 rounded-full px-5 text-[13px]"
         aria-label={`${shows.button} ${app.name}`}
         onClick={(event) => { event.stopPropagation(); onAct(); }}>
         {shows.button}
@@ -489,7 +489,7 @@ function RowEnd({ app, state, onAct }) {
   );
 }
 
-const ROW = 'flex min-w-0 items-center gap-3 rounded-lg px-2 py-2';
+const ROW = 'flex min-w-0 items-center gap-3.5 rounded-xl px-2 py-2.5';
 
 // One line per app. Clicking anywhere but its button opens the app's page.
 function AppRow({ app, state, note, onAct, onOpen }) {
@@ -497,9 +497,9 @@ function AppRow({ app, state, note, onAct, onOpen }) {
     <div role="button" tabIndex={0} data-app={keyOf(app)} data-app-state={state} title={app.description}
       className={cn(ROW, 'cursor-pointer hover:bg-hover')}
       onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' && event.target === event.currentTarget) onOpen(); }}>
-      <BrandTile icon={app.icon} name={app.name} />
+      <BrandTile icon={app.icon} name={app.name} className="size-10 rounded-xl [&_svg]:size-5" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium text-[14px]">{app.name}</span>
+        <span className="block truncate text-[15px]">{app.name}</span>
         {note && <span className="block truncate text-failed text-xs" title={note}>{note}</span>}
       </span>
       <RowEnd app={app} state={state} onAct={onAct} />
@@ -535,8 +535,8 @@ function Chips({ value, onChange, options }) {
     return () => observer.disconnect();
   }, [ids]);
 
-  const chip = (on) => cn('h-7 shrink-0 whitespace-nowrap rounded-full px-3 text-xs transition-colors',
-    on ? 'bg-foreground text-background' : 'bg-muted text-fg-2 hover:text-foreground');
+  const chip = (on) => cn('h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] transition-colors',
+    on ? 'bg-foreground text-background' : 'bg-transparent text-fg-2 ring-1 ring-inset ring-line hover:text-foreground');
   const hidden = options.slice(fit);
   const hiddenOn = hidden.find(([id]) => id === value);
   return (
@@ -568,10 +568,10 @@ function Section({ title, apps, more, onMore, row }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <div className="flex items-center justify-between px-2">
-        <h2 className="font-medium text-sm">{title}</h2>
+        <h2 className="font-medium text-[15px]">{title}</h2>
         {more && <Button variant="link" size="xs" className="h-auto px-0 text-fg-2" onClick={onMore}>View all</Button>}
       </div>
-      <div className="grid gap-x-8 gap-y-0.5 @[640px]/catalog:grid-cols-2">{apps.map(row)}</div>
+      <div className="grid gap-x-10 gap-y-1 @[640px]/catalog:grid-cols-2">{apps.map(row)}</div>
     </section>
   );
 }
@@ -803,7 +803,7 @@ export function Apps({ catalog, query, setQuery }) {
           tools={shown.kind === 'mcp' ? rows.get(shown.id)?.toolList : null}
           skills={(skillsState().skills || []).filter((skill) => skill.apps?.some((a) => (a.id || a) === shown.id))} />
       )}
-      <div className={cn('flex min-h-0 flex-1 flex-col', shown && 'hidden')}>
+      <div className={cn('mx-auto flex min-h-0 w-full max-w-[960px] flex-1 flex-col', shown && 'hidden')}>
         <div className="flex flex-none flex-col gap-3 pb-4">
           <PageHead title="Connect apps" className="items-center pb-1">
             {!!connected.length && (
@@ -824,7 +824,7 @@ export function Apps({ catalog, query, setQuery }) {
         </div>
         <div className="-mx-2 min-h-0 flex-1 overflow-y-auto pb-5">
           {sections.length ? (
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-9">
               {sections.map((section) => {
                 const more = section.more && section.apps.length > PER_SECTION;
                 return (
