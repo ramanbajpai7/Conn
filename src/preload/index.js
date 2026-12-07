@@ -577,6 +577,8 @@ contextBridge.exposeInMainWorld('conn', {
   githubApp: {
     status: () => ipcRenderer.invoke('github-app:status'),
     connect: (connection) => ipcRenderer.invoke('github-app:connect', connection),
+    onConnectProgress: on('github-app:connect-progress'),
+    cancelConnect: () => ipcRenderer.invoke('github-app:cancel-connect'),
     disconnect: (id) => ipcRenderer.invoke('github-app:disconnect', id),
     setAccess: (grant) => ipcRenderer.invoke('github-app:set-access', grant),
   },
