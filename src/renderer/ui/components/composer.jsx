@@ -1392,6 +1392,7 @@ export function Composer({
     // box is in another document, out from under #agent-root.
     <div
       id="composer"
+      data-tour={float ? undefined : 'composer'}
       style={tintStyle(teammateById(agent.teammate))}
       className={float ? 'w-full' : 'conn-seat mx-auto w-full max-w-[792px] flex-none px-4 pb-4'}>
       {/* Finding it by id rather than holding the object means removing an

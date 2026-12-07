@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { getSkillsVersion, skillsState, startSkills, subscribeSkills } from '../shell/skills-store.js';
 import { getTeammatesVersion, subscribeTeammates, teammatesState } from '../shell/teammates-store';
 import { repositoryOf } from '../../../shared/github-tool.js';
+import { tourArea } from '../tours/tour-store.js';
 import { CATEGORIES, MCP_GALLERY, RECOMMENDED } from '../../../shared/mcp-gallery';
 
 const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
@@ -473,6 +474,7 @@ function RowEnd({ app, state, onAct }) {
     return (
       <Button size="sm" variant="secondary" className="h-8 min-w-[84px] shrink-0 rounded-full px-5 text-[13px]"
         aria-label={`${shows.button} ${app.name}`}
+        data-tour={state === 'available' ? 'app-connect' : undefined}
         onClick={(event) => { event.stopPropagation(); onAct(); }}>
         {shows.button}
       </Button>
@@ -494,7 +496,7 @@ const ROW = 'flex min-w-0 items-center gap-3.5 rounded-xl px-2 py-2.5';
 // One line per app. Clicking anywhere but its button opens the app's page.
 function AppRow({ app, state, note, onAct, onOpen }) {
   return (
-    <div role="button" tabIndex={0} data-app={keyOf(app)} data-app-state={state} title={app.description}
+    <div role="button" tabIndex={0} data-app={keyOf(app)} data-app-state={state} data-tour="app-row" title={app.description}
       className={cn(ROW, 'cursor-pointer hover:bg-hover')}
       onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' && event.target === event.currentTarget) onOpen(); }}>
       <BrandTile icon={app.icon} name={app.name} className="size-10 rounded-xl [&_svg]:size-5" />
@@ -540,7 +542,7 @@ function Chips({ value, onChange, options }) {
   const hidden = options.slice(fit);
   const hiddenOn = hidden.find(([id]) => id === value);
   return (
-    <div ref={box} className="relative flex min-w-0 items-center gap-1.5" role="toolbar" aria-label="Filter apps">
+    <div ref={box} className="relative flex min-w-0 items-center gap-1.5" role="toolbar" aria-label="Filter apps" data-tour="apps-chips">
       {options.slice(0, fit).map(([id, label]) => (
         <button key={id} type="button" aria-pressed={id === value} className={chip(id === value)} onClick={() => onChange(id)}>{label}</button>
       ))}
@@ -661,7 +663,7 @@ function AppDetail({ app, state, note, tools, skills, onBack, onAct, onManage, o
   return (
     <div data-slot="app-detail" data-app={keyOf(app)} data-app-state={state} className="flex min-h-0 flex-1 flex-col">
       <div className="flex-none pb-2">
-        <Button variant="ghost" size="icon-sm" aria-label="Back to apps" title="Back to apps" onClick={onBack}><ChevronLeftIcon /></Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Back to apps" title="Back to apps" data-tour="apps-back" onClick={onBack}><ChevronLeftIcon /></Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
         <div className="mx-auto flex max-w-3xl flex-col gap-6 px-1">
@@ -694,7 +696,7 @@ function AppDetail({ app, state, note, tools, skills, onBack, onAct, onManage, o
               </div>
             </DetailList>
           )}
-          <section aria-label="Information" className="flex flex-col gap-2">
+          <section aria-label="Information" data-tour="app-info" className="flex flex-col gap-2">
             <h2 className="px-1 font-medium text-sm">Information</h2>
             <dl className="divide-y divide-line rounded-xl border border-line">
               {info.map(([label, value]) => (
@@ -729,6 +731,8 @@ export function Apps({ catalog, query, setQuery }) {
       .then((gmail) => setNative((prev) => ({ ...prev, gmail })));
   }
   useEffect(() => { refresh(); }, []);
+  // The first time the catalogue is shown, its tour (tours.js).
+  useEffect(() => { tourArea('apps'); }, []);
 
   const rows = new Map(catalog.mcp.filter((server) => server.scope === 'conn').map((server) => [server.name, server]));
   const stateOf = (app) => (app.kind === 'native'
@@ -819,7 +823,7 @@ export function Apps({ catalog, query, setQuery }) {
               </Button>
             )}
           </PageHead>
-          <SearchBox value={query} onChange={setQuery} placeholder="Search apps" className="ml-0 h-9 w-full" />
+          <SearchBox value={query} onChange={setQuery} placeholder="Search apps" className="ml-0 h-9 w-full" data-tour="apps-search" />
           <Chips value={filter} onChange={setFilter} options={chips} />
         </div>
         <div className="-mx-2 min-h-0 flex-1 overflow-y-auto pb-5">
