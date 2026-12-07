@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Conn: your agent can finally see the page</title>
+    <title>Conn: a team of AI agents that works on your machine</title>
     <meta
       name="description"
-      content="Conn puts your coding agent beside your shell and a live browser, so it can edit code, open the page and check its own work. Free and open source."
+      content="Conn turns the agent CLIs you already use into teammates that work in your folders, run routines, message each other and use a computer you can watch. It also puts your coding agent beside your shell and a live browser. Free and open source."
     />
     <link rel="canonical" href="https://getconn.netlify.app/" />
     <meta name="color-scheme" content="dark" />
@@ -25,8 +25,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Conn" />
     <meta property="og:url" content="https://getconn.netlify.app/" />
-    <meta property="og:title" content="Conn: your agent can finally see the page" />
-    <meta property="og:description" content="An agent, your shell and a live browser it can drive, in one window. Works with Claude Code, Codex, Cursor, Grok, OpenCode and Copilot." />
+    <meta property="og:title" content="Conn: a team of AI agents that works on your machine" />
+    <meta property="og:description" content="Teammates that work in your folders, on schedules and with each other, plus an agent, your shell and a live browser it can drive, in one window. Works with Claude Code, Codex, Cursor, Grok, OpenCode and Copilot." />
     <meta property="og:image" content="https://getconn.netlify.app/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -145,6 +145,7 @@
           Conn
         </a>
         <ul class="nav-links">
+          <li><a href="#teammates">Teammates</a></li>
           <li><a href="#loop">How it works</a></li>
           <li><a href="#features">Features</a></li>
           <li><a href="#cli">CLI &amp; MCP</a></li>
@@ -174,11 +175,11 @@
         <div class="wrap hero-copy">
           <a class="pill" href="https://github.com/umarbashirr/Conn/releases/latest" data-hero>
             <span class="pill-tag">New</span>
-            <span>v<span data-version>0.24.0</span> is out</span>
+            <span>v<span data-version>0.25.0</span>: teammates are here</span>
             <svg width="12" height="12" aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
           </a>
-          <h1 id="hero-title" data-hero-title>Your agent can finally <span class="grad">see the page.</span></h1>
-          <p class="lede" data-hero>An agent, your shell and a live browser in one window. It edits the code, opens the page and checks its own work.</p>
+          <h1 id="hero-title" data-hero-title>A team of agents, <span class="grad">on your machine.</span></h1>
+          <p class="lede" data-hero>Teammates that work in your folders, run on a schedule and talk to each other, on your own machine. And an agent, your shell and a live browser in one window, so it checks its own work.</p>
           <div class="cta" data-hero>
             <a class="dl-button" data-state="rest" data-os="linux" href="https://github.com/umarbashirr/Conn/releases/latest">
               <svg class="dl-logo" aria-hidden="true" focusable="false"><use data-logo href="#logo-linux" /></svg>
@@ -340,6 +341,47 @@
               <li><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#logo-copilot" /></svg>Copilot</li>
             </ul>
           </div>
+        </div>
+      </section>
+
+      <section class="features" id="teammates" aria-labelledby="teammates-title">
+        <div class="wrap">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow"><span class="dot"></span>New in 0.25</p>
+            <h2 id="teammates-title">Teammates. <span class="muted">They keep working when you step away.</span></h2>
+          </div>
+          <ul class="mini-grid" data-reveal>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-bot" /></svg>
+              <h3>Agents you talk to by name</h3>
+              <p>Start from a role, give it a face, a folder and instructions. It asks with a card when it needs you.</p>
+            </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-history" /></svg>
+              <h3>Routines on a schedule</h3>
+              <p>Weekdays at 9:00, every Friday, or Run now. Keep Conn in the tray and they run with the window closed.</p>
+            </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-send" /></svg>
+              <h3>They work together</h3>
+              <p>Teammates message each other, a lead hands out work, and project chats report back.</p>
+            </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-brain" /></svg>
+              <h3>Memory, history and skills</h3>
+              <p>Short notes saved as they work, their whole past searchable, procedures kept as skills. All on your computer.</p>
+            </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-eye" /></svg>
+              <h3>A computer you can watch</h3>
+              <p>With Docker, a teammate gets a Linux desktop. Watch it work, or take control and hand back.</p>
+            </li>
+            <li class="mini">
+              <svg class="card-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#i-plug" /></svg>
+              <h3>Apps and a Vault</h3>
+              <p>Connect GitHub and Gmail, choose which teammates may use them, and keep secrets out of prompts.</p>
+            </li>
+          </ul>
         </div>
       </section>
 
@@ -518,7 +560,7 @@
           <div class="section-head" data-reveal>
             <p class="eyebrow"><span class="dot"></span>Download</p>
             <h2 id="download-title">Get Conn.</h2>
-            <p>Version <span data-version>0.24.0</span> for 64-bit Linux and Windows, plus a phone companion for Android. No macOS build yet.</p>
+            <p>Version <span data-version>0.25.0</span> for 64-bit Linux and Windows, plus a phone companion for Android. No macOS build yet.</p>
           </div>
           <ul class="downloads">
             <li class="dl-card card" data-platform="linux" data-card>
@@ -526,7 +568,7 @@
               <svg class="dl-card-logo" width="26" height="26" aria-hidden="true" focusable="false"><use href="#logo-linux" /></svg>
               <h3>Linux</h3>
               <p>Debian and Ubuntu</p>
-              <code class="dl-file" data-file-name="deb">conn-0.24.0-amd64.deb</code>
+              <code class="dl-file" data-file-name="deb">conn-0.25.0-amd64.deb</code>
               <a class="dl-card-button" data-file="deb" href="https://github.com/umarbashirr/Conn/releases/latest">
                 <svg width="15" height="15" aria-hidden="true" focusable="false"><use href="#i-download" /></svg>
                 <span><span data-absent-label="Not in this release">Download</span><span class="size" data-file-size="deb"></span></span>
@@ -536,7 +578,7 @@
               <svg class="dl-card-logo" width="26" height="26" aria-hidden="true" focusable="false"><use href="#logo-linux" /></svg>
               <h3>AppImage</h3>
               <p>Any other distro</p>
-              <code class="dl-file" data-file-name="appimage">conn-0.24.0-x86_64.AppImage</code>
+              <code class="dl-file" data-file-name="appimage">conn-0.25.0-x86_64.AppImage</code>
               <a class="dl-card-button" data-file="appimage" href="https://github.com/umarbashirr/Conn/releases/latest">
                 <svg width="15" height="15" aria-hidden="true" focusable="false"><use href="#i-download" /></svg>
                 <span><span data-absent-label="Not in this release">Download</span><span class="size" data-file-size="appimage"></span></span>
@@ -547,7 +589,7 @@
               <svg class="dl-card-logo" width="24" height="24" aria-hidden="true" focusable="false"><use href="#logo-windows" /></svg>
               <h3>Windows</h3>
               <p>10 and 11</p>
-              <code class="dl-file" data-file-name="exe">conn-0.24.0-x64.exe</code>
+              <code class="dl-file" data-file-name="exe">conn-0.25.0-x64.exe</code>
               <a class="dl-card-button" data-file="exe" href="https://github.com/umarbashirr/Conn/releases/latest">
                 <svg width="15" height="15" aria-hidden="true" focusable="false"><use href="#i-download" /></svg>
                 <span><span data-absent-label="Not in this release">Download</span><span class="size" data-file-size="exe"></span></span>
