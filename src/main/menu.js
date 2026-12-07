@@ -114,6 +114,7 @@ function buildMenu({ recents = [], actions, keys = {} }) {
     {
       label: '&Help',
       submenu: [
+        command('Take a Tour…', 'tours'),
         command('Copy MCP Command', 'copyMcp', 'copyMcp'),
         command('Check for Updates…', 'updates', 'updates'),
         command('About', 'about', 'about'),
