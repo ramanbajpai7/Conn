@@ -29,7 +29,8 @@ import { PROVIDERS } from '@/components/settings-panel';
 import { MODES } from '@/components/composer';
 import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { TemplateGallery } from '@/components/teammate-templates';
-import { freeName } from '../../../shared/teammate-templates.js';
+import { fill, freeName, templateById } from '../../../shared/teammate-templates.js';
+import { loadRoutines } from '../shell/routines-store.js';
 import { TeammateBot } from '@/components/teammate-bot';
 import { cn } from '@/lib/utils';
 import {
@@ -68,6 +69,11 @@ function blank() {
     // Settled once Docker has answered: on where it can run, off where not.
     computer: null,
     lead: false,
+    hires: false,
+    // The template it started from, whose routines are made with it when
+    // `routines` is on.
+    template: null,
+    routines: false,
     // Memory and Learn from chats (phase 5), both on by default on every agent.
     memory: true,
     review: true,
@@ -103,6 +109,12 @@ function applyTemplate(form, template, list) {
     mark: template.mark && !taken('mark', template.mark) ? template.mark : form.mark,
     instructions: template.instructions,
     lead: !!template.lead && !list.some((mate) => mate.lead),
+    hires: !!template.hires,
+    // A template that works on the web asks for a computer; where Docker is
+    // away the switch stays off whatever this says.
+    computer: template.computer ? true : form.computer,
+    template: template.id,
+    routines: (template.routines || []).length > 0,
   };
 }
 
@@ -185,7 +197,7 @@ function EditorDialog({ editing, template }) {
     setSaving(true);
     const body = {
       name: form.name, role: form.role, color: form.color, mark: form.mark, provider: form.provider, model: form.model, mode: form.mode,
-      effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead,
+      effort: form.effort, dir: form.dir, instructions: form.instructions, lead: !!form.lead, hires: !!form.hires,
       memory: form.memory !== false, review: form.review !== false, history: form.history !== false,
       projects: (form.projects || []).map(({ dir, name, provider }) => ({ dir, name, ...(provider ? { provider } : {}) })),
       // Docker being away today does not take the computer off a teammate
@@ -200,6 +212,15 @@ function EditorDialog({ editing, template }) {
     // A save main could not write (a full disk, a read-only folder) is said
     // here, over the buttons, so the form and what was typed stay put.
     if (res?.error) return setRefused({ form: res.error });
+    // Its template's routines, made on and in its name. One that fails is
+    // left out: the teammate is saved, and routines can be added by hand.
+    const from = !editing && form.routines && res?.teammate ? templateById(form.template) : null;
+    if (from?.routines?.length) {
+      for (const r of from.routines) {
+        await window.conn.routines.create({ teammate: res.teammate.id, name: r.name, prompt: fill(r.prompt, form.dir), schedule: r.schedule, on: true }).catch(() => null);
+      }
+      loadRoutines();
+    }
     closeEditor();
     // A new teammate is someone to talk to, so the chat with them opens.
     if (!editing && res?.teammate) window.connChat?.startTeammate?.(res.teammate);
@@ -459,6 +480,27 @@ function EditorDialog({ editing, template }) {
                 after={form.lead && others.find((t) => t.lead) && (
                   <p data-slot="teammate-lead-takes-over" className="text-[12px] text-fg-2">Takes over from {others.find((t) => t.lead).name}</p>
                 )} />
+
+              {/* create_teammate for a teammate that is not the lead: a bot
+                  designer. The lead can always add teammates. */}
+              <ToggleRow
+                id="teammate-hires"
+                slot="teammate-hires-switch"
+                label="Adds teammates"
+                checked={!!form.lead || !!form.hires}
+                disabled={!!form.lead}
+                onChange={set('hires')}
+                line={form.lead ? 'The lead can always add teammates when you ask.' : 'Can add new teammates to the team when you ask it to.'} />
+
+              {!editing && templateById(form.template)?.routines?.length > 0 && (
+                <ToggleRow
+                  id="teammate-routines"
+                  slot="teammate-routines-switch"
+                  label="Start its routines"
+                  checked={!!form.routines}
+                  onChange={set('routines')}
+                  line={templateById(form.template).routines.map((r) => r.name).join(', ')} />
+              )}
             </div>
           </div>
 

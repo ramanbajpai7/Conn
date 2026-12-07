@@ -41,7 +41,7 @@ function createHire({ teammates, agents, models, labelOf, now = Date.now }) {
   function call({ mate, origin = 'person', args = {} }) {
     const no = (why) => ({ text: T.notAdded(why), isError: true });
     if (!mate) return no(T.REFUSE.notTeammate());
-    if (!mate.lead) return no(T.REFUSE.notLead());
+    if (!mate.lead && !mate.hires) return no(T.REFUSE.notLead());
     if (origin !== 'person') return no(T.REFUSE.notPerson());
     const recent = (added.get(mate.id) || []).filter((t) => now() - t < HOUR);
     if (recent.length >= T.PER_HOUR) return no(T.REFUSE.hour(recent.length));

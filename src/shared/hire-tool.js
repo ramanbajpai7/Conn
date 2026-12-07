@@ -60,7 +60,7 @@ const list = (items) => items.join(', ');
 
 const REFUSE = {
   notTeammate: () => 'only a teammate\'s chat can add teammates.',
-  notLead: () => 'only the team\'s lead adds teammates. Tell the person to add one with the + beside Teammates.',
+  notLead: () => 'only the team\'s lead, or a teammate allowed to add teammates, adds them. Tell the person to add one with the + beside Teammates.',
   notPerson: () => 'only a turn the person started can add a teammate. Suggest it to the person instead.',
   hour: (n) => `you have added ${n} teammates this hour. Tell the person what you have set up so far.`,
   agent: (want, installed) => `there is no agent "${want}" on this computer. Installed: ${list(installed) || 'none'}.`,
@@ -81,7 +81,7 @@ function addedText({ teammate, agentLabel, modelLabel, folder }) {
 /* The one sentence the lead is told, on the same channels as its other notes
    (the Claude system-prompt append, codex's developer instructions, the ACP
    preamble, the MCP server's instructions). */
-const hireNote = (prefix = '') => `As the lead, when the person asks for a new bot, agent, assistant or teammate, add it with ${prefix}${NAME}: `
+const hireNote = (prefix = '', lead = true) => `${lead ? 'As the lead, w' : 'W'}hen the person asks for a new bot, agent, assistant or teammate, add it with ${prefix}${NAME}: `
   + 'that makes a Conn teammate they can talk to by name. Do not write agent or subagent files for your own CLI (such as .opencode/agents or .claude/agents) unless the person asks for exactly that.';
 
 module.exports = {

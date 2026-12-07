@@ -1481,7 +1481,8 @@ function guardOf(chat, resume) {
    the way this agent sees it, or '' for any other chat. A lead alone on its
    team has it too: that is when it is needed most. */
 function hireNoteFor(chat, resume, prefix = '') {
-  return teammateOfChat(chat, resume)?.lead ? hireTools.hireNote(prefix) : '';
+  const mate = teammateOfChat(chat, resume);
+  return mate?.lead || mate?.hires ? hireTools.hireNote(prefix, !!mate.lead) : '';
 }
 // Whether this teammate's chat is offered the project work tools.
 function offersWork(chat, resume) {

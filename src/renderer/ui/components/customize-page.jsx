@@ -10,9 +10,9 @@ import { cn } from '@/lib/utils';
 import { CatalogPanel } from '@/components/catalog-panel';
 
 const SECTIONS = [
+  ['templates', 'Teammates', UsersRoundIcon],
   ['apps', 'Apps', LayoutGridIcon],
   ['skills', 'Skills', ZapIcon],
-  ['templates', 'Teammate templates', UsersRoundIcon],
 ];
 
 export function CustomizePage({ section, onSection, onClose, catalog, provider }) {
