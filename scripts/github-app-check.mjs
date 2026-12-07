@@ -9,11 +9,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import bridgeState from '../cli/state.js';
 import githubModule from '../src/main/github-app.js';
+import vaultModule from '../src/main/vault.js';
 import bridgeModule from '../src/main/bridge.js';
 
 const { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED } = githubModule;
+const { createVault } = vaultModule;
 const { Bridge } = bridgeModule;
 const TOKEN = 'github_pat_conn_fixture_123456789';
+const DISCONNECTED = { connection: null, signInConfigured: false, installUrl: null };
 const record = (number, extra = {}) => ({ number, title: `Example ${number}`, state: 'open', ...extra });
 
 function fixture(t) {
@@ -51,7 +54,7 @@ function fixture(t) {
 
 test('connects the app without granting access and keeps the token out of metadata and disk', async (t) => {
   const { github, connect, allow, file, calls } = fixture(t);
-  assert.deepEqual(github.status(), { connection: null });
+  assert.deepEqual(github.status(), DISCONNECTED);
   await assert.rejects(connect('octo/../other'), /owner\/repository/);
   assert.equal(calls.length, 0);
   const { connection } = await connect();
@@ -117,7 +120,87 @@ test('revocation, removed teammates and unavailable credentials stop existing se
   await assert.rejects(github.run('ada', connection.id, { kind: 'issues' }), /available GitHub token/);
   assert.equal(github.status().connection.available, false);
   github.disconnect(connection.id);
-  assert.deepEqual(github.status(), { connection: null });
+  assert.deepEqual(github.status(), DISCONNECTED);
+});
+
+test('browser sign-in waits for approval, verifies the repository and refreshes once for concurrent readers', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'conn-github-oauth-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'github.json');
+  const vault = createVault(path.join(root, 'vault'), {
+    isEncryptionAvailable: () => true,
+    encryptString: (value) => Buffer.from(value),
+    decryptString: (value) => value.toString(),
+  }, 'win32');
+  const access = 'ghu_test_access_token';
+  const refresh = 'ghr_test_refresh_token';
+  const renewed = 'ghu_test_access_renewed';
+  const code = 'TEST-CODE';
+  const device = 'hidden-device-code-123456';
+  const events = [];
+  let polls = 0;
+  let refreshes = 0;
+  let cancelled = false;
+  const oauth = { clientId: 'Iv23testclientid', slug: 'conn-test-app' };
+  const github = createGitHubApp({
+    file, vault, oauth, teammate: (id) => id === 'ada',
+    wait: async (ms, _, { signal }) => {
+      events.push(ms);
+      signal.throwIfAborted();
+    },
+    openExternal: async (url) => {
+      events.push(url);
+      if (cancelled) github.cancelConnect();
+    },
+    request: async (url, options) => {
+      if (new URL(url).origin === 'https://github.com') {
+        const body = options.body;
+        assert.equal(body.get('client_id'), oauth.clientId);
+        assert.equal(body.has('client_secret'), false);
+        if (url.endsWith('/device/code')) {
+          assert.equal(body.get('scope'), 'offline_access');
+          return Response.json({ device_code: device, user_code: code, expires_in: 900, interval: 5 });
+        }
+        if (body.get('grant_type') === 'refresh_token') {
+          refreshes++;
+          assert.equal(body.get('refresh_token'), refresh);
+          return Response.json({ access_token: renewed, refresh_token: refresh + '_renewed', expires_in: 28800 });
+        }
+        assert.equal(body.get('device_code'), device);
+        polls++;
+        if (polls === 1) return Response.json({ error: 'authorization_pending' });
+        if (polls === 2) return Response.json({ error: 'slow_down' });
+        return Response.json({ access_token: access, refresh_token: refresh, expires_in: 1 });
+      }
+      assert.equal(options.headers.Authorization, `Bearer ${refreshes ? renewed : access}`);
+      const endpoint = new URL(url).pathname;
+      assert.ok(['/user', '/repos/octo/shop/issues', '/repos/octo/shop/pulls'].includes(endpoint));
+      return Response.json(endpoint === '/user' ? { login: 'octocat' } : []);
+    },
+  });
+  assert.deepEqual(github.status(), {
+    connection: null, signInConfigured: true, installUrl: 'https://github.com/apps/conn-test-app/installations/new',
+  });
+  const { connection } = await github.connect({ repo: 'octo/shop', expected: null }, (progress) => events.push(progress));
+  assert.deepEqual(events, [{ code }, 'https://github.com/login/device', 5000, 5000, 10000]);
+  assert.equal(connection.auth, 'browser');
+  assert.equal(connection.available, true);
+  assert.deepEqual(connection.teammates, []);
+  assert.equal(vault.list().entries[0].app, 'github');
+  assert.equal(vault.readSecret(connection.credential).secret, undefined);
+  const metadata = fs.readFileSync(file, 'utf8') + JSON.stringify(github.status());
+  for (const value of [access, refresh, device]) assert.ok(!metadata.includes(value));
+  github.setAccess({ expected: connection.id, teammate: 'ada', allow: true });
+  await Promise.all([github.run('ada', connection.id, { kind: 'issues' }), github.run('ada', connection.id, { kind: 'pulls' })]);
+  assert.equal(refreshes, 1);
+  const stored = JSON.parse(vault.readSecret(connection.credential, 'github').secret);
+  assert.equal(stored.refresh, refresh + '_renewed');
+  cancelled = true;
+  await assert.rejects(github.connect({ repo: 'octo/shop', expected: connection.id }), /cancelled/);
+  assert.equal(github.grantFor('ada'), connection.id);
+  github.disconnect(connection.id);
+  assert.equal(github.status().connection, null);
+  assert.deepEqual(vault.list().entries, []);
 });
 
 test('validates replacement before publishing and clears grants when the repository changes', async (t) => {
@@ -198,9 +281,9 @@ test('connection settings IPC is available only in the primary local frame', (t)
   const handlers = new Map();
   registerGitHubIpc({ handle: handlers.set.bind(handlers) }, github, () => contents, frame.url);
   const status = handlers.get('github-app:status');
-  assert.deepEqual([...handlers.keys()], ['github-app:status', 'github-app:connect', 'github-app:disconnect', 'github-app:set-access']);
+  assert.deepEqual([...handlers.keys()], ['github-app:status', 'github-app:connect', 'github-app:cancel-connect', 'github-app:disconnect', 'github-app:set-access']);
   return Promise.all([
-    status({ sender: contents, senderFrame: frame }).then((result) => assert.deepEqual(result, { connection: null })),
+    status({ sender: contents, senderFrame: frame }).then((result) => assert.deepEqual(result, DISCONNECTED)),
     status({ sender: contents, senderFrame: { ...frame } }).then((result) => assert.ok(result.error)),
   ]);
 });

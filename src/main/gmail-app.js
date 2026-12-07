@@ -73,6 +73,7 @@ async function authorize(client, openExternal, signal) {
       scope: SCOPE, access_type: 'offline', prompt: 'consent select_account',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
     });
+    if (signal.aborted) fail('Gmail sign-in was cancelled or timed out. Try connecting again.');
     await openExternal(url.href);
     const value = await code;
     if (!value) fail('Gmail sign-in was cancelled or timed out. Try connecting again.');
@@ -112,22 +113,31 @@ function formatMessage(message, clean) {
   };
 }
 
-function createGmailApp({ file, vault, teammate, openExternal, request = (...args) => fetch(...args) }) {
+function createGmailApp({ file, vault, teammate, openExternal, oauth, request = (...args) => fetch(...args) }) {
   const store = createConnection({
     file, name: 'Gmail', vault, teammate, changed: CHANGED, fail,
     valid: (grant) => typeof grant.email === 'string' && grant.email.length > 0,
   });
   let connecting;
   let cached;
+  let configuredClient;
+  if (oauth) {
+    try {
+      configuredClient = desktopClient(oauth);
+    } catch {
+      console.warn('Invalid Gmail desktop OAuth configuration.');
+    }
+  }
 
   function status() {
     const grant = store.read();
     const info = vault.list();
     const available = !!info.available;
-    if (!grant) return { connection: null, available };
+    const signInConfigured = !!configuredClient;
+    if (!grant) return { connection: null, available, signInConfigured };
     const { id, email } = grant;
     const { teammates, available: credentialAvailable } = store.availability(grant, info);
-    return { connection: { id, email, teammates, available: credentialAvailable }, available };
+    return { connection: { id, email, teammates, available: credentialAvailable }, available, signInConfigured };
   }
 
   function credentialOf(id) {
@@ -179,8 +189,10 @@ function createGmailApp({ file, vault, teammate, openExternal, request = (...arg
     const previous = store.read();
     if ((previous?.id ?? null) !== expected) fail(CHANGED);
     if (!vault.list().available) fail('Unlock the system keyring and reopen Conn.');
-    const useSaved = clientId === undefined && clientSecret === undefined && previous;
-    const client = useSaved ? credentialOf(previous.credential).client : desktopClient({ clientId, clientSecret });
+    const custom = clientId !== undefined || clientSecret !== undefined;
+    const client = custom ? desktopClient({ clientId, clientSecret })
+      : configuredClient ?? (previous && credentialOf(previous.credential).client);
+    if (!client) fail('Google sign-in has not been configured for this build of Conn.');
     connecting = new AbortController();
     try {
       const signal = AbortSignal.any([connecting.signal, AbortSignal.timeout(180000)]);
@@ -221,10 +233,7 @@ function createGmailApp({ file, vault, teammate, openExternal, request = (...arg
   }
 
   function disconnect(expected) {
-    store.update(expected, (grant) => {
-      if (!grant) return;
-      // The store owns the connection file. Drop authorization before deleting the secret.
-      store.remove();
+    store.disconnect(expected, (grant) => {
       vault.remove(grant.credential);
       cached = undefined;
     });

@@ -23,6 +23,15 @@ Run `npm run enable-sandbox` once to turn Chromium's sandbox back on. `npm run d
 
 The agent panel drives the `claude` CLI on your PATH, with your own login. If `claude --version` answers in a terminal, the panel works. The README lists the other agents Conn supports and how to install them.
 
+## Configure Marketplace browser sign-in
+
+Release maintainers configure one provider registration per app. Marketplace users approve access in their browser.
+
+- Register a Conn GitHub App, enable device flow, and give it read-only repository permissions for Issues and Pull requests. Set `CONN_GITHUB_CLIENT_ID` to its public client ID and `CONN_GITHUB_APP_SLUG` to its URL slug. Users install the app for the repository they want to connect. [GitHub App registration](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+- Enable the Gmail API in Conn’s Google Cloud project and register a Desktop app OAuth client with loopback redirects. Set `CONN_GMAIL_CLIENT_ID` and `CONN_GMAIL_DESKTOP_CLIENT_SECRET` from that registration. Google treats distributed desktop clients as public clients. Use the Desktop app registration for packaging and complete Google’s verification process for public access to `gmail.readonly`. [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [Gmail OAuth scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes)
+
+For local development, export the values before starting Conn. Packaged builds read the public desktop configuration generated from the same environment variables during packaging. For the Windows installer workflow, set the three identifiers as Actions variables and `CONN_GMAIL_DESKTOP_CLIENT_SECRET` as an Actions secret.
+
 ## Test your change
 
 - **The renderer builds.** Run `npx vite build` after any change under `src/renderer`.

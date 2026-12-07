@@ -66,11 +66,12 @@ function createConnection({ file, name, vault, teammate, valid, fail, changed })
     fs.unlinkSync(file);
   }
 
-  function disconnect(expected) {
+  function disconnect(expected, after) {
     update(expected, (grant) => {
-      if (grant) remove();
+      if (!grant) return;
+      remove();
+      after(grant);
     });
-    return { connection: null };
   }
 
   function grantFor(id) {
@@ -91,20 +92,22 @@ function createConnection({ file, name, vault, teammate, valid, fail, changed })
     };
   }
 
-  return { read, write, update, remove, grantFor, setAccess, disconnect, availability };
+  return { read, write, update, grantFor, setAccess, disconnect, availability };
 }
 
 function registerAppIpc(ipcMain, app, getContents, rendererUrl, id, name, ErrorType) {
   const handle = (operation, action) => ipcMain.handle(`${id}-app:${operation}`, async (event, input) => {
     if (!localRenderer(event, getContents(), rendererUrl)) return { error: 'Open Marketplace in the Conn window.' };
     try {
-      return await action(input);
+      return await action(input, event.sender);
     } catch (err) {
       return { error: err instanceof ErrorType ? err.message : `Could not update the ${name} connection.` };
     }
   });
   handle('status', app.status);
-  handle('connect', app.connect);
+  handle('connect', (input, sender) => app.connect(input, (progress) => {
+    if (!sender.isDestroyed()) sender.send(`${id}-app:connect-progress`, progress);
+  }));
   if (app.cancelConnect) handle('cancel-connect', app.cancelConnect);
   handle('disconnect', app.disconnect);
   handle('set-access', app.setAccess);

@@ -23,6 +23,7 @@ const { createVault, registerVaultIpc } = require('./vault');
 const { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED: GITHUB_DENIED } = require('./github-app');
 const githubTool = require('../shared/github-tool');
 const { createGmailApp, registerGmailIpc, DENIED: GMAIL_DENIED } = require('./gmail-app');
+const marketplaceOAuth = require('./marketplace-oauth');
 const gmailTool = require('../shared/gmail-tool');
 const { Updates } = require('./updates');
 const shellEnv = require('./shell-env');
@@ -3638,16 +3639,20 @@ function registerIpc() {
   const contents = () => win?.webContents;
   const rendererUrl = pathToFileURL(RENDERER_FILE).href;
   registerVaultIpc(ipcMain, vault, contents, rendererUrl);
+  const oauth = marketplaceOAuth.load(app.isPackaged ? process.resourcesPath : undefined);
   github = createGitHubApp({
     file: path.join(app.getPath('userData'), 'apps', 'github.json'),
     vault,
     teammate: (id) => teammates.hasSaved(id),
+    oauth: oauth.github,
+    openExternal: (url) => shell.openExternal(url),
   });
   registerGitHubIpc(ipcMain, github, contents, rendererUrl);
   gmail = createGmailApp({
     file: path.join(app.getPath('userData'), 'apps', 'gmail.json'),
     vault,
     teammate: (id) => teammates.hasSaved(id),
+    oauth: oauth.gmail,
     openExternal: (url) => shell.openExternal(url),
   });
   registerGmailIpc(ipcMain, gmail, contents, rendererUrl);

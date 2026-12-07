@@ -15,7 +15,7 @@ const REFRESH = 'refresh-token-fixture';
 const ACCESS = 'access-token-fixture';
 const CONFIG = { clientId: 'fixture.apps.googleusercontent.com', clientSecret: CLIENT_SECRET };
 
-function fixture(t) {
+function fixture(t, oauth) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'conn-gmail-check-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'apps', 'gmail.json');
@@ -33,6 +33,7 @@ function fixture(t) {
   const app = createGmailApp({
     file,
     vault,
+    oauth,
     teammate: (id) => ['ada', 'wren'].includes(id),
     openExternal: async (url) => {
       if (onBrowser) return onBrowser();
@@ -120,6 +121,17 @@ test('OAuth validates state and PKCE, verifies the scope, and keeps credentials 
   const publicData = JSON.stringify(app.status()) + fs.readFileSync(file, 'utf8');
   for (const secret of [REFRESH, ACCESS, CLIENT_SECRET]) assert.ok(!publicData.includes(secret));
   await assert.rejects(app.run('ada', connection.id, { kind: 'messages' }), { message: DENIED });
+});
+
+test('configured Google sign-in needs only the user’s browser approval', async (t) => {
+  const { app, calls } = fixture(t, CONFIG);
+  assert.equal(app.status().signInConfigured, true);
+  const { connection } = await app.connect({ expected: null });
+  assert.equal(connection.email, 'ada@example.test');
+  assert.equal(calls[0].options.body.get('client_id'), CONFIG.clientId);
+  assert.ok(!JSON.stringify(app.status()).includes(CLIENT_SECRET));
+  const unconfigured = fixture(t);
+  await assert.rejects(unconfigured.app.connect({ expected: null }), /not been configured/);
 });
 
 test('lists, searches and reads from the granted mailbox; checks revocation during and before a call', async (t) => {

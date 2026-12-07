@@ -46,6 +46,11 @@ jobs:
         run: npm ci
 
       - name: Build the installer
+        env:
+          CONN_GITHUB_CLIENT_ID: ${{ vars.CONN_GITHUB_CLIENT_ID }}
+          CONN_GITHUB_APP_SLUG: ${{ vars.CONN_GITHUB_APP_SLUG }}
+          CONN_GMAIL_CLIENT_ID: ${{ vars.CONN_GMAIL_CLIENT_ID }}
+          CONN_GMAIL_DESKTOP_CLIENT_SECRET: ${{ secrets.CONN_GMAIL_DESKTOP_CLIENT_SECRET }}
         run: npm run dist:win:docker
 
       - name: Checksums

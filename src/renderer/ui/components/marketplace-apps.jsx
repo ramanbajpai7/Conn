@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CheckIcon, ExternalLinkIcon, LockKeyholeIcon, PlusIcon, RefreshCwIcon } from 'lucide-react';
 
 import { AppCard } from '@/components/catalog-layout';
+import { CopyButton } from '@/components/copy-button';
 import { PageHead } from '@/components/page';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -43,17 +44,24 @@ function ConnectionCard({ app, info, onOpen }) {
   );
 }
 
-function GithubDialog({ connection, onChange, onClose }) {
+function GithubDialog({ info, onChange, onClose }) {
+  const { connection, signInConfigured, installUrl } = info;
   const [setup, setSetup] = useState(!connection);
+  const [manual, setManual] = useState(false);
   const [vault, setVault] = useState(null);
   const [credential, setCredential] = useState(connection?.credential || '');
   const [repo, setRepo] = useState(connection?.repo || '');
   const [busy, setBusy] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState(false);
   const entries = vault?.entries?.filter((entry) => !entry.unreadable && !entry.app) || [];
   const selected = entries.some((entry) => entry.id === credential) ? credential : '';
-  const ready = vault?.available && selected && repositoryOf(repo);
+  const ready = vault?.available && (manual ? selected : signInConfigured) && repositoryOf(repo);
+  const app = window.conn.githubApp;
+
+  useEffect(() => app.onConnectProgress(({ code: next }) => setCode(next)), [app]);
 
   useEffect(() => {
     if (!setup) return undefined;
@@ -82,18 +90,24 @@ function GithubDialog({ connection, onChange, onClose }) {
       setError(LOAD_ERROR);
     } finally {
       setBusy(false);
+      setSigningIn(false);
+      setCode('');
     }
   }
 
   function connect(event) {
     event.preventDefault();
-    if (!ready) return;
-    act(() => window.conn.githubApp.connect({ credential: selected, repo, expected: connection?.id ?? null }), () => setSetup(false));
+    if (!ready || busy) return;
+    setSigningIn(!manual);
+    act(() => app.connect({
+      repo, expected: connection?.id ?? null, ...(manual && { credential: selected }),
+    }), () => setSetup(false));
   }
 
   function cancelEdit() {
     if (!connection) return onClose();
     setSetup(false);
+    setManual(false);
     setError('');
     setRepo(connection.repo);
     setCredential(connection.credential);
@@ -105,7 +119,7 @@ function GithubDialog({ connection, onChange, onClose }) {
         <DialogHeader>
           <DialogTitle>{setup && !connection ? 'Connect GitHub' : 'Manage GitHub'}</DialogTitle>
           <DialogDescription>
-            {setup ? 'Connect one repository using a Vault credential with read access to Issues and Pull requests.'
+            {setup ? 'Read issues and pull requests from one repository.'
               : `Signed in as ${connection.login} for ${connection.repo}.`}
           </DialogDescription>
         </DialogHeader>
@@ -113,7 +127,7 @@ function GithubDialog({ connection, onChange, onClose }) {
         {setup ? (
           <form onSubmit={connect} className="flex flex-col gap-4">
             <FieldGroup className="gap-4">
-              <Field data-disabled={busy || !vault?.available}>
+              {manual && <Field data-disabled={busy || !vault?.available}>
                 <FieldLabel htmlFor="github-credential">Vault credential</FieldLabel>
                 <Select value={selected || undefined} onValueChange={setCredential} disabled={busy || !vault?.available || !entries.length}>
                   <SelectTrigger id="github-credential" className="w-full">
@@ -125,8 +139,6 @@ function GithubDialog({ connection, onChange, onClose }) {
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                {vault?.error && <FieldDescription>{vault.error}</FieldDescription>}
-                {vault && !vault.error && !vault.available && <FieldDescription>Unlock the system keyring and reopen Conn.</FieldDescription>}
                 <div className="flex flex-wrap gap-3">
                   <Button type="button" variant="link" size="xs" className="px-0" onClick={() => window.conn.links.openExternal(TOKEN_PAGE)}>
                     Create a GitHub token <ExternalLinkIcon data-icon="inline-end" />
@@ -138,7 +150,7 @@ function GithubDialog({ connection, onChange, onClose }) {
                     Open Vault <LockKeyholeIcon data-icon="inline-end" />
                   </Button>
                 </div>
-              </Field>
+              </Field>}
               <Field data-disabled={busy}>
                 <FieldLabel htmlFor="github-repository">Repository</FieldLabel>
                 <Input id="github-repository" value={repo} placeholder="owner/repository" required disabled={busy}
@@ -148,17 +160,51 @@ function GithubDialog({ connection, onChange, onClose }) {
                 )}
               </Field>
             </FieldGroup>
+            {vault?.error && <Alert variant="destructive"><AlertDescription>{vault.error}</AlertDescription></Alert>}
+            {vault && !vault.error && !vault.available && (
+              <Alert variant="destructive"><AlertDescription>Unlock the system keyring and reopen Conn.</AlertDescription></Alert>
+            )}
+            {!manual && !signInConfigured && <Alert><AlertDescription>GitHub sign-in is unavailable in this build.</AlertDescription></Alert>}
+            {!manual && installUrl && !signingIn && (
+              <Button type="button" variant="link" size="xs" className="self-start px-0"
+                onClick={() => window.conn.links.openExternal(installUrl)}>
+                Install the Conn GitHub App <ExternalLinkIcon data-icon="inline-end" />
+              </Button>
+            )}
+            {signingIn && (
+              <Alert role="status">
+                <AlertDescription>
+                  {code ? (
+                    <>
+                      <p>Enter this one-time code in your browser to approve Conn.</p>
+                      <div className="flex items-center gap-2">
+                        <code className="font-semibold text-foreground">{code}</code>
+                        <CopyButton text={code} label="Copy GitHub sign-in code" />
+                        <Button type="button" variant="link" size="xs"
+                          onClick={() => window.conn.links.openExternal('https://github.com/login/device')}>Open GitHub</Button>
+                      </div>
+                    </>
+                  ) : 'Starting GitHub sign-in…'}
+                </AlertDescription>
+              </Alert>
+            )}
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={busy} onClick={cancelEdit}>Cancel</Button>
-              <Button type="submit" disabled={!ready || busy}>{busy ? 'Checking access…' : connection ? 'Save connection' : 'Connect GitHub'}</Button>
+              {!busy && <Button type="button" variant="ghost" onClick={() => { setError(''); setManual(!manual); }}>
+                {manual ? 'Use browser sign-in' : 'Use a Vault token'}
+              </Button>}
+              <Button type="button" variant="outline" disabled={busy && !signingIn} onClick={signingIn
+                ? () => { app.cancelConnect().catch(() => setError(LOAD_ERROR)); }
+                : cancelEdit}>{signingIn ? 'Cancel sign-in' : 'Cancel'}</Button>
+              <Button type="submit" disabled={!ready || busy}>{signingIn ? 'Waiting for GitHub…'
+                : busy ? 'Checking access…' : manual ? 'Connect with token' : 'Continue to GitHub'}</Button>
             </DialogFooter>
           </form>
         ) : (
           <>
-            {!connection.available && <Alert variant="destructive"><AlertDescription>The Vault credential is unavailable. Edit the connection to choose another.</AlertDescription></Alert>}
+            {!connection.available && <Alert variant="destructive"><AlertDescription>GitHub access is unavailable. Edit the connection to reconnect.</AlertDescription></Alert>}
             <TeammateAccess app={GITHUB} connection={connection} disabled={busy || confirming}
               onAccess={(teammate, allow) => act(() => window.conn.githubApp.setAccess({ expected: connection.id, teammate, allow }))} />
-            {confirming && <p className="text-sm text-fg-2">Disconnect GitHub for all teammates? The token stays in your Vault.</p>}
+            {confirming && <p className="text-sm text-fg-2">Disconnect GitHub for all teammates?</p>}
             <DialogFooter>
               {confirming ? (
                 <>
@@ -169,7 +215,13 @@ function GithubDialog({ connection, onChange, onClose }) {
               ) : (
                 <>
                   <Button variant="ghost" disabled={busy} onClick={() => { setError(''); setConfirming(true); }}>Disconnect</Button>
-                  <Button variant="outline" disabled={busy} onClick={() => { setError(''); setSetup(true); }}>Edit connection</Button>
+                  <Button variant="outline" disabled={busy} onClick={() => {
+                    setError('');
+                    setRepo(connection.repo);
+                    setCredential(connection.credential);
+                    setManual(!signInConfigured && connection.auth !== 'browser');
+                    setSetup(true);
+                  }}>Edit connection</Button>
                   <Button disabled={busy} onClick={onClose}>Done</Button>
                 </>
               )}
@@ -213,13 +265,15 @@ function TeammateAccess({ app, connection, disabled, onAccess }) {
 }
 
 function GmailDialog({ info, onChange, onClose }) {
-  const { connection, available } = info;
+  const { connection, available, signInConfigured } = info;
   const [setup, setSetup] = useState(!connection);
+  const [custom, setCustom] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authorizing, setAuthorizing] = useState(false);
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState(false);
   const app = window.conn.gmailApp;
+  const canSignIn = signInConfigured || connection?.available;
 
   async function act(operation, after) {
     if (busy) return;
@@ -243,11 +297,11 @@ function GmailDialog({ info, onChange, onClose }) {
 
   function connect(event) {
     event.preventDefault();
-    if (!available || busy) return;
+    if (!available || busy || !(canSignIn || custom)) return;
     const fields = new FormData(event.currentTarget);
-    const clientId = fields.get('clientId').trim();
-    const clientSecret = fields.get('clientSecret').trim();
-    if ((!connection?.available || clientId || clientSecret) && !(clientId && clientSecret)) {
+    const clientId = fields.get('clientId')?.trim();
+    const clientSecret = fields.get('clientSecret')?.trim();
+    if (custom && !(clientId && clientSecret)) {
       setError('Enter both the Google OAuth client ID and client secret.');
       return;
     }
@@ -261,6 +315,7 @@ function GmailDialog({ info, onChange, onClose }) {
   function cancel() {
     if (!connection) return onClose();
     setError('');
+    setCustom(false);
     setSetup(false);
   }
 
@@ -275,22 +330,20 @@ function GmailDialog({ info, onChange, onClose }) {
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         {setup ? (
           <form onSubmit={connect} className="flex flex-col gap-4">
-            <FieldSet disabled={busy || !available}>
+            {custom && <FieldSet disabled={busy || !available}>
               <FieldLegend>Google OAuth credentials</FieldLegend>
               <FieldDescription>
-                {connection?.available
-                  ? 'Leave both fields blank to use the saved client, or enter both values to replace it.'
-                  : 'Enable the Gmail API in Google Cloud and create a Desktop app OAuth client.'}
+                Enable the Gmail API in Google Cloud and create a Desktop app OAuth client.
               </FieldDescription>
               <FieldGroup className="gap-4">
                 <Field>
                   <FieldLabel htmlFor="gmail-client-id">Client ID</FieldLabel>
-                  <Input id="gmail-client-id" name="clientId" required={!connection?.available} maxLength={225}
+                  <Input id="gmail-client-id" name="clientId" required maxLength={225}
                     autoComplete="off" spellCheck={false} placeholder="…apps.googleusercontent.com" />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="gmail-client-secret">Client secret</FieldLabel>
-                  <Input id="gmail-client-secret" name="clientSecret" type="password" required={!connection?.available}
+                  <Input id="gmail-client-secret" name="clientSecret" type="password" required
                     maxLength={256} autoComplete="off" spellCheck={false} />
                 </Field>
               </FieldGroup>
@@ -298,14 +351,18 @@ function GmailDialog({ info, onChange, onClose }) {
                 onClick={() => window.conn.links.openExternal(GOOGLE_CLIENTS)}>
                 Open Google Cloud Console <ExternalLinkIcon data-icon="inline-end" />
               </Button>
-            </FieldSet>
+            </FieldSet>}
             {!available && <Alert variant="destructive"><AlertDescription>Unlock the system keyring and reopen Conn.</AlertDescription></Alert>}
+            {!custom && !canSignIn && <Alert><AlertDescription>Google sign-in is unavailable in this build.</AlertDescription></Alert>}
             {authorizing && <p role="status" className="text-sm text-fg-2">Finish signing in to Google in your browser.</p>}
             <DialogFooter>
+              {!busy && <Button type="button" variant="ghost" onClick={() => { setError(''); setCustom(!custom); }}>
+                {custom ? 'Use browser sign-in' : 'Use a custom OAuth client'}
+              </Button>}
               <Button type="button" variant="outline" disabled={busy && !authorizing} onClick={authorizing
                 ? () => { app.cancelConnect().catch(() => setError(GMAIL_LOAD_ERROR)); }
                 : cancel}>{authorizing ? 'Cancel sign-in' : 'Cancel'}</Button>
-              <Button type="submit" disabled={busy || !available}>
+              <Button type="submit" disabled={busy || !available || !(canSignIn || custom)}>
                 {authorizing ? 'Waiting for Google…' : 'Continue to Google'}
               </Button>
             </DialogFooter>
@@ -326,7 +383,7 @@ function GmailDialog({ info, onChange, onClose }) {
               ) : (
                 <>
                   <Button variant="ghost" disabled={busy} onClick={() => { setError(''); setConfirming(true); }}>Disconnect</Button>
-                  <Button variant="outline" disabled={busy} onClick={() => { setError(''); setSetup(true); }}>Reconnect</Button>
+                  <Button variant="outline" disabled={busy} onClick={() => { setError(''); setCustom(false); setSetup(true); }}>Reconnect</Button>
                   <Button disabled={busy} onClick={onClose}>Done</Button>
                 </>
               )}
@@ -361,7 +418,7 @@ export function Apps() {
         <ConnectionCard app={GITHUB} info={github} onOpen={() => setOpen('github')} />
         <ConnectionCard app={GMAIL} info={gmail} onOpen={() => setOpen('gmail')} />
       </div>
-      {open === 'github' && <GithubDialog connection={github?.connection} onChange={setGithub} onClose={() => setOpen(null)} />}
+      {open === 'github' && <GithubDialog info={github} onChange={setGithub} onClose={() => setOpen(null)} />}
       {open === 'gmail' && <GmailDialog info={gmail} onChange={setGmail} onClose={() => setOpen(null)} />}
     </>
   );
