@@ -36,6 +36,7 @@ import { KeyboardPage } from '@/components/keyboard-page';
 import { PermissionRules } from '@/components/permission-rules';
 import { VaultSettings } from '@/components/vault-settings';
 import { CHAT_SIZES, runCommand, toast, ZOOM_STEPS } from '../../app.js';
+import { resetTours } from '../tours/tour-store.js';
 import {
   buildNow, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
 } from '../shell/computers-store.js';
@@ -635,6 +636,34 @@ function ChatPrefs({ settings, set }) {
             {custom && <SelectItem value={custom}>Custom (from settings.json)</SelectItem>}
           </SelectContent>
         </Select>
+      </Row>
+    </Section>
+  );
+}
+
+/* Guided tours (ui/tours). Off, no tour starts on its own; Take a tour in
+   the palette and the Conn menu still runs any of them. */
+function TourPrefs({ settings, set }) {
+  const tours = settings.tours || { off: false, done: {}, skipped: {} };
+  const [cleared, setCleared] = useState(false);
+  const taken = Object.keys(tours.done).length + Object.keys(tours.skipped).length;
+  return (
+    <Section title="Guided tours" note="Conn’s guide shows you round a part of the app the first time you reach it.">
+      <Row label="Guided tours" hint="Off, tours never start on their own. Take a tour, in the palette and the Conn menu, still runs any of them.">
+        <Switch
+          data-slot="tours-on"
+          checked={!tours.off}
+          onCheckedChange={(on) => set({ tours: { off: !on } })} />
+      </Row>
+      <Row label="Show all tours again" hint={cleared ? 'Done. Each tour starts again the next time you reach its part of the app.' : 'Each tour starts again the next time you reach its part of the app.'}>
+        <Button
+          variant="outline"
+          size="sm"
+          data-slot="tours-reset"
+          disabled={!taken}
+          onClick={async () => { await resetTours(); setCleared(true); }}>
+          Show again
+        </Button>
       </Row>
     </Section>
   );
@@ -1747,6 +1776,7 @@ export function SettingsPanel({ section, ...props }) {
       {section === 'chat' && <ChatPrefs {...props} />}
       {section === 'chat' && <DictationPrefs {...props} />}
       {section === 'chat' && <HiddenChats />}
+      {section === 'chat' && <TourPrefs {...props} />}
       {section === 'notifications' && <Notifications {...props} />}
       {section === 'terminal' && <TerminalPrefs {...props} />}
       {section === 'computer' && <ComputerPrefs {...props} />}

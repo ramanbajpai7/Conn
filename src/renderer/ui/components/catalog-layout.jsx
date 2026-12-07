@@ -31,9 +31,9 @@ export function Pills({ value, onChange, options }) {
   );
 }
 
-export function SearchBox({ value, onChange, placeholder, className }) {
+export function SearchBox({ value, onChange, placeholder, className, ...rest }) {
   return (
-    <InputGroup className={cn("ml-auto h-8 w-64 min-w-0", className)}>
+    <InputGroup className={cn("ml-auto h-8 w-64 min-w-0", className)} {...rest}>
       <InputGroupAddon><SearchIcon /></InputGroupAddon>
       <InputGroupInput value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
     </InputGroup>

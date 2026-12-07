@@ -61,6 +61,7 @@ import { getRailVersion, grouped, railFilter, setRailFilter, subscribeRail } fro
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
 import { getRoutinesVersion, loadRoutines, routineById, routinesState, scheduleCounts, subscribeRoutines } from './routines-store';
 import { countdown } from '@/lib/home';
+import { tourArea } from '../tours/tour-store.js';
 import { soon, zoneOf } from '../../../shared/routine.js';
 
 function useProject() {
@@ -167,6 +168,7 @@ function AppMenu() {
         <Button
           variant="ghost"
           data-slot="app-menu"
+          data-tour="app-menu"
           className="size-[36px] rounded-[10px] p-0 text-foreground hover:bg-hover data-[state=open]:bg-hover"
           title="Conn menu"
           aria-label="Conn menu">
@@ -293,6 +295,7 @@ function AppMenu() {
             Check for updates…
             <Chord id="updates" settings={settings} />
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={command('tours')}>Take a tour…</DropdownMenuItem>
           <DropdownMenuItem onSelect={command('about')}>About</DropdownMenuItem>
         </DropdownMenuGroup>
 
@@ -525,6 +528,7 @@ export default function SpacesRail() {
       className="flex w-[52px] shrink-0 flex-col items-center gap-1 pt-2 pb-2.5">
       <AppMenu />
       <div className="mt-2 flex flex-col items-center gap-1">
+        <div data-tour="spaces-lists" className="flex flex-col items-center gap-1">
         {/* The whole team at a glance: what each teammate is doing, what
             waits on you, what runs next. */}
         <Space
@@ -542,7 +546,7 @@ export default function SpacesRail() {
           title={waitingTeam ? `Teammates: ${waitingTeam} ${waitingTeam === 1 ? 'needs' : 'need'} you` : 'Teammates'}
           data-slot="teammates-space"
           active={chats && list === 'teammates'}
-          onClick={() => showList('teammates')}>
+          onClick={() => { showList('teammates'); tourArea('teammates'); }}>
           <UsersRoundIcon />
           <Count n={waitingTeam} slot="teammates-needs" title={`${waitingTeam} ${waitingTeam === 1 ? 'chat needs' : 'chats need'} you`} />
         </Space>
@@ -555,6 +559,8 @@ export default function SpacesRail() {
           <FolderIcon />
           <Count n={waitingProjects} slot="projects-needs" title={`${waitingProjects} ${waitingProjects === 1 ? 'chat needs' : 'chats need'} you`} />
         </Space>
+        </div>
+        <div data-tour="spaces-work" className="flex flex-col items-center gap-1">
         {/* Every agent in every window on one page, sorted by what each
             wants from you. The count is this window's Needs-you lane. */}
         <Space
@@ -585,6 +591,7 @@ export default function SpacesRail() {
             <span data-slot="schedule-missed" className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-info" />
           )}
         </Space>
+        </div>
       </div>
 
       <div className="flex-1" />
@@ -599,6 +606,7 @@ export default function SpacesRail() {
             is up. */}
         <Space
           label="Marketplace"
+          data-tour="marketplace"
           title="Teammates, apps and skills"
           active={marketplaceOpen}
           onClick={() => window.connChat?.customize()}>

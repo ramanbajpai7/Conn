@@ -128,6 +128,7 @@ import { getWorkVersion, loadWork, openWork as openWorkList, subscribeWork, work
 import { openWork, openWorkLine } from './shell/team-jump.js';
 import { actionTool, idOf as actionIdOf, isRefusal as actionRefused, problems as actionProblems, splitAnswer } from '../../shared/action-tool.js';
 import { splitReport, splitTask, workTool } from '../../shared/work-tool.js';
+import { tourSignal } from './tours/tour-store.js';
 
 // Everything clipped to a message becomes a preamble above what was typed. An
 // element picked out of the preview is described in full; a picture travels as
@@ -840,6 +841,7 @@ export default function App() {
     const images = attachments.filter((a) => a.kind === 'image');
     if (agent.busy) agent.enqueue(full, images);
     else agent.send(full, images);
+    tourSignal('sent');
     // The part the message is about goes on screen, so the person watches the work land.
     for (const name of names) runCommand(MENTIONS[name].pane, true);
     setText('');
@@ -1748,11 +1750,12 @@ function ChatPill({ teammate, agent, where, presence = null }) {
     </>
   );
   const pill = 'mx-2 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-full border border-line py-0.5 pr-3 pl-1 text-[13px]';
-  if (!teammate) return <div data-chat-pill className={pill}>{body}</div>;
+  if (!teammate) return <div data-chat-pill data-tour="chat-pill" className={pill}>{body}</div>;
   return (
     <button
       type="button"
       data-chat-pill
+      data-tour="chat-pill"
       data-teammate-pill={teammate.id}
       title={`Edit ${teammate.name}`}
       onClick={() => openEditor(teammate)}

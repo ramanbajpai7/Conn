@@ -868,6 +868,8 @@ export function runCommand(name, arg) {
     case 'home': return window.connChat?.teamHome?.(arg);
     // First-run setup, again (specs/08-onboarding.md).
     case 'setup': return window.connOnboarding?.open();
+    // The guided tours' picker (ui/tours), from the palette and Help.
+    case 'tours': return window.connTours?.picker();
     case 'newRoutine': return window.connChat?.newRoutine?.();
     case 'pauseRoutines': return window.connChat?.pauseRoutines?.();
     // Memory (teammates phase 5): review the chat on screen now, and open a
