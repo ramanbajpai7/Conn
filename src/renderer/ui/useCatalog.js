@@ -51,6 +51,7 @@ export function useCatalog() {
       error = e.message;
     }
     setPending(({ [name]: _, ...rest }) => (error ? { ...rest, [name]: { error } } : rest));
+    return error;
   }, [take]);
 
   return {
@@ -69,7 +70,11 @@ export function useCatalog() {
       return res.command;
     },
     addMcp: (server) => run(() => conn().catalog.mcpAdd(server)),
+    addGalleryMcp: (name, config) => forServer(name, () => conn().catalog.mcpAdd({ name, scope: 'conn', config })),
     authMcp: (name) => forServer(name, () => conn().catalog.mcpAuth(name)),
+    addTokenMcp: (name, token) => forServer(name, () => conn().catalog.mcpAddToken(name, token)),
+    cliSignedIn: (name) => conn().catalog.mcpCliSignedIn(name),
+    openTokenPage: (name) => conn().catalog.mcpTokenPage(name),
     removeMcp: (name, scope) => run(() => conn().catalog.mcpRemove(name, scope)),
   };
 }

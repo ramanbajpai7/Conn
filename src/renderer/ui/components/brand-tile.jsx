@@ -24,10 +24,10 @@ function luminance(hex) {
 
 const TILE = 'flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ring-black/10 dark:ring-white/10';
 
-export function BrandTile({ icon, name }) {
+export function BrandTile({ icon, name, className = '' }) {
   const mark = ICONS[icon];
   if (!mark) {
-    return <div className={`${TILE} bg-muted font-medium text-muted-foreground text-sm`}>{name.charAt(0).toUpperCase()}</div>;
+    return <div className={`${TILE} bg-muted font-medium text-muted-foreground text-sm ${className}`}>{name.charAt(0).toUpperCase()}</div>;
   }
   const light = luminance(mark.hex);
   // A near-black brand would be a black hole on a dark theme, so it sits on
@@ -36,7 +36,7 @@ export function BrandTile({ icon, name }) {
   const background = onWhite ? '#fff' : `#${mark.hex}`;
   const fill = onWhite ? `#${mark.hex}` : light > 0.4 ? '#000' : '#fff';
   return (
-    <div className={TILE} style={{ background }}>
+    <div className={`${TILE} ${className}`} style={{ background }}>
       <svg viewBox="0 0 24 24" aria-hidden="true" className="size-[18px]" fill={fill}><path d={mark.path} /></svg>
     </div>
   );
