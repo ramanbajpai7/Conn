@@ -1,15 +1,20 @@
 /* A teammate as a little bot: a body in its colour, shaped by its mark (the
-   twelve marks are twelve bodies), two eyes that look about, and on bigger
-   surfaces a pair of feet and an antenna. Conn's own drawing.
+   twelve marks are twelve bodies), two eyes that look about, a pair of feet
+   and an antenna. Conn's own drawing.
 
-   It lives a little. Every few seconds, while the window is in front, it
-   picks a move: blink, glance, look both ways, hop, walk off a step and back,
-   wiggle, twirl. Small faces (the list, chat rows) only blink and glance, so
-   a column of them never fidgets; `lively` faces (the Profile, an empty chat,
-   Home's cards, the editor, onboarding) do the lot and hop when pointed at.
-   What it is doing sets its pose: eyes down and a bob while it works, eyes up
-   and a hop now and then while it waits on you, a droop when its last run
-   failed. Someone who asked the system for less motion gets a still bot.
+   It is always drawn whole, feet and antenna included, at every size.
+   `lively` faces (the Profile, an empty chat, Home's cards, the editor,
+   onboarding) live a little: every few seconds, while the window is in
+   front, they pick a move (blink, glance, look both ways, hop, walk off a
+   step and back, wiggle, twirl) and hop when pointed at. Small faces (the
+   list, the chat's header, chat rows) hold still at rest, so a column of
+   them never fidgets. What it is doing sets its pose at every size: while it
+   works it sits at a little laptop and types, hands tapping, eyes reading the
+   screen, feet going and antenna pulsing, which is the whole working signal
+   (no ring round it);
+   eyes up and a hop now and then while it waits on you; a droop when its
+   last run failed. Someone who asked the system for less motion gets a
+   still bot.
 
    The moves are CSS (index.css, .tm-bot): this only says which one is on, in
    data-move, and clears it when the move is done. */
@@ -65,8 +70,6 @@ const MOVES = {
 // Weighted: a quiet bot mostly blinks and looks about.
 const POOLS = {
   lively: ['blink', 'blink', 'blink', 'look', 'look', 'glance-l', 'glance-r', 'hop', 'hop', 'walk-l', 'walk-r', 'wiggle', 'twirl'],
-  calm: ['blink', 'blink', 'blink', 'glance-l', 'glance-r'],
-  working: ['blink', 'blink', 'glance-l', 'glance-r'],
   still: ['blink'],
 };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -75,8 +78,8 @@ const awake = () => document.visibilityState === 'visible' && document.hasFocus(
 
 /**
  * `mark` picks the body and `hex` fills it. `size` is the square it sits in,
- * in px. `full` draws the feet, antenna, mouth and cheeks (on by default from
- * 40px); `lively` lets it hop and walk (on by default from 56px); `still`
+ * in px. `full` draws the feet, antenna, mouth and cheeks (on by default;
+ * the editor's mark pickers turn it off to show the body alone); `lively` lets it hop and walk (on by default from 56px); `still`
  * stops it moving at all (the editor's pickers). `cue` plays one move when
  * it changes: "hop", or "hop:3" to play the same move again for a new reason.
  */
@@ -85,7 +88,7 @@ export function TeammateBot({ mark, hex, size = 32, state = 'idle', full, lively
   const ref = useRef(null);
   const timer = useRef(0);
   const body = BODIES[mark] || BODIES.ring;
-  const showFull = full ?? size >= 40;
+  const showFull = full ?? true;
   const isLively = !still && (lively ?? size >= 56);
   const mood = MOUTHS[state] ? state : 'idle';
 
@@ -104,17 +107,16 @@ export function TeammateBot({ mark, hex, size = 32, state = 'idle', full, lively
   }, [cue, still, play]);
 
   useEffect(() => {
-    if (still || reduced()) return undefined;
-    const pool = state === 'working' ? POOLS.working
-      : state === 'waiting' || state === 'failed' ? POOLS.still
-        : isLively ? POOLS.lively : POOLS.calm;
+    // A small face holds still at rest; working, its pose is the motion.
+    if (still || reduced() || !isLively || state === 'working') return undefined;
+    const pool = state === 'waiting' || state === 'failed' ? POOLS.still : POOLS.lively;
     let next;
     const wait = () => {
-      const gap = isLively ? 4000 + Math.random() * 6000 : 5000 + Math.random() * 9000;
+      const gap = 4000 + Math.random() * 6000;
       next = setTimeout(() => { if (awake()) play(pick(pool)); wait(); }, gap);
     };
     // A lively bot says hello when it arrives.
-    const hello = isLively && state === 'idle' ? setTimeout(() => awake() && play('hop'), 500 + Math.random() * 700) : 0;
+    const hello = state === 'idle' ? setTimeout(() => awake() && play('hop'), 500 + Math.random() * 700) : 0;
     wait();
     return () => { clearTimeout(next); clearTimeout(hello); clearTimeout(timer.current); };
   }, [state, isLively, still, play]);
@@ -174,7 +176,18 @@ export function TeammateBot({ mark, hex, size = 32, state = 'idle', full, lively
                     </g>
                   ))}
                 </g>
-                {showFull && (
+                {showFull && mood === 'working' && (
+                  // The laptop it works at, lid towards us, and its hands on
+                  // the keys. Drawn over the lower face, so the mouth goes.
+                  <g className="tm-bot-laptop">
+                    <rect x="15" y="39" width="34" height="16" rx="2.6" className="tm-bot-lid" />
+                    <circle cx="32" cy="47" r="2.6" className="tm-bot-logo" />
+                    <path d="M10 55h44l-3 4.6H13Z" className="tm-bot-base" />
+                    <ellipse cx="20.5" cy="55.8" rx="4" ry="2.9" className="tm-bot-hand tm-bot-hand-l" />
+                    <ellipse cx="43.5" cy="55.8" rx="4" ry="2.9" className="tm-bot-hand tm-bot-hand-r" />
+                  </g>
+                )}
+                {showFull && mood !== 'working' && (
                   <>
                     <ellipse cx="15.5" cy="40" rx="3.6" ry="2.2" className="tm-bot-cheek" />
                     <ellipse cx="48.5" cy="40" rx="3.6" ry="2.2" className="tm-bot-cheek" />

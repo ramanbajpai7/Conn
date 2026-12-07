@@ -1,9 +1,10 @@
 /* A teammate's face: a little bot in its colour whose body is its mark (see
    teammate-bot.jsx), or, for a teammate that wears its initials, a rounded
    tile in its colour carrying them. Shape and colour together are who it is.
-   A ring round the face says what it is doing: a green arc turning while it
-   works, amber while it waits on you; a red dot in the corner when its last
-   run failed. The ring classes live in index.css
+   A bot shows it is working by itself (teammate-bot.jsx): it bobs and reads
+   at its task. An initials tile, which has no body to move, gets a green arc
+   turning round it instead. Amber round either while it waits on you; a red
+   dot in the corner when its last run failed. The ring classes live in index.css
    (.tm-ring) because the turning arc needs a registered custom property. */
 import { colorOf, hexOf, initials, markOf } from '../../../shared/teammate.js';
 import { CrownIcon } from 'lucide-react';
@@ -56,12 +57,12 @@ function onColor(hex) {
 /* The ring and the corner dot, shared by the teammate's tile and the provider
    tile a project chat shows. `state` is the rail's word for it: working,
    waiting (needs you) or failed. */
-function StateMarks({ state, computer, own = false }) {
+function StateMarks({ state, computer, own = false, bot = false }) {
   return (
     <>
       {own && !computer && state !== 'working' && state !== 'waiting' && <span data-slot="own-ring" className="tm-ring tm-ring-own" />}
       {computer && <span data-slot="computer-on" title="Its computer is awake" className="tm-ring tm-ring-computer" />}
-      {state === 'working' && <span data-slot="working-ring" className="tm-ring tm-ring-working" />}
+      {state === 'working' && !bot && <span data-slot="working-ring" className="tm-ring tm-ring-working" />}
       {state === 'waiting' && <span data-slot="waiting-ring" className="tm-ring tm-ring-needs" />}
       {state === 'failed' && (
         <span
@@ -98,7 +99,7 @@ export function TeammateAvatar({ teammate, size = 32, state = 'idle', computer =
       ) : (
         <TeammateBot mark={mark} hex={hex} size={size} state={state} lively={lively} cue={cue} />
       )}
-      <StateMarks state={state} computer={computer} own={ring && !!letters} />
+      <StateMarks state={state} computer={computer} own={ring && !!letters} bot={!letters} />
       {lead && (
         <span
           data-slot="lead-badge"
