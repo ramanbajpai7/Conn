@@ -956,7 +956,7 @@ export default function App() {
         )}
         {messenger && !empty && <WorkAskCards agent={agent} who={speaker(teammate, agent.provider)} />}
         {messenger
-          ? agent.busy && <TypingBubble avatar={<TeammateAvatar teammate={teammate} size={20} />} word={PRESENCE_WORD[presence] || 'working…'} />
+          ? agent.busy && <TypingBubble avatar={<TeammateAvatar teammate={teammate} size={40} state="working" />} word={PRESENCE_WORD[presence] || 'working…'} />
           : thinkingSince > 0 && <ThinkingLine since={thinkingSince} />}
       </ConversationContent>
       {!empty && <ChatOutline items={agent.items} />}
@@ -1751,7 +1751,7 @@ function ChatPill({ teammate, agent, where, presence = null }) {
   const body = (
     <>
       {teammate
-        ? <TeammateAvatar teammate={teammate} size={20} />
+        ? <TeammateAvatar teammate={teammate} size={20} state={agent.busy ? 'working' : 'idle'} />
         : <ProviderTile provider={agent.provider} />}
       <span className="truncate font-medium">{teammate ? teammate.name : agent.title}</span>
       {where && <span className="shrink-0 text-fg-3">· {where}</span>}
