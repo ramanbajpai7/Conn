@@ -349,6 +349,8 @@ function mergeServers(configured, reported, off, live) {
     status: off.has(s.name) ? 'disabled' : now?.status || (live ? 'absent' : 'configured'),
     error: now?.error || null,
     tools: now?.tools?.length || null,
+    // Names and one-liners, for an app's page in the Marketplace.
+    toolList: now?.tools?.map((t) => ({ name: t.name, description: t.description || '' })) || null,
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
