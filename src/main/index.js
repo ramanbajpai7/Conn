@@ -4269,18 +4269,6 @@ function registerIpc() {
   ipcMain.handle('onboarding:ownFolder', (_e, { name } = {}) => {
     try { return { dir: ownFolder(name) }; } catch (e) { return { error: e.message }; }
   });
-  /* Setup's "Send a test": one notification now, focused or not, so the
-     system asks for permission here rather than mid-task. notifyMain stays
-     quiet while the window has focus, which setup always does. */
-  ipcMain.handle('onboarding:testNotification', () => {
-    console.log('[conn] notify: Notifications are on (setup test)');
-    if (!Notification.isSupported()) return { shown: false };
-    const note = new Notification({ title: 'Notifications are on', body: 'Conn will tell you here when a teammate finishes or needs you.', icon: iconPath() });
-    heldNotes.add(note);
-    note.on('close', () => heldNotes.delete(note));
-    note.show();
-    return { shown: true };
-  });
   ipcMain.handle('teammates:pickFolder', async (_e, { dir } = {}) => {
     const res = await dialog.showOpenDialog(win, {
       title: 'Folder for this teammate',
