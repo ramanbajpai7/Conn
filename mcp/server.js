@@ -20,6 +20,7 @@ const recallTool = require('../src/shared/recall-tool');
 const skillTool = require('../src/shared/skill-tool');
 const actionTool = require('../src/shared/action-tool');
 const workTool = require('../src/shared/work-tool');
+const hireTool = require('../src/shared/hire-tool');
 const gmailTool = require('../src/shared/gmail-tool');
 const gmailCapability = process.env.CONN_CHAT && process.env.CONN_GMAIL_CAPABILITY;
 const githubTool = require('../src/shared/github-tool');
@@ -39,6 +40,9 @@ const teamNote = process.env.CONN_CHAT ? String(process.env.CONN_TEAM_NOTE || ''
 // the one sentence a teammate is told about them.
 const routines = process.env.CONN_ROUTINES === '1' && !!process.env.CONN_CHAT;
 const routinesNote = routines ? String(process.env.CONN_ROUTINES_NOTE || '').trim() : '';
+// create_teammate: the lead's chat only (CONN_HIRE), never a shell.
+const hire = process.env.CONN_HIRE === '1' && !!process.env.CONN_CHAT;
+const hireNote = hire ? String(process.env.CONN_HIRE_NOTE || '').trim() : '';
 // The memory tools: a teammate's chat with memory on only
 // (CONN_MEMORY). CONN_MEMORY_NOTE carries the tool sentences alone; the notes
 // themselves never ride in an environment variable.
@@ -143,6 +147,7 @@ const server = new McpServer(
     ...(computer ? [COMPUTER_INSTRUCTIONS] : []),
     ...(team && teamNote ? [teamNote] : []),
     ...(routinesNote ? [routinesNote] : []),
+    ...(hireNote ? [hireNote] : []),
     ...(memoryNote ? [memoryNote] : []),
     ...(recallNote ? [recallNote] : []),
     ...(skillsNote ? [skillsNote] : []),
@@ -307,6 +312,7 @@ const own = (names, refuse) => {
   }
 };
 if (actions) own([[actionTool.NAME, actionTool.DESCRIPTION, actionTool.schema]], (said) => (actionTool.isRefusal(said) ? said : actionTool.notShown(said)));
+if (hire) own([[hireTool.NAME, hireTool.DESCRIPTION, hireTool.schema]], (said) => (hireTool.isRefusal(said) ? said : hireTool.notAdded(said)));
 if (work) own(workTool.NAMES.map((n) => [n, workTool.DESCRIPTIONS[n], (zz) => workTool.schema(n, zz)]), (said) => said);
 
 // A client lists the tools only once it has said it is initialized, so the

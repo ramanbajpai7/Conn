@@ -18,8 +18,14 @@ const CATALOG = [
 // OpenCode allows every edit and command unless its config says ask, and a
 // request it never sends is one Conn's modes cannot answer. Bypass says allow,
 // which only a new process can take on or off.
+//
+// Its own question tool is denied in every mode. Over ACP it reaches Conn as
+// a plain tool call with no way to answer it, and opencode then ends the turn
+// as cancelled, the questions unseen (opencode 2.0.15). Denied, the model
+// asks in its reply or on Conn's own ask_person card. opencode 2.0.15 reads
+// `question: 'deny'` as a `question * deny` rule after its agents' own.
 const permission = (rule) => ({
-  OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { edit: rule, bash: rule, webfetch: rule } }),
+  OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { edit: rule, bash: rule, webfetch: rule, question: 'deny' } }),
 });
 
 // Its session modes are build and plan. Everything but Plan works in build.

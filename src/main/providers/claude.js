@@ -35,6 +35,7 @@ function create({ cacheDir, settings }) {
       computer: opts.computer,
       team: opts.team,
       routines: opts.routines,
+      hire: opts.hire,
       memory: opts.memory,
       recall: opts.recall,
       skills: opts.skills,

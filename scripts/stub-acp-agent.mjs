@@ -10,7 +10,10 @@
    STUB_ACP_DELETE   1 to advertise session/delete; otherwise it refuses
    STUB_ACP_DELETE_GATE  a file: session/delete is advertised, and allowed only
                      while the file exists (an agent that starts to allow it)
-   STUB_ACP_LOG      file to append { name, method, params } to */
+   STUB_ACP_LOG      file to append { name, method, params } to
+
+   A prompt whose last line is `stop: <reason>` ends its turn with that
+   stopReason (cancelled, max_tokens, refusal...) instead of end_turn. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -102,7 +105,8 @@ async function handle({ id, method, params = {} }) {
     s.at = Date.now();
     save(db);
     update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: said } });
-    return result(id, { stopReason: 'end_turn' });
+    const stop = /^stop: *(\w+)$/.exec(text.trim().split('\n').at(-1) || '');
+    return result(id, { stopReason: stop ? stop[1] : 'end_turn' });
   }
   return fail(id, `${method} is not supported by the stub`);
 }

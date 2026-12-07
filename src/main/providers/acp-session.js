@@ -17,6 +17,7 @@ const { gmailTool } = require('../../shared/gmail-tool');
 const { githubTool } = require('../../shared/github-tool');
 const { actionTool } = require('../../shared/action-tool');
 const { workTool } = require('../../shared/work-tool');
+const { hireTool } = require('../../shared/hire-tool');
 const { classify } = require('../../shared/turn-error');
 const shellEnv = require('../shell-env');
 const { acpFiles } = require('../../shared/unified-diff');
@@ -139,7 +140,7 @@ function callInput(update) {
    only (teammates phase 3), and so are the routine tools (phase 4) and the
    memory tools (phase 5), the skill tools (phase 6) and the history tools
    (phase 5b). */
-const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+|message_teammate|create_routine|list_routines|update_routine|remember|update_memory|list_memories|list_skills|read_skill|save_skill|search_history|read_history|work|ask_person|start_project_work|project_work_status|stop_project_work|github_read|gmail_read)$/;
+const OWN_NAME = /^(?:mcp__conn__|conn-|conn_)((?:browser|computer)_\w+|message_teammate|create_routine|list_routines|update_routine|create_teammate|remember|update_memory|list_memories|list_skills|read_skill|save_skill|search_history|read_history|work|ask_person|start_project_work|project_work_status|stop_project_work|github_read|gmail_read)$/;
 const HOST_KINDS = new Set(['execute', 'edit', 'delete', 'move']);
 function ownTool(call) {
   const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
@@ -148,7 +149,7 @@ function ownTool(call) {
   for (const n of [call?.title, raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool]) {
     const m = typeof n === 'string' ? OWN_NAME.exec(n) : null;
     if (!m) continue;
-    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1]) || teamTool(m[1]) || routineTool(m[1]) || memoryTool(m[1]) || skillTool(m[1]) || recallTool(m[1]) || actionTool(m[1]) || workTool(m[1]) || githubTool(m[1]) || gmailTool(m[1])) return m[1];
+    if (browserTool(m[1]) || BROWSER_NAME.test(m[1]) || computerTool(m[1]) || teamTool(m[1]) || routineTool(m[1]) || hireTool(m[1]) || memoryTool(m[1]) || skillTool(m[1]) || recallTool(m[1]) || actionTool(m[1]) || workTool(m[1]) || githubTool(m[1]) || gmailTool(m[1])) return m[1];
   }
   return null;
 }
@@ -163,7 +164,7 @@ function permissionOf(mode, call, ownCalls = new Map()) {
   const kind = call?.kind || call?._meta?.['x.ai/tool']?.kind;
   const own = ownTool(call) || (!HOST_KINDS.has(kind) && call?.toolCallId ? ownCalls.get(call.toolCallId) : null) || null;
   const shown = toolOf(call);
-  const looksOurs = browserTool(shown) || BROWSER_NAME.test(shown) || computerTool(shown) || teamTool(shown) || routineTool(shown) || memoryTool(shown) || skillTool(shown) || githubTool(shown) || gmailTool(shown);
+  const looksOurs = browserTool(shown) || BROWSER_NAME.test(shown) || computerTool(shown) || teamTool(shown) || routineTool(shown) || hireTool(shown) || memoryTool(shown) || skillTool(shown) || githubTool(shown) || gmailTool(shown);
   const tool = own || (looksOurs ? ((kind && kind !== 'other' && KIND_TOOL[kind]) || 'Tool') : shown);
   const input = callInput(call);
   const verdict = decideCodex(mode, tool, input);
@@ -196,7 +197,7 @@ function toolOf(call) {
     raw?.name, raw?.tool, raw?.toolName, raw?.mcpTool,
   ].filter((v) => typeof v === 'string' && v);
   for (const n of named) {
-    const name = browserNamed(n) || computerTool(n) || teamTool(n) || routineTool(n) || memoryTool(n) || skillTool(n) || actionTool(n) || workTool(n);
+    const name = browserNamed(n) || computerTool(n) || teamTool(n) || routineTool(n) || hireTool(n) || memoryTool(n) || skillTool(n) || actionTool(n) || workTool(n);
     if (name) return name;
   }
   if (acpFiles(call?.content).length) return KIND_TOOL.edit;
@@ -433,9 +434,12 @@ class AcpSession extends EventEmitter {
         [key]: Object.fromEntries(Object.entries(tokens).map(([k, n]) => [k, (mine[k] || 0) + n])),
       };
     }
+    // A turn that ends any way but end_turn failed, and says so naming this
+    // agent: the window's fallback would otherwise word it as Claude's.
     this.#emit({
       type: 'result',
       subtype: cancelled ? 'cancelled' : (stop === 'end_turn' ? 'success' : stop),
+      ...(stop !== 'end_turn' && { turnError: classify.stopped(this.spec.id, stop) }),
       duration_ms: this.startedAt ? Date.now() - this.startedAt : 0,
       ...(Object.keys(this.spent).length && { modelUsage: this.spent }),
     });

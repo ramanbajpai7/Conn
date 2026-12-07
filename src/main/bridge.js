@@ -38,6 +38,8 @@ const { ROUTES: SKILL_ROUTES, SKILLS_ROUTE } = require('../shared/skill-tool');
 // `project_work`, the terminal's read-only list (conn work).
 const { ROUTE: ACTION_ROUTE } = require('../shared/action-tool');
 const { ROUTES: WORK_ROUTES, WORK_ROUTE } = require('../shared/work-tool');
+// create_teammate: the lead's chat only; the calling chat says who.
+const { ROUTE: HIRE_ROUTE } = require('../shared/hire-tool');
 
 // The same folder can arrive spelled two ways, relative or with a trailing
 // slash, and each spelling would earn its own state file. Settle on one form
@@ -273,7 +275,7 @@ class Bridge {
     // A teammate's computer tools go by their own names; the window works out
     // whose computer from the calling chat.
     const known = Object.hasOwn(TOOLS, name) || name === THREAD_ROUTE || name === TEAM_ROUTE || ROUTINE_ROUTES.has(name) || name === ROUTINES_ROUTE || MEMORY_ROUTES.has(name) || name === MEMORIES_ROUTE || RECALL_ROUTES.has(name) || name === HISTORY_ROUTE || SKILL_ROUTES.has(name) || name === SKILLS_ROUTE || COMPUTER_TOOLS.has(name)
-      || name === ACTION_ROUTE || name === GITHUB_READ || name === GMAIL_READ || WORK_ROUTES.has(name) || name === WORK_ROUTE;
+      || name === ACTION_ROUTE || name === HIRE_ROUTE || name === GITHUB_READ || name === GMAIL_READ || WORK_ROUTES.has(name) || name === WORK_ROUTE;
     if (!known) return send(404, { error: `unknown tool ${name}`, tools: Object.keys(TOOLS) });
 
     let body = '';
@@ -309,4 +311,4 @@ class Bridge {
   }
 }
 
-module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ACTION_ROUTE, WORK_ROUTES, WORK_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE };
+module.exports = { Bridge, TOOLS, THREAD_ROUTE, TEAM_ROUTE, ACTION_ROUTE, HIRE_ROUTE, WORK_ROUTES, WORK_ROUTE, ROUTINE_ROUTES, ROUTINES_ROUTE, MEMORY_ROUTES, MEMORIES_ROUTE, RECALL_ROUTES, HISTORY_ROUTE, SKILL_ROUTES, SKILLS_ROUTE };

@@ -146,6 +146,7 @@ export function plainAsk(tool, input = {}) {
       if (/^browser_/.test(name)) return 'use the browser';
       if (/^computer_/.test(name)) return 'use its computer';
       if (/routine/.test(name)) return 'set up a routine';
+      if (name === 'create_teammate') return `add ${input.name || 'a teammate'} to the team`;
       return `use ${name}`;
     }
   }
