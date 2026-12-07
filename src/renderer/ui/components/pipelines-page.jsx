@@ -1,23 +1,25 @@
-/* The Pipelines page: every run in this window, the ones still going first.
+/* Pipelines: every run in this window, the ones still going first.
    One card per run, its stages in order, and the one button that run needs
    now. Continue past a gate, Stop a running one, Retry where it stopped, or
    put away a finished one. A stage opens its chat.
 
-   It takes the chat's place the way the Board does, with the rail left up. A
-   run stopped at a gate is also on the Board, in Needs you, because that is
-   where you look for what is waiting on you. */
+   It opens as a modal over whatever is on screen. A run stopped at a gate is
+   also on the Board, in Needs you, because that is where you look for what is
+   waiting on you. */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CheckIcon, CircleIcon, LoaderCircleIcon, PauseIcon, PlayIcon, WorkflowIcon, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { PAGE_COLUMN, PageHead, PageTop } from '@/components/page';
+import { PageHead } from '@/components/page';
 import { ProviderTile } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { relative } from '../shell/rail-store';
-import { setPage } from '../shell/board-store';
-import { continueRun, getRunsVersion, isGoing, nameOf, openRunDialog, openStage, removeRun, retryRun, runsState, stopRun, subscribeRuns } from '../shell/pipeline-store';
-import { usePageEscape } from './board-page';
+import { focusDialog, modalStore } from '../shell/modal-store';
+import { continueRun, getRunsVersion, isGoing, loadRuns, nameOf, openRunDialog, openStage, removeRun, retryRun, runsState, stopRun, subscribeRuns } from '../shell/pipeline-store';
+
+export const pipelinesModal = modalStore();
 
 const STATUS = {
   running: 'Running',
@@ -109,12 +111,28 @@ function Runs({ label, runs }) {
   );
 }
 
-export function PipelinesPage() {
+export function PipelinesDialog() {
+  const open = pipelinesModal.use() !== null;
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) pipelinesModal.close(); }}>
+      <DialogContent
+        data-slot="pipelines-dialog"
+        className="flex max-h-[86vh] flex-col gap-0 overflow-hidden bg-sheet p-0 sm:max-w-[920px]"
+        onOpenAutoFocus={focusDialog}>
+        <DialogTitle className="sr-only">Pipelines</DialogTitle>
+        {open && <PipelinesPage />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PipelinesPage() {
   useSyncExternalStore(subscribeRuns, getRunsVersion, getRunsVersion);
   const runs = runsState().runs;
   const going = runs.filter(isGoing);
   const over = runs.filter((r) => !isGoing(r));
-  usePageEscape(() => setPage(null), '120px');
+  // A run another window let go of since this one started is picked up here.
+  useEffect(() => { loadRuns(); }, []);
 
   // Where saved pipelines live, for the empty page. Main knows the folder.
   const [userDir, setUserDir] = useState('');
@@ -124,14 +142,12 @@ export function PipelinesPage() {
   }, [runs.length]);
 
   return (
-    <div data-slot="pipelines-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
-      <div data-drag className="flex-none">
-        <PageTop />
+    <div data-slot="pipelines-page" className="flex min-h-0 flex-1 flex-col text-foreground">
+      <div className="flex-none">
         <PageHead
-          className={cn(PAGE_COLUMN, 'pt-2')}
+          className="px-7 pt-5 pr-14"
           title="Pipelines"
           description="Agents in stages, each in its own chat, stopping between them for you when the pipeline says so.">
-          {/* Esc and the rail's Chats close it. */}
           <Button size="sm" className="rounded-full" title="Start a saved pipeline" onClick={openRunDialog}>
             <PlayIcon />
             Run pipeline
@@ -140,13 +156,13 @@ export function PipelinesPage() {
       </div>
       {runs.length ? (
         <div data-slot="pipeline-runs" className="min-h-0 flex-1 overflow-y-auto">
-          <div className={cn(PAGE_COLUMN, 'flex flex-col gap-7 pb-16')}>
+          <div className="flex flex-col gap-7 px-7 pb-8">
             <Runs label="Going" runs={going} />
             <Runs label="Finished" runs={over} />
           </div>
         </div>
       ) : (
-        <Empty className="flex-1 pb-24">
+        <Empty className="pt-6 pb-16">
           <EmptyHeader>
             <EmptyMedia variant="icon"><WorkflowIcon /></EmptyMedia>
             <EmptyTitle>No pipeline runs yet</EmptyTitle>

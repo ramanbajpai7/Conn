@@ -1,7 +1,7 @@
-/* The Schedule page: every routine, the week they make, what runs next and
-   what already ran (teammates phase 4).
+/* Schedule: every routine, the week they make, what runs next and what
+   already ran (teammates phase 4).
 
-   It takes the chat's place the way Pipelines does, with the rail left up,
+   It opens as a modal over whatever is on screen, the way Pipelines does,
    and Escape closes it. Everything here is drawn against the scheduler's own
    clock (`data.now`, which a test can move), never the window's, so the now
    line, Upcoming and the past marks agree with what main decided.
@@ -23,10 +23,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Switch } from '@/components/ui/switch';
-import { PAGE_COLUMN, PageHead, PageTop } from '@/components/page';
+import { PageHead } from '@/components/page';
 import { TeammateAvatar } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
-import { setPage } from '../shell/board-store';
+import { focusDialog, modalStore } from '../shell/modal-store';
 import { openRun } from '../shell/team-jump';
 import { getTeammatesVersion, subscribeTeammates, teammateById } from '../shell/teammates-store.js';
 import {
@@ -35,9 +35,10 @@ import {
 } from '../shell/routines-store';
 import { foldHistory, localZone, soon, when, zoneOf } from '../../../shared/routine.js';
 import { colorOf, hexOf } from '../../../shared/teammate.js';
-import { usePageEscape } from './board-page';
 import { STATE_TONE, STATE_WORD, StateChip, StateMark } from './routine-run-status';
 import { RoutinePanel } from './routine-panel';
+
+export const scheduleModal = modalStore();
 
 const HOUR_PX = 68;
 const BLOCK_PX = 32;
@@ -284,7 +285,7 @@ function Picked({ data }) {
           {run.why && <p className="text-[12px] text-fg-3">{run.why}</p>}
           {run.reply && <p className="line-clamp-4 whitespace-pre-wrap text-[12.5px] text-fg-2">{run.reply}</p>}
           {(run.chat || run.session) && (
-            <Button size="xs" variant="outline" className="self-start rounded-full" onClick={() => { setPage(null); openRun(run); }}>Open the chat</Button>
+            <Button size="xs" variant="outline" className="self-start rounded-full" onClick={() => { scheduleModal.close(); openRun(run); }}>Open the chat</Button>
           )}
         </>
       )}
@@ -446,7 +447,7 @@ function HistoryRow({ run, now }) {
         {reply && <span data-slot="run-reply" className="line-clamp-2 whitespace-pre-wrap text-[12.5px] text-fg-2">{reply}</span>}
       </div>
       {(run.chat || run.session) && (
-        <Button size="xs" variant="ghost" className="shrink-0 rounded-full" onClick={() => { setPage(null); openRun(run); }}>Open</Button>
+        <Button size="xs" variant="ghost" className="shrink-0 rounded-full" onClick={() => { scheduleModal.close(); openRun(run); }}>Open</Button>
       )}
     </div>
   );
@@ -532,12 +533,33 @@ function Background({ data }) {
   );
 }
 
-export function SchedulePage() {
+export function ScheduleDialog() {
+  const open = scheduleModal.use() !== null;
+  // Escape puts the routine editor away first, then Schedule.
+  const onEscapeKeyDown = (e) => {
+    if (routinesState().editor?.surface !== 'schedule') return;
+    e.preventDefault();
+    closeRoutineEditor('schedule');
+  };
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) scheduleModal.close(); }}>
+      <DialogContent
+        data-slot="schedule-dialog"
+        className="flex h-[min(88vh,900px)] flex-col gap-0 overflow-hidden bg-sheet p-0 sm:max-w-[min(1180px,calc(100%-4rem))]"
+        onOpenAutoFocus={focusDialog}
+        onEscapeKeyDown={onEscapeKeyDown}>
+        <DialogTitle className="sr-only">Schedule</DialogTitle>
+        {open && <SchedulePage />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SchedulePage() {
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const st = routinesState();
   const editor = st.editor?.surface === 'schedule' ? st.editor : null;
-  usePageEscape(() => editor ? closeRoutineEditor('schedule') : setPage(null), '120px');
   const data = st.data;
   const [deleting, setDeleting] = useState(null);
 
@@ -554,11 +576,10 @@ export function SchedulePage() {
   const empty = st.loaded && !(data?.routines || []).length;
 
   return (
-    <div data-slot="schedule-page" className="flex h-full min-h-0 flex-col bg-sheet text-foreground">
-      <div data-drag className="flex-none">
-        <PageTop />
+    <div data-slot="schedule-page" className="flex min-h-0 flex-1 flex-col text-foreground">
+      <div className="flex-none">
         <PageHead
-          className={cn(PAGE_COLUMN, 'pt-2')}
+          className="px-7 pt-5 pr-14"
           title="Schedule"
           description={data ? <Background data={data} /> : 'Routines and their runs.'}>
           <Button
@@ -595,7 +616,7 @@ export function SchedulePage() {
       ) : data && st.weekStart !== null ? (
         <div className="relative flex min-h-0 flex-1">
           <div data-slot="schedule-body" className="@container/schedule min-w-0 flex-1 overflow-y-auto">
-            <div className={cn(PAGE_COLUMN, 'flex flex-col gap-7 pb-16')}>
+            <div className="flex flex-col gap-7 px-7 pb-8">
               <div className="grid min-w-0 items-start gap-5 @[950px]/schedule:grid-cols-[minmax(0,1fr)_300px]">
                 <Week data={data} />
                 <div className="flex min-w-0 flex-col gap-5">

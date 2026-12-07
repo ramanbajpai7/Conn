@@ -43,7 +43,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConnMark } from '@/components/conn-mark';
-import { CATALOG_SECTIONS } from '@/components/catalog-panel';
 import { cn } from '@/lib/utils';
 import { formatChord, keyOf } from '@/lib/keys';
 import { runCommand, userZoom } from '../../app.js';
@@ -55,13 +54,14 @@ import { getVersion, layout, subscribe } from './layout-store';
 import { syncPaneCover } from './pane-cover';
 import { PlanMeters, usePlans } from './plan-meters';
 import { useUsageOpen } from '@/components/usage-page';
+import { settingsModal } from '@/components/settings-page';
+import { pipelinesModal } from '@/components/pipelines-page';
+import { scheduleModal } from '@/components/schedule-page';
 import { getRailVersion, grouped, railFilter, setRailFilter, subscribeRail } from './rail-store';
 import { getRunsVersion, isGoing, runsState, subscribeRuns } from './pipeline-store';
 import { getRoutinesVersion, loadRoutines, routineById, routinesState, scheduleCounts, subscribeRoutines } from './routines-store';
 import { countdown } from '@/lib/home';
 import { soon, zoneOf } from '../../../shared/routine.js';
-
-const IS_CATALOG = new Set(CATALOG_SECTIONS);
 
 function useProject() {
   const [, bump] = useState(0);
@@ -367,7 +367,7 @@ function UpdateButton() {
     if (needsRestart) return updates.relaunch();
     if (updates.file) return updates.install();
     if (updateReady) return updates.download();
-    if (updates.app.behind) return window.connChat?.customize('updates');
+    if (updates.app.behind) return window.connChat?.settings('updates');
     return updates.check();
   };
 
@@ -486,10 +486,11 @@ export default function SpacesRail() {
   const { settings } = useSettings();
 
   const page = boardState().page;
-  const at = layout.customizeAt;
-  const customizing = at !== null && IS_CATALOG.has(at);
-  const setting = at !== null && !IS_CATALOG.has(at);
-  const chats = !page && at === null;
+  const customizing = layout.customizeAt !== null;
+  const setting = settingsModal.use() !== null;
+  const pipelinesOpen = pipelinesModal.use() !== null;
+  const scheduleOpen = scheduleModal.use() !== null;
+  const chats = !page && !customizing;
 
   // Chats waiting on you in this window: teammates' and projects', counted
   // on their own icons.
@@ -566,7 +567,7 @@ export default function SpacesRail() {
         </Space>
         <Space
           label="Pipelines: runs, and starting one"
-          active={page === 'pipelines'}
+          active={pipelinesOpen}
           onClick={() => window.connChat?.pipelines()}>
           <WorkflowIcon />
           <Count n={going} slot="pipelines-going" tone="quiet" title={`${going} ${going === 1 ? 'run' : 'runs'} going`} />
@@ -574,7 +575,7 @@ export default function SpacesRail() {
         <Space
           label="Schedule: routines and their runs"
           title={scheduleTitle}
-          active={page === 'schedule'}
+          active={scheduleOpen}
           onClick={() => window.connChat?.schedule()}>
           <CalendarClockIcon />
           <Count n={sched.waiting} slot="schedule-needs" title={`${sched.waiting} routine ${sched.waiting === 1 ? 'run waits' : 'runs wait'} for you`} />
@@ -608,7 +609,7 @@ export default function SpacesRail() {
           label="Settings"
           title={withChord('Settings', 'settings')}
           active={setting}
-          onClick={() => (setting ? undefined : window.connChat?.settings('appearance'))}>
+          onClick={() => window.connChat?.settings('appearance')}>
           <SettingsIcon />
         </Space>
         {/* Usage stays reachable with no plan to meter (an API key, or a CLI

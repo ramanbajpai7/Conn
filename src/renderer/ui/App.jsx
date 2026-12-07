@@ -22,8 +22,7 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Composer } from '@/components/composer';
 import { QuestionCard } from '@/components/question-card';
 import { CustomizePage } from '@/components/customize-page';
-import { CATALOG_SECTIONS } from '@/components/catalog-panel';
-import { SettingsPage } from '@/components/settings-page';
+import { SettingsDialog, settingsModal } from '@/components/settings-page';
 import { ReleaseNotesText, PROVIDERS } from '@/components/settings-panel';
 import { openUsage, UsageDialog } from '@/components/usage-page';
 import { TokenInput } from '@/components/token-input';
@@ -64,9 +63,9 @@ import { useProject } from './useProject';
 import { useSettings, useUpdates } from './useSettings';
 import { enterFullPage, leaveFullPage, runCommand, toast } from '../app.js';
 import { BoardPage, ChatSheetHead } from '@/components/board-page';
-import { PipelinesPage } from '@/components/pipelines-page';
+import { PipelinesDialog, pipelinesModal } from '@/components/pipelines-page';
 import { PipelineDialog } from '@/components/pipeline-dialog';
-import { SchedulePage } from '@/components/schedule-page';
+import { ScheduleDialog, scheduleModal } from '@/components/schedule-page';
 import { HomePage } from '@/components/home-page';
 import { RoutineDialog } from '@/components/routine-dialog';
 import { SkillProposalCard } from '@/components/skill-proposal-card';
@@ -412,12 +411,12 @@ export default function App() {
     set({ notices: { whatsNew: whatsNew.version } });
     setWhatsNew(null);
   }, [whatsNew, set]);
-  // The Customize or the Settings page, in the chat's place. null when the
-  // chat is showing; otherwise the section on screen, so Check for updates
-  // lands on Settings › Updates and the skills chip on Customize › Skills.
+  // The Customize page, in the chat's place. null when the chat is showing;
+  // otherwise the section on screen, so the skills chip lands on Customize ›
+  // Skills.
   const [customizeAt, setCustomizeAt] = useState(null);
-  // The Board, Pipelines or Usage page, in the chat's place too, but with the
-  // rail left up.
+  // Home or the Board, in the chat's place too, but with the rail left up.
+  // Settings, Pipelines, Schedule and Usage are modals over whichever is up.
   useSyncExternalStore(subscribeBoard, getBoardVersion, getBoardVersion);
   const page = boardState().page;
   useLayoutEffect(() => {
@@ -449,20 +448,23 @@ export default function App() {
   const closeCustomize = useCallback(() => setCustomizeAt(null), []);
   const customizeAtRef = useRef(customizeAt);
   customizeAtRef.current = customizeAt;
-  // The pages with the rail left up. Opening one puts Settings or Customize
-  // away, which would otherwise stay drawn over it.
+  // The pages with the rail left up. Opening one puts Customize away, which
+  // would otherwise stay drawn over it.
   const showSpace = useCallback((which, show) => {
     if (show !== false) setCustomizeAt(null);
     showPage(which, show);
   }, []);
-  // Picking a chat, from the rail or the palette, means you want to read it, so
-  // whichever full page is up gives the window back.
+  // Picking a chat, from the rail, the palette or a run's stage, means you want
+  // to read it, so whichever full page or modal is up gives the window back.
   const showChat = useCallback(() => {
     setCustomizeAt(null);
     setPage(null);
+    settingsModal.close();
+    pipelinesModal.close();
+    scheduleModal.close();
   }, []);
   // Routines: the rail's counts, the Profile's section and the chat's lines
-  // read them. Main asks for the Schedule page from the tray or a
+  // read them. Main asks for Schedule from the tray or a
   // notification, on History filtered to what it said.
   useEffect(() => {
     startRoutines();
@@ -470,10 +472,10 @@ export default function App() {
     // the palette read the library, so it is followed from the start.
     startSkills();
     return window.conn.routines?.onOpen?.(({ filter } = {}) => {
-      showSpace('schedule', true);
+      scheduleModal.open();
       loadHistory(filter ? { filter } : {});
     });
-  }, [showSpace]);
+  }, []);
   const agentRef = useRef(agent);
   agentRef.current = agent;
   const exporting = useRef(false);
@@ -615,9 +617,8 @@ export default function App() {
           .catch((e) => ({ error: e.message }));
       },
       settings: (at) => {
-        if (typeof at === 'string') return customize(at);
-        if (customizeAtRef.current !== null) return closeCustomize();
-        return customize('appearance');
+        if (typeof at === 'string') return settingsModal.open(at);
+        return settingsModal.get() === null ? settingsModal.open('appearance') : settingsModal.close();
       },
       customize: (at) => customize(typeof at === 'string' ? at : 'templates'),
       // Conn skills (phase 6): Customize › Skills at the Conn tab, the editor
@@ -642,10 +643,10 @@ export default function App() {
          Only Allow and Deny: a question or a pause opens its chat, where the
          full card is. */
       decide: (key, id, decision) => agent.decide(id, decision, undefined, key),
-      pipelines: (show) => showSpace('pipelines', show),
-      // The Schedule page, a new routine and Pause routines: the rail, the
+      pipelines: (show) => pipelinesModal.show(show),
+      // Schedule, a new routine and Pause routines: the rail, the
       // palette, the tray and a notification all come through here.
-      schedule: (show) => showSpace('schedule', show),
+      schedule: (show) => scheduleModal.show(show),
       newRoutine: (teammate) => openRoutineDialog({ teammate: typeof teammate === 'string' ? teammate : null }),
       pauseRoutines: () => pauseRoutines(),
       /* A teammate's Profile, at a section of its Library: the editor's
@@ -885,6 +886,8 @@ export default function App() {
   // is just as real a reason to think before restarting.
   const anyTurnRunning = agent.chats.some((c) => c.busy);
 
+  const settingsDialog = <SettingsDialog settings={settings} set={set} reset={reset} agent={agent} updates={updates} />;
+
   if (customizeAt !== null) {
     return (
       <>
@@ -892,24 +895,15 @@ export default function App() {
         <WhatsNewDialog release={whatsNew} onDismiss={dismissWhatsNew} />
         <PipelineDialog />
         <RoutineDialog />
-        {CATALOG_SECTIONS.includes(customizeAt) ? (
-          <CustomizePage
-            section={customizeAt}
-            onSection={setCustomizeAt}
-            onClose={closeCustomize}
-            catalog={catalog}
-            provider={agent.provider} />
-        ) : (
-          <SettingsPage
-            section={customizeAt}
-            onSection={setCustomizeAt}
-            onClose={closeCustomize}
-            settings={settings}
-            set={set}
-            reset={reset}
-            agent={agent}
-            updates={updates} />
-        )}
+        {settingsDialog}
+        <PipelinesDialog />
+        <ScheduleDialog />
+        <CustomizePage
+          section={customizeAt}
+          onSection={setCustomizeAt}
+          onClose={closeCustomize}
+          catalog={catalog}
+          provider={agent.provider} />
       </>
     );
   }
@@ -997,6 +991,9 @@ export default function App() {
       <RoutineDialog />
       <KeptChat />
       <UsageDialog providers={agent.providers} />
+      {settingsDialog}
+      <PipelinesDialog />
+      <ScheduleDialog />
     </>
   );
 
@@ -1034,8 +1031,6 @@ export default function App() {
   );
 
   if (page === 'home') return <>{dialogs}<HomePage /></>;
-  if (page === 'pipelines') return <>{dialogs}<PipelinesPage /></>;
-  if (page === 'schedule') return <>{dialogs}<SchedulePage /></>;
 
   if (page === 'board') {
     const sheet = boardState().selected?.where === 'here' && (
@@ -1103,7 +1098,7 @@ export default function App() {
               size="xs"
               className="rounded-full"
               title={`You are on ${updates.app.current}`}
-              onClick={() => customize('updates')}>
+              onClick={() => settingsModal.open('updates')}>
               <ArrowUpCircleIcon />
               Update to {updates.app.latest}
             </Button>
@@ -2214,7 +2209,7 @@ function RoutineToolRow({ item }) {
                 runCommand('teammate', true);
                 editRoutine(r.id, 'profile');
               } else {
-                setPage('schedule');
+                scheduleModal.open();
                 editRoutine(r.id, 'schedule');
               }
             }}>Edit</button>

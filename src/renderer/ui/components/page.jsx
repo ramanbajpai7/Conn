@@ -1,5 +1,5 @@
-/* What the pages in the sheet are built from: Settings, Customize, Usage, the
-   Board and Pipelines. A strip along the top that drags the window and leaves
+/* What the pages are built from: Customize, Home and the Board in the sheet,
+   and Settings, Usage, Pipelines and Schedule in their modals. A strip along the top that drags the window and leaves
    the window buttons their corner, a title with one line under it and the
    page's own buttons at the right, and groups of rows in bordered cards. */
 import { ArrowLeftIcon } from 'lucide-react';
@@ -55,17 +55,20 @@ export function Group({ label, note, action, children, className, cardClassName 
 export function PageNav({ title, onBack, children }) {
   return (
     <nav className="flex w-[232px] shrink-0 flex-col overflow-y-auto border-line border-r bg-list px-2.5 pb-3">
-      <div data-drag className="flex h-[44px] flex-none items-center gap-1 px-0.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onBack}
-          title="Back to the chat"
-          className="h-7 gap-1.5 px-2 font-normal text-fg-2 hover:text-foreground">
-          <ArrowLeftIcon />
-          Back
-        </Button>
-      </div>
+      {/* Settings is a modal, closed with its X, so it has no way back. */}
+      {onBack ? (
+        <div data-drag className="flex h-[44px] flex-none items-center gap-1 px-0.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onBack}
+            title="Back to the chat"
+            className="h-7 gap-1.5 px-2 font-normal text-fg-2 hover:text-foreground">
+            <ArrowLeftIcon />
+            Back
+          </Button>
+        </div>
+      ) : <div className="h-4 flex-none" />}
       <h2 className="px-2.5 pt-1 pb-2 font-semibold text-[15px]">{title}</h2>
       {children}
     </nav>

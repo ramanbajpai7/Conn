@@ -19,7 +19,7 @@ export const layout = {
   // them and the side panel's "+" menu wears the number on Changes.
   changesCount: 0,
   // The Customize page's section while it is up, null otherwise. App.jsx owns
-  // it; the spaces rail reads it to say whether Customize or Settings is on.
+  // it; the spaces rail reads it to say whether Customize is on.
   customizeAt: null,
 };
 
