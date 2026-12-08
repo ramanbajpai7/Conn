@@ -377,7 +377,7 @@ async function sessionsIn(dir) {
       ...s,
       ...(title && { title }),
       ...(board && { canvas: board }),
-      ...(tag && { teammate: tag.teammate, ...(tag.reply && { reply: tag.reply }) }),
+      ...(tag && { teammate: tag.teammate, ...(tag.reply && { reply: tag.reply }), replyAt: tag.replyAt || tag.at || 0 }),
     };
   });
 }
@@ -1536,10 +1536,11 @@ function teammateLatest() {
   for (const [session, tag] of Object.entries(chatTeammates.all())) {
     if (!teammates.get(tag.teammate)) continue;
     const had = out[tag.teammate];
-    if (had && (had.at || 0) >= (tag.at || 0)) continue;
+    const at = tag.replyAt || tag.at || 0;
+    if (had && (had.at || 0) >= at) continue;
     out[tag.teammate] = {
       id: session,
-      at: tag.at || 0,
+      at,
       reply: tag.reply || '',
       dir: tag.dir || null,
       title: chatTitles.get(session) || railTitles.get(session) || '',
@@ -4284,12 +4285,12 @@ function registerIpc() {
   });
   // A chat started as a teammate, written against its first session once it
   // has one, and its latest reply when a turn ends, for the rail's preview.
-  ipcMain.handle('teammates:tag', (_e, { session, teammate, reply, dir } = {}) => {
+  ipcMain.handle('teammates:tag', (_e, { session, teammate, reply, dir, at } = {}) => {
     try {
       if (!teammate) return { ok: chatTeammates.forget(session) };
       // A tag naming nobody would file the chat under a row that is not there.
       if (!teammates.get(teammate)) return { error: 'That teammate is no longer on your team.' };
-      return { ok: !!chatTeammates.set(session, { teammate, reply, dir, at: Date.now() }) };
+      return { ok: !!chatTeammates.record(session, { teammate, reply, dir, at }) };
     } catch (e) {
       return { error: e.message };
     }

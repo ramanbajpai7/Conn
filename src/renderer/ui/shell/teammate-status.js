@@ -8,7 +8,7 @@
    routines, the computers, the skills) every time it is asked, the way the
    Board reads the rail. */
 'use strict';
-import { liveChats, teammateChats, teammateLatest, teammateState } from './rail-store';
+import { liveChats, teammateChats, latestTeammateChat, teammateState } from './rail-store';
 import { openCards } from './actions-store.js';
 import { openWork } from './work-store.js';
 import { waitingFor, waitingOn } from './team-store.js';
@@ -56,8 +56,7 @@ export function nextRunOf(teammateId) {
 export function teammateStatus(teammate, now = Date.now()) {
   const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open.
-  const stored = teammateLatest(teammate.id);
-  const latest = chats[0] || (stored ? { ...stored, project: stored.dir } : null);
+  const latest = latestTeammateChat(teammate.id);
   const { state, chat: loud } = teammateState(chats);
   const next = nextRunOf(teammate.id);
   const comp = teammate.computer ? computerOf(teammate.id) : null;
@@ -111,7 +110,7 @@ export function teammateStatus(teammate, now = Date.now()) {
   }
 
   const said = latest?.reply || latest?.title;
-  if (said) return { ...base, kind: 'result', line: said, at: latest.at || 0 };
+  if (said) return { ...base, kind: 'result', line: said, at: latest.replyAt || latest.at || 0 };
   if (next) return { ...base, kind: 'next', line: `First run: ${next.routine.name} ${countdown(next.at, routinesState().data?.now || now)}`, at: 0 };
   return { ...base, kind: 'new', line: 'No conversations yet', at: 0 };
 }

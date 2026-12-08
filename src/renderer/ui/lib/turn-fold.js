@@ -164,6 +164,18 @@ export function lastReply(items, max = 200) {
   return plain(it.text).slice(0, max);
 }
 
+// Replays from older providers may only timestamp the user's turn. That is
+// still a stable ordering key, unlike when a transcript was last touched.
+export function lastReplyAt(items) {
+  const index = (items || []).findLastIndex((x) => x.kind === 'assistant' && !x.parent && x.text && !x.streaming);
+  if (index < 0) return 0;
+  if (items[index].sentAt) return items[index].sentAt;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (items[i].kind === 'user' && !items[i].parent) return items[i].sentAt || 0;
+  }
+  return 0;
+}
+
 // Markdown down to the words, enough for a one-line preview.
 export function plain(text) {
   return String(text || '')

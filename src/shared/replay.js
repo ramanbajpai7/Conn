@@ -89,7 +89,7 @@ function replay(messages, parent, first = 0) {
         if (plan) out = withPlan(out, { parent, ...plan });
         else if (b.type === 'tool_use') out.push({ id: b.id, kind: 'tool', name: b.name, input: b.input, state: 'output-available', ...base });
         else if (b.type === 'text' && b.text?.trim() && !isInternalAnswerArtifact(b.text)) {
-          out.push({ id: `${id}.${k}`, kind: 'assistant', text: b.text, ...base });
+          out.push({ id: `${id}.${k}`, kind: 'assistant', text: b.text, ...(sentAt && { sentAt }), ...base });
         }
         else if (b.type === 'thinking' && b.thinking?.trim()) out.push({ id: `${id}.${k}`, kind: 'reasoning', text: b.thinking, ...base });
       }
