@@ -16,6 +16,7 @@
    of their folder, whole and one click away. */
 'use strict';
 
+import { latestPreview, previewAt } from '../lib/teammate-preview.js';
 import { keepRailOpen, railBadge } from './chat-attention.js';
 import { teammateById, teammatesState } from './teammates-store.js';
 
@@ -197,7 +198,10 @@ function rows(dir, sessions) {
       // The window knows a chat is a teammate's before main has it written
       // down, and its newest reply before the turn has been saved.
       if (c.teammate) row.teammate = c.teammate;
-      if (c.reply) row.reply = c.reply;
+      if (c.reply && (!row.replyAt || c.replyAt >= row.replyAt)) {
+        row.reply = c.reply;
+        if (c.replyAt) row.replyAt = c.replyAt;
+      }
       row.asks = c.asks;
       row.forWho = c.forWho;
       row.delegatedBy = c.delegatedBy || null;
@@ -220,6 +224,7 @@ function rows(dir, sessions) {
       activity: c.activity,
       teammate: c.teammate || null,
       reply: c.reply || '',
+      replyAt: c.replyAt || 0,
       asks: c.asks,
       forWho: c.forWho,
       startedAt: c.startedAt,
@@ -320,6 +325,10 @@ export function grouped(filter = '', { teammates = true } = {}) {
 const withTeammate = (row) => !!row?.teammate && (!teammatesState().loaded || !!teammateById(row.teammate));
 
 export const teammateLatest = (id) => state.teammateLatest[id] || null;
+export function latestTeammateChat(id) {
+  const latest = latestPreview(teammateChats(id), teammateLatest(id));
+  return latest ? { ...latest, teammate: id } : null;
+}
 
 /* Every chat one teammate has had, in whichever open folder it ran, newest
    first. The rail's row for the teammate draws the first; the chat header's
@@ -329,7 +338,7 @@ export function teammateChats(id) {
   for (const folder of folders()) {
     for (const row of rows(folder.dir, folder.sessions)) if (row.teammate === id) out.push(row);
   }
-  return out.sort((a, b) => (b.at || 0) - (a.at || 0));
+  return out.sort((a, b) => previewAt(b) - previewAt(a));
 }
 
 /* A teammate's chats only Conn still has (phase 5b): those in its kept

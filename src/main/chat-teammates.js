@@ -18,10 +18,38 @@ function value(v) {
   // The folder it ran in, so the rail can reach a chat whose folder this
   // window does not have open.
   const dir = isAbsolute(v.dir) ? v.dir : null;
-  return { teammate: v.teammate, ...(reply && { reply }), ...(dir && { dir }), ...(Number(v.at) > 0 && { at: Number(v.at) }) };
+  const at = Number(v.at);
+  const replyAt = Number(v.replyAt);
+  return {
+    teammate: v.teammate,
+    ...(reply && { reply }),
+    ...(dir && { dir }),
+    ...(Number.isFinite(at) && at > 0 && { at }),
+    ...(Number.isFinite(replyAt) && replyAt > 0 && { replyAt }),
+  };
 }
 
 const store = sessionStore('chat-teammates.json', { value, refusal: 'not a teammate' });
+
+// A history read is not a new reply. Keep its original time, and refuse a
+// late replay of an older turn. Callers without transcript times can still
+// record a changed reply, as they did before reply times were carried over IPC.
+function record(session, input) {
+  const next = value(input);
+  if (!next) return store.set(session, input);
+  // replyAt marks a transcript time; legacy at values were tag-write times.
+  if (next.at) next.replyAt = next.at;
+  const prev = store.get(session);
+  if (prev?.teammate === next.teammate) {
+    if ((next.replyAt && prev.replyAt > next.replyAt) || (!next.reply && prev.reply)) return prev;
+    if (!next.at && prev.reply === next.reply) {
+      next.at = prev.at;
+      if (prev.replyAt) next.replyAt = prev.replyAt;
+    }
+  }
+  if (!next.at) next.at = Date.now();
+  return store.set(session, next);
+}
 
 // Every chat of one teammate, for when the teammate goes and its chats fall
 // back to the folder they ran in.
@@ -33,4 +61,4 @@ function forgetTeammate(id) {
   return n;
 }
 
-module.exports = { ...store, forgetTeammate, REPLY_MAX };
+module.exports = { ...store, record, forgetTeammate, REPLY_MAX };

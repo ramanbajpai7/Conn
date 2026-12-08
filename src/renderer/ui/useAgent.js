@@ -29,7 +29,7 @@ import { deleteNote } from '../../shared/delete-note';
 import { splitInstructions, takesInstructions, withInstructions } from '../../shared/teammate';
 import { computerInstructions } from '../../shared/computer-tools';
 import { dockerAvailable } from './shell/computers-store.js';
-import { lastReply, sentTo } from '@/lib/turn-fold';
+import { lastReply, lastReplyAt, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
 import { refreshRail, teammateChats, teammateLatest } from './shell/rail-store.js';
 import { delegatedBy as delegatedByOf } from './shell/work-store.js';
@@ -486,10 +486,11 @@ export function useAgent() {
       // turn the reply is still being written.
       if (c.teammate && !c.busy && teammateById(c.teammate)) {
         const reply = lastReply(c.items);
-        const tag = `${head}\0${c.teammate}\0${reply}`;
+        const at = lastReplyAt(c.items);
+        const tag = `${head}\0${c.teammate}\0${reply}\0${at}`;
         if (tags.get(c.key) !== tag) {
           tags.set(c.key, tag);
-          conn().teammates?.tag(head, c.teammate, reply, c.project)
+          conn().teammates?.tag(head, c.teammate, reply, c.project, at)
             .then((res) => { if (res?.error) tags.delete(c.key); })
             .catch(() => tags.delete(c.key));
         }
@@ -629,7 +630,7 @@ export function useAgent() {
           endThought(chat, parent);
           flushStream(chat, parent);
           st.open = { id: uid('a'), kind: 'assistant' };
-          push(chat, { id: st.open.id, kind: 'assistant', text: '', streaming: true, parent });
+          push(chat, { id: st.open.id, kind: 'assistant', text: '', streaming: true, parent, sentAt: Date.now() });
         } else if (ev?.type === 'content_block_start' && block === 'thinking') {
           endThought(chat, parent);
           flushStream(chat, parent);
@@ -806,7 +807,7 @@ export function useAgent() {
               // remember the whole conversation.
               if (st.seen.size >= 200) st.seen.clear();
               st.seen.add(key);
-              push(chat, { id: uid('t'), kind: 'assistant', text: b.text, parent });
+              push(chat, { id: uid('t'), kind: 'assistant', text: b.text, parent, sentAt: Date.now() });
             }
           }
         }
@@ -1201,6 +1202,7 @@ export function useAgent() {
         activity: chatActivity(c.items, c.busy, !c.endedUnseen),
         teammate: c.teammate || null,
         reply: c.teammate ? lastReply(c.items) : '',
+        replyAt: c.teammate ? lastReplyAt(c.items) : 0,
         // Home's Needs you strip answers these away from the chat, and its
         // teammate cards say whom a running turn is for and since when.
         asks: pendingAsks(c.items),

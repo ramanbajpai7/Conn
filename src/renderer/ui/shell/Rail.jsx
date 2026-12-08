@@ -56,7 +56,7 @@ import { closeProject, needsFolder, openFolder, project } from '../../project.js
 import { shortPath, useProject } from '../useProject.js';
 import {
   activeKey, activeProject, canMarkDone, doneOpen, forgetPin, getRailVersion, grouped, isDone, isPinned, isProjectPinned, isSaved, markAllDone, markDone,
-  pinChat, pinProject, projectOpen, railFilter, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats, teammateLatest,
+  pinChat, pinProject, projectOpen, railFilter, refreshRail, relative, setDoneOpen, setProjectOpen, subscribeRail, teammateChats, latestTeammateChat,
   teammateState,
 } from './rail-store';
 import { toast } from './toast';
@@ -127,13 +127,13 @@ const PIN_MAX = 4;
    with the agent it ran on, and it opens like any other. With none, a new
    one. */
 export async function openTeammate(teammate) {
-  let chat = teammateChats(teammate.id)[0] || null;
-  const stored = teammateLatest(teammate.id);
-  if (!chat && stored?.dir) {
+  let chat = latestTeammateChat(teammate.id);
+  if (chat?.dir && !grouped().some((folder) => folder.dir === chat.dir)) {
+    const stored = chat;
     const res = await window.conn.project.open({ dir: stored.dir }).catch((e) => ({ error: e.message }));
     if (res?.error) toast(`Could not open ${teammate.name}'s folder`, res.error, [{ label: 'OK' }]);
     await refreshRail();
-    chat = teammateChats(teammate.id)[0] || null;
+    chat = latestTeammateChat(teammate.id);
   }
   if (chat) window.connChat?.open(chat);
   else await window.connChat?.startTeammate(teammate);
@@ -203,11 +203,9 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
   useSyncExternalStore(subscribeTeam, getTeamVersion, getTeamVersion);
   useSyncExternalStore(subscribeRoutines, getRoutinesVersion, getRoutinesVersion);
   useSyncExternalStore(subscribeSkills, getSkillsVersion, getSkillsVersion);
-  const chats = teammateChats(teammate.id);
   // Main's record covers a chat in a folder this window has not got open, so
   // the row still says when it last spoke.
-  const stored = teammateLatest(teammate.id);
-  const latest = chats[0] || (stored ? { ...stored, project: stored.dir } : null);
+  const latest = latestTeammateChat(teammate.id);
   const status = teammateStatus(teammate);
   const { state } = status;
 
@@ -242,7 +240,7 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
                   )}
                 </span>
                 {latest?.at > 0 && (
-                  <span className="shrink-0 pl-1.5 text-[11.5px] text-fg-3 tabular-nums">{relative(latest.at)}</span>
+                  <span className="shrink-0 pl-1.5 text-[11.5px] text-fg-3 tabular-nums">{relative(latest.replyAt || latest.at)}</span>
                 )}
               </span>
               <span className="flex min-w-0 items-center gap-2">

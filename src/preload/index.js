@@ -382,7 +382,7 @@ contextBridge.exposeInMainWorld('conn', {
     update: (id, teammate) => ipcRenderer.invoke('teammates:update', { id, teammate }),
     remove: (id) => ipcRenderer.invoke('teammates:remove', { id }),
     pickFolder: (dir) => ipcRenderer.invoke('teammates:pickFolder', { dir }),
-    tag: (session, teammate, reply, dir) => ipcRenderer.invoke('teammates:tag', { session, teammate, reply, dir }),
+    tag: (session, teammate, reply, dir, at) => ipcRenderer.invoke('teammates:tag', { session, teammate, reply, dir, at }),
     onChange: on('teammates:changed'),
   },
 
