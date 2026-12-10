@@ -33,6 +33,7 @@ import {
   closeRoutineEditor, editRoutine, getRoutinesVersion, loadHistory, loadRoutines, markMissedSeen, moveWeek, openRoutineDialog, pauseRoutines, pick,
   removeRoutine, routineById, routinesState, runNow, setRoutineOn, skipRun, startRoutines, subscribeRoutines, thisWeek,
 } from '../shell/routines-store';
+import { calendarEntries } from '../lib/schedule-calendar.js';
 import { foldHistory, localZone, soon, when, zoneOf } from '../../../shared/routine.js';
 import { colorOf, hexOf } from '../../../shared/teammate.js';
 import { STATE_TONE, STATE_WORD, StateChip, StateMark } from './routine-run-status';
@@ -89,18 +90,21 @@ function daysOf(start) {
 }
 
 function Block({ occ, routine, run, now, picked }) {
-  const tm = teammateById(routine?.teammate);
+  const tm = teammateById(routine?.teammate || run?.teammate);
   const past = occ.at <= now;
   const skippedAhead = !past && routine?.skips?.includes(new Date(occ.at).toISOString());
   const state = run?.state || (skippedAhead ? 'skipped' : '');
   const struck = state === 'skipped';
   const color = tmColor(tm);
-  const label = `${routine?.name || 'Routine'} · ${new Date(occ.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${state ? ` · ${STATE_WORD[state]}` : ''}`;
+  const name = routine?.name || run?.name || 'Routine';
+  const label = `${name}${run?.manual ? ' · Run now' : ''} · ${new Date(occ.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${state ? ` · ${STATE_WORD[state]}` : ''}`;
   return (
     <button
       type="button"
       data-slot="schedule-block"
       data-routine={occ.routine}
+      data-run={run?.id}
+      data-manual={run?.manual || undefined}
       data-at={occ.at}
       data-state={state || undefined}
       title={label}
@@ -113,7 +117,7 @@ function Block({ occ, routine, run, now, picked }) {
         picked && 'ring-1 ring-ring',
       )}>
       <Face teammate={tm} size={14} />
-      <span className={cn('hidden min-w-0 flex-1 break-words @[56px]/day:line-clamp-2', struck && 'text-fg-3 line-through')}>{routine?.name || 'Routine'}</span>
+      <span className={cn('hidden min-w-0 flex-1 break-words @[56px]/day:line-clamp-2', struck && 'text-fg-3 line-through')}>{name}</span>
       {state && state !== 'skipped' && <StateMark state={state} className="hidden size-2.5 @[90px]/day:block" />}
     </button>
   );
@@ -126,17 +130,13 @@ function Week({ data }) {
   const days = dates.slice(0, 7);
   const scroller = useRef(null);
   const byRoutine = useMemo(() => new Map((data.routines || []).map((r) => [r.id, r])), [data.routines]);
-  const runAt = useMemo(() => {
-    const m = new Map();
-    for (const r of data.runs || []) if (r.due) m.set(`${r.routine}@${Date.parse(r.due)}`, r);
-    return m;
-  }, [data.runs]);
+  const entries = useMemo(() => calendarEntries(data), [data.week, data.runs]);
 
   // Each day's blocks, grouped by hour so a crowded hour folds into "+N".
   const cells = useMemo(() => dates.slice(0, 7).map((d, i) => {
     const end = dates[i + 1];
     const hours = new Map();
-    for (const occ of data.week || []) {
+    for (const occ of entries) {
       if (occ.at < d || occ.at >= end) continue;
       const h = new Date(occ.at).getHours();
       if (!hours.has(h)) hours.set(h, []);
@@ -144,7 +144,7 @@ function Week({ data }) {
     }
     for (const list of hours.values()) list.sort((a, b) => a.at - b.at);
     return hours;
-  }), [dates, data.week]);
+  }), [dates, entries]);
 
   const now = data.now;
   const today = days.findIndex((d, i) => now >= d && now < dates[i + 1]);
@@ -205,13 +205,14 @@ function Week({ data }) {
                         ? Math.min(minutes / 60 * HOUR_PX, HOUR_PX - BLOCK_PX)
                         : k * (BLOCK_PX + 2);
                       return (
-                        <div key={`${occ.routine}@${occ.at}`} className="absolute inset-x-0" style={{ top }}>
+                        <div key={occ.key} className="absolute inset-x-0" style={{ top }}>
                           <Block
                             occ={occ}
                             routine={byRoutine.get(occ.routine)}
-                            run={runAt.get(`${occ.routine}@${occ.at}`)}
+                            run={occ.run}
                             now={now}
-                            picked={picked?.routine === occ.routine && picked?.at === occ.at} />
+                            picked={picked?.run?.id ? picked.run.id === occ.run?.id
+                              : picked?.routine === occ.routine && picked?.at === occ.at && !occ.run?.manual} />
                         </div>
                       );
                     })}
@@ -229,10 +230,10 @@ function Week({ data }) {
                         <DropdownMenuContent align="start" className="max-w-72">
                           <DropdownMenuGroup>
                             {more.map((occ) => (
-                              <DropdownMenuItem key={`${occ.routine}@${occ.at}`} onSelect={() => {
-                                pick({ routine: occ.routine, at: occ.at, run: runAt.get(`${occ.routine}@${occ.at}`) || null });
+                              <DropdownMenuItem key={occ.key} onSelect={() => {
+                                pick({ routine: occ.routine, at: occ.at, run: occ.run });
                               }}>
-                                <span className="min-w-0 break-words">{byRoutine.get(occ.routine)?.name || 'Routine'}</span>
+                                <span className="min-w-0 break-words">{byRoutine.get(occ.routine)?.name || occ.run?.name || 'Routine'}</span>
                                 <span className="ml-auto shrink-0 text-xs text-fg-3">
                                   {new Date(occ.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                                 </span>
@@ -262,9 +263,9 @@ function Picked({ data }) {
   const p = routinesState().picked;
   if (!p) return null;
   const r = routineById(p.routine);
-  const tm = teammateById(r?.teammate);
+  const run = p.run && ((data.runs || []).find((r) => r.id === p.run.id) || p.run);
+  const tm = teammateById(r?.teammate || run?.teammate);
   const zone = zoneOfRoutine(r);
-  const run = p.run;
   const future = p.at > data.now && !run;
   const skipped = future && r?.skips?.includes(new Date(p.at).toISOString());
   return (
@@ -274,7 +275,7 @@ function Picked({ data }) {
         <span className="min-w-0 flex-1 truncate font-medium text-[13px]">{r?.name || run?.name || 'Routine'}</span>
         <Button size="icon-xs" variant="ghost" aria-label="Close" title="Close" onClick={() => pick(null)}><XIcon /></Button>
       </div>
-      <span className="text-[12.5px] text-fg-2">{when(p.at, { zone })}</span>
+      <span className="text-[12.5px] text-fg-2">{when(run?.manual ? run.startedAt || run.at : p.at, { zone })}</span>
       {run && (
         <>
           <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-fg-3">
