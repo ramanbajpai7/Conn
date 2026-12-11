@@ -6,11 +6,13 @@
     deb: { match: /amd64\.deb$/i, noun: 'Debian package' },
     appimage: { match: /x86_64\.appimage$/i, noun: 'AppImage' },
     exe: { match: /x64\.exe$/i, noun: 'Windows installer' },
+    dmg: { match: /arm64\.dmg$/i, noun: 'macOS installer' },
   };
 
   const PLATFORMS = {
     linux: { label: 'Download for Linux', logo: '#logo-linux', file: 'deb', fallback: RELEASES_PAGE },
     windows: { label: 'Download for Windows', logo: '#logo-windows', file: 'exe', fallback: RELEASES_PAGE },
+    mac: { label: 'Download for macOS', logo: '#logo-apple', file: 'dmg', fallback: RELEASES_PAGE },
     other: { label: 'See all downloads', logo: '#i-download', file: null, fallback: '#download' },
   };
 
@@ -22,7 +24,8 @@
   function platformOf(nav) {
     const id = nav.userAgentData?.platform || nav.userAgent || '';
     if (/windows/i.test(id)) return 'windows';
-    if (/android|cros|chrom(e|ium) os/i.test(id)) return 'other';
+    if (/android|cros|chrom(e|ium) os|iphone|ipad/i.test(id)) return 'other';
+    if (/mac/i.test(id)) return 'mac';
     return /linux/i.test(id) ? 'linux' : 'other';
   }
 

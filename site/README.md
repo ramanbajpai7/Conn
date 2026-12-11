@@ -14,7 +14,7 @@ Static landing page. No build and no package. Two scripts load with `defer`, and
 - `_headers` sets cache and security headers on Netlify, including a report-only Content-Security-Policy. `vercel.json` and `.htaccess` set cache headers on Vercel and Hostinger.
 - `favicon.png` is the tab icon.
 
-Edit visitor copy in `index.html`. Change an install command in `code#cmd-linux` or `code#cmd-windows`. Every copy button reads its command from the element named in `data-copy`. Do not add a macOS command.
+Edit visitor copy in `index.html`. Change an install command in `code#cmd-linux` or `code#cmd-windows`. Every copy button reads its command from the element named in `data-copy`. There is no macOS install command; Mac users download the .dmg.
 
 The site is live at https://getconn.netlify.app. Netlify is not linked to the repo, so a change here goes live only when it is deployed by hand.
 
@@ -38,7 +38,7 @@ The HTML declares what each element is. The script fills values and changes no l
 | `[data-hero-note]` | The line under the hero button. Shows the text from `heroOf` when the platform's file is missing from the release, and stays hidden otherwise. |
 | `[data-version]` | Sets the text to the release version, without the leading `v`. |
 | `[data-for="linux windows other"]` | Hides the element unless the detected platform is listed. |
-| `[data-platform="linux\|windows"]` | Sets `data-detected` on the card that matches the platform. CSS draws the "Your system" badge from it. |
+| `[data-platform="linux\|windows\|mac"]` | Sets `data-detected` on the card that matches the platform. CSS draws the "Your system" badge from it. |
 | `[data-os]` | Sets the platform name, which is the detected platform on the nav button and the hero look on the hero button. CSS sizes the logo from it. |
 | `use[data-logo]` | Points at the platform's logo symbol in the sprite. |
 | `.dl-button` | Takes the hero look: `data-os`, label, logo, `href` and `download`. The script also sets `data-state` while the click animation plays. |
@@ -46,7 +46,7 @@ The HTML declares what each element is. The script fills values and changes no l
 
 The Android card is static: its link, file name and size point at the `mobile-v0.1.2` release by hand, because that release is not the latest one the script reads. Edit them in `index.html` when a new APK ships.
 
-Platforms are `linux`, `windows` and `other`. macOS, iOS, Android, ChromeOS and anything unrecognised count as `other`, and the hero button then scrolls to `#download`. The `FILES` table in `download.js` holds, for each file, the pattern that picks the release asset and the noun the page uses for it. The file names in `index.html` are a past release's values and the sizes start empty. The script fills both when the release lists that file.
+Platforms are `linux`, `windows`, `mac` and `other`. macOS gets the Apple silicon `.dmg`. iOS, Android, ChromeOS and anything unrecognised count as `other`, and the hero button then scrolls to `#download`. The `FILES` table in `download.js` holds, for each file, the pattern that picks the release asset and the noun the page uses for it. The file names in `index.html` are a past release's values and the sizes start empty. The script fills both when the release lists that file.
 
 The release has three states. Unknown means the GitHub request has not answered or failed, because of a rate limit or no network. The page keeps what it rendered, with the platform's label and every download link on the releases page. A file that is present gets its asset URL and `download` on every link, and its name and size. A file that is absent gets the treatment its elements declare, and the hero falls back to "See all downloads" with a note such as "The Windows installer isn't in v0.19.2 yet." Uploading a missing file to the release changes the page with no code change.
 
