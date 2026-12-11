@@ -1,0 +1,69 @@
+# Builds the macOS .dmg installer on GitHub's macos-latest runner and attaches
+# it to the GitHub release.
+#
+# Note: Requires GitHub Actions macOS runners to be enabled on the repository
+# (and billing/runner quota available). Code signing and notarization are not
+# configured here; users may need to allow the unsigned app in Gatekeeper or
+# the maintainer can add APPLE_ID / CSC_LINK secrets later.
+
+name: macOS installer
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the installer to, for example v0.27.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  dist-mac:
+    runs-on: macos-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the installer
+        env:
+          CONN_GITHUB_CLIENT_ID: ${{ vars.CONN_GITHUB_CLIENT_ID }}
+          CONN_GITHUB_APP_SLUG: ${{ vars.CONN_GITHUB_APP_SLUG }}
+          CONN_GMAIL_CLIENT_ID: ${{ vars.CONN_GMAIL_CLIENT_ID }}
+          CONN_GMAIL_DESKTOP_CLIENT_SECRET: ${{ secrets.CONN_GMAIL_DESKTOP_CLIENT_SECRET }}
+        run: npm run dist:mac
+
+      - name: Checksums
+        run: sh scripts/release-checksums.sh dist
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(dist/conn-*.dmg)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "no .dmg installer in dist/" >&2
+            ls -la dist || true
+            exit 1
+          fi
+          if [ ! -f dist/SHA256SUMS ]; then
+            echo "no SHA256SUMS in dist/" >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${files[@]}" dist/SHA256SUMS --clobber

@@ -19,6 +19,7 @@
     "build:renderer": "vite build",
     "dist:win": "npm run build:renderer && electron-builder --win nsis",
     "dist:win:docker": "npm run build:renderer && bash scripts/build-win.sh",
+    "dist:mac": "npm run build:renderer && electron-builder --mac dmg",
     "mobile": "npm --prefix mobile start",
     "mobile:android": "npm --prefix mobile run android",
     "mobile:ios": "npm --prefix mobile run ios",
