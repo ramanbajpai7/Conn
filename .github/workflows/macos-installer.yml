@@ -45,16 +45,16 @@ jobs:
           CONN_GITHUB_APP_SLUG: ${{ vars.CONN_GITHUB_APP_SLUG }}
           CONN_GMAIL_CLIENT_ID: ${{ vars.CONN_GMAIL_CLIENT_ID }}
           CONN_GMAIL_DESKTOP_CLIENT_SECRET: ${{ secrets.CONN_GMAIL_DESKTOP_CLIENT_SECRET }}
-        run: npm run dist:mac
-
-      - name: Checksums
-        run: sh scripts/release-checksums.sh dist
+        # Not `npm run dist:mac`: tags cut before that script existed still
+        # carry the mac build config, so call electron-builder directly.
+        run: npm run build:renderer && npx electron-builder --mac dmg --publish never
 
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
+          set -euo pipefail
           shopt -s nullglob
           files=(dist/conn-*.dmg)
           if [ ${#files[@]} -eq 0 ]; then
@@ -62,8 +62,15 @@ jobs:
             ls -la dist || true
             exit 1
           fi
-          if [ ! -f dist/SHA256SUMS ]; then
-            echo "no SHA256SUMS in dist/" >&2
-            exit 1
-          fi
-          gh release upload "$RELEASE_TAG" "${files[@]}" dist/SHA256SUMS --clobber
+          # The release already has SHA256SUMS for the Linux and Windows
+          # installers. Keep those lines, replace any old .dmg lines, add ours.
+          mkdir -p sums
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern SHA256SUMS --dir sums --clobber || true
+          touch sums/SHA256SUMS
+          grep -v '\.dmg$' sums/SHA256SUMS > sums/merged || true
+          (cd dist && shasum -a 256 conn-*.dmg) >> sums/merged
+          mv sums/merged sums/SHA256SUMS
+          cat sums/SHA256SUMS
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            "${files[@]}" sums/SHA256SUMS --clobber
