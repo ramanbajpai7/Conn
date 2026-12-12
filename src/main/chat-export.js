@@ -6,6 +6,8 @@ const { plainText } = require('../shared/attachments');
 const { typedText } = require('../shared/handoff');
 const { splitInstructions } = require('../shared/teammate');
 const { splitTeamMessage } = require('../shared/team-message');
+const { splitAnswer } = require('../shared/action-tool');
+const { splitTask, splitReport } = require('../shared/work-tool');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
 const { memoryTool, LINE_TOOLS: MEMORY_LINE_TOOLS } = require('../shared/memory-tool');
 const { skillTool, savedOf, proposalOf } = require('../shared/skill-tool');
@@ -129,6 +131,25 @@ function toMarkdown({ title, project, messages, now = new Date(), instructionsIn
       if (team.team) {
         const who = team.team.terminal ? 'A terminal agent' : team.team.from;
         say(team.team.kind === 'reply' ? `Reply from ${who}` : `Message from ${who}`, nestMessage(team.text));
+        continue;
+      }
+      // These arrive as user messages in provider transcripts, but only the
+      // card answer is the person's. Keep the conversation, not the routing
+      // envelope or the instructions that delivered it to the agent.
+      const answer = splitAnswer(said);
+      const task = splitTask(said);
+      const report = splitReport(said);
+      const message = answer.answer ? {
+        who: 'You', title: answer.answer.title ? `Answer to: ${squash(answer.answer.title)}` : 'Answer', ...answer,
+      } : task.task ? {
+        who: `Task from ${squash(task.task.from) || 'a teammate'}`, title: squash(task.task.title), ...task,
+      } : report.report ? {
+        who: `Work back from ${squash(report.report.project) || 'a project'}`,
+        title: [squash(report.report.title), squash(report.report.state)].filter(Boolean).join(' · '), ...report,
+      } : null;
+      if (message) {
+        say(message.who, ...(message.title ? [`**${message.title}**`] : []), nestMessage(message.text));
+        if (message.rest) say('You', nestMessage(message.rest));
         continue;
       }
       if (said) say('You', nestMessage(said));
