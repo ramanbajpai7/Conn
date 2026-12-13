@@ -4,7 +4,9 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { randomBytes } = require('crypto');
 const { spawn } = require('child_process');
-const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
+const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy, COOKIE_MODES } = require('./browser');
+const chromeCookies = require('./chrome-cookies');
+const htmlServer = require('./html-server');
 const { abortAll: abortAllRecordings } = require('./recorder');
 const { Terminal } = require('./terminal');
 const launchConfig = require('./launch-config');
@@ -852,6 +854,11 @@ function attachBrowser() {
 // let go when the shell only asks about it. Detach brings it back by showing it.
 const PANE_READS = new Set(['state', 'console', 'network', 'still', 'bounds', 'normalize', 'detach', 'attach', 'openExternal']);
 
+const cookieMode = () => {
+  const m = settings.get('browser').cookieMode;
+  return COOKIE_MODES.includes(m) ? m : 'project';
+};
+
 // The preview one tab is showing, made on first use. Everything that can reach
 // a page goes through here, so a tool call from a chat in one folder can never
 // land on another folder's tab.
@@ -860,7 +867,7 @@ function paneOf(tab, { create = true, project = focused, chat = null } = {}) {
   if (held) return held.pane;
   if (!create || !tab || !win || win.isDestroyed()) return null;
 
-  const made = new BrowserPane(win, HOME_URL, { project, searchEngine: () => settings.get('browser').searchEngine });
+  const made = new BrowserPane(win, HOME_URL, { project, cookieMode: cookieMode(), searchEngine: () => settings.get('browser').searchEngine });
   made.on('state', (st) => {
     send('browser:state', { ...st, tab, project });
     if (tab === poppedTab && popout && !popout.isDestroyed()) popout.setTitle(popoutTitle(st));
@@ -5061,6 +5068,18 @@ function registerIpc() {
       const { searchEngine, searchSuggestions: on } = settings.get('browser');
       return on ? searchSuggestions(arg, searchEngine) : [];
     }
+    // The import dialog's reads: profile names and host names, no values and
+    // no keyring.
+    if (action === 'chromeProfiles') return process.platform === 'linux' ? chromeCookies.listProfiles() : [];
+    if (action === 'chromeSites') {
+      try { return { sites: chromeCookies.listSites(arg || {}) }; } catch (e) { return { error: e.message }; }
+    }
+    // Every open tab onto the store Keep cookies now names.
+    if (action === 'rehomeAll') {
+      const mode = cookieMode();
+      await Promise.all([...panes.values()].map((rec) => rec.pane.rehome(mode).catch(() => {})));
+      return { ok: true, mode };
+    }
     // No tab named means the one in the box, and failing that the focused
     // folder's, which is what a bare `conn go` from a shell means.
     const pane = tab
@@ -5076,6 +5095,25 @@ function registerIpc() {
       case 'reload': return pane.reload();
       case 'hardReload': return pane.hardReload();
       case 'clearData': return pane.clearData(arg);
+      // The person picked the profile and sites in the import dialog, which
+      // told them the keyring may be asked; that pick is the consent.
+      case 'importCookies':
+        try {
+          const { cookies, skipped, note } = await chromeCookies.readCookies(arg || {});
+          const res = await pane.importCookies(cookies);
+          return { ...res, skipped: skipped + res.failed, note };
+        } catch (e) { return { error: e.message }; }
+      case 'openHtml': {
+        const res = await dialog.showOpenDialog(popout && !popout.isDestroyed() ? popout : win, {
+          title: 'Open HTML file',
+          buttonLabel: 'Open',
+          properties: ['openFile'],
+          filters: [{ name: 'HTML', extensions: ['html', 'htm'] }, { name: 'All files', extensions: ['*'] }],
+        });
+        if (res.canceled || !res.filePaths[0]) return { canceled: true };
+        try { return await pane.navigate(await htmlServer.urlFor(res.filePaths[0])); }
+        catch (e) { return { error: e.message }; }
+      }
       case 'stop': return pane.stop();
       case 'allowCertificate':
         try { return await pane.allowCertificate(arg); }

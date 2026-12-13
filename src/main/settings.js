@@ -78,6 +78,9 @@ const DEFAULTS = {
     // Ask that engine for suggestions while you type in the address bar. Off
     // sends nothing anywhere; history and bookmarks still complete locally.
     searchSuggestions: true,
+    // Keep cookies: 'project' keeps one store per folder on disk, 'shared'
+    // one on disk for every folder, 'none' one per folder in memory only.
+    cookieMode: 'project',
   },
   startup: {
     reopenProject: true,
