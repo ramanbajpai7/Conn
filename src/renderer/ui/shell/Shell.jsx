@@ -234,6 +234,41 @@ function AddTab({ dir, teammate }) {
   );
 }
 
+/* An empty column lists what it can open, each with its chord, so the first
+   tab is one click rather than a hunt for the plus. Same kinds and order as
+   the plus; the kind's own command runs, as the toolbar's would. */
+function Launcher() {
+  useSyncExternalStore(subscribeTabs, getTabsVersion, getTabsVersion);
+  const dir = useFocusedDir();
+  const kinds = useKinds();
+  const { settings } = useSettings();
+  if (tabsOf(dir).length) return null;
+  const order = [...kinds.filter((k) => k === 'teammate' || k === 'computer'), ...MENU_ORDER.filter((k) => kinds.includes(k))];
+  return (
+    <div data-launcher className="grid min-h-0 flex-1 place-items-center p-6">
+      <div className="flex w-full max-w-64 flex-col gap-0.5">
+        {order.map((kind) => {
+          const { icon: Icon, label, command, bind, title } = VIEW_KINDS[kind];
+          const chord = bind ? formatChord(keyOf(settings?.keybindings, bind), { compact: true }) : '';
+          return (
+            <button
+              key={kind}
+              type="button"
+              data-launch={kind}
+              title={title}
+              onClick={() => runCommand(command)}
+              className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-fg-2 outline-none hover:bg-hover hover:text-fg focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:text-fg-3">
+              <Icon />
+              <span className="flex-1">{label}</span>
+              {chord && <kbd className="font-sans text-xs text-fg-3">{chord}</kbd>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const STRIP_BUTTON = 'flex-none text-fg-3 hover:bg-hover hover:text-fg';
 
 /* The strip along the top of the right column: a tab per preview, plus the file
@@ -326,11 +361,6 @@ function TabStrip() {
         </div>
 
         <AddTab dir={dir} teammate={teammate} />
-
-        {/* The column closes itself when the last tab goes, so an empty strip
-            means a chat that has never had one open. Say so, rather than
-            leaving a lone plus over a blank column. */}
-        {!tabs.length && <span className="truncate px-1 text-xs text-muted-foreground">Nothing open in this chat</span>}
 
         <span className="ml-auto" />
         {/* The column across the whole sheet and back, as the browser's own
@@ -532,6 +562,7 @@ export default function Shell() {
             <ResizablePanel id="right" panelRef={right} collapsible defaultSize="42" minSize={paneFloor}>
               <section id="right" data-full={full || undefined}>
                 <TabStrip />
+                <Launcher />
                 <TeammatePanel />
                 <BrowserView />
                 <FilesView />
