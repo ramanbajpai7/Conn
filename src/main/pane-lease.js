@@ -12,7 +12,7 @@
 // the tabs and changing which one you drive change no page either.
 const READS = new Set([
   'snapshot', 'find', 'text', 'html', 'screenshot', 'record', 'console', 'network', 'state', 'highlight', 'preview',
-  'tabs', 'tabSelect',
+  'tabs', 'tabSelect', 'previewList',
 ]);
 
 // Nobody holds the pane forever. An agent that took it and then went off to

@@ -7,7 +7,7 @@ import {
   ChevronRightIcon, ChevronsUpDownIcon, CircleAlertIcon, FilePenIcon, ListChecksIcon, ListIcon, ListOrderedIcon, FilePlusIcon, FolderSearchIcon,
   GlobeIcon, HighlighterIcon, HourglassIcon, InfoIcon, KeyboardIcon, LogsIcon, MonitorSmartphoneIcon,
   MousePointer2Icon, MousePointerClickIcon, MoveVerticalIcon, PanelRightIcon, RotateCwIcon, ScanTextIcon,
-  MoveIcon, SearchIcon, ShieldCheckIcon, ShieldXIcon, SparklesIcon, SquareIcon, SquarePlusIcon, SquareTerminalIcon, SquareXIcon,
+  MoveIcon, SearchIcon, ShieldCheckIcon, ShieldXIcon, SparklesIcon, SquareIcon, SquarePlusIcon, SquareTerminalIcon, SquareXIcon, ServerIcon, PlayIcon,
   TextCursorInputIcon, TextIcon, CodeIcon, UsersIcon, VideoIcon, WrenchIcon,
 } from 'lucide-react';
 
@@ -70,6 +70,8 @@ const ICONS = {
   browser_tab_new: SquarePlusIcon,
   browser_tab_select: ArrowRightLeftIcon,
   browser_tab_close: SquareXIcon,
+  browser_preview_list: ServerIcon,
+  browser_preview_start: PlayIcon,
   browser_batch: ListOrderedIcon,
   // An Agent call draws as its own container, but the tools for looking in on
   // one still land here.

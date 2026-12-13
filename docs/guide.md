@@ -34,6 +34,20 @@ The window draws its own frame. The menu and the window buttons share the top st
 the folder you are working in and one row of tabs for the preview and every shell you have open, so
 what is running is visible whether or not its pane is showing.
 
+**Dev servers.** A new preview tab lists the servers the project names in `.claude/launch.json`, the
+same file Claude Desktop reads. The ▶ button runs one in a terminal tab of its own (unless its port
+already answers), waits up to 60 seconds for the port, then opens it; ■ stops one Conn started. The
+link under the list opens the file, making an empty one first if there is none.
+
+```json
+{ "version": "0.0.1", "configurations": [
+  { "name": "app", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3100 } ] }
+```
+
+`url`, `cwd` (relative to the project) and `env` are optional; `PORT` is set to `port` unless `env`
+names it. The agent has the same list as `browser_preview_list` and starts one with
+`browser_preview_start {"name": "app"}`, which asks permission the way a navigate does.
+
 ## Install
 
 ```sh

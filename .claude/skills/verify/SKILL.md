@@ -107,6 +107,7 @@ The first `say`, `perm` or `invoke` has no chat to talk to, so it types `Hello` 
 | `console` | `{"level"?, "limit"?}` | The page's console messages. |
 | `network` | `{"limit"?}` | Failed requests since the last navigation. |
 | `preview` | `{"open"?: true}` | Shows or hides the browser pane. |
+| `previewList`, `previewStart` | `{}`, `{"name": "shop"}` | Lists the project's `.claude/launch.json` servers; starts one in a terminal tab, waits for its port and loads it. |
 | `tabs`, `tabNew`, `tabSelect`, `tabClose` | `{}`, `{"url"?}`, `{"tab": "<id from tabs>"}`, `{"tab"?}` | Lists, opens, drives and closes this chat's tabs. |
 
 Run these against the shop page, with the URL the terminal printed.

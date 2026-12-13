@@ -124,6 +124,16 @@ contextBridge.exposeInMainWorld('conn', {
     onUrl: on('term:url'),
   },
 
+  // Dev servers from a project's .claude/launch.json.
+  launch: {
+    list: (project) => ipcRenderer.invoke('launch:list', { project }),
+    start: (project, name) => ipcRenderer.invoke('launch:start', { project, name }),
+    stop: (project, name) => ipcRenderer.invoke('launch:stop', { project, name }),
+    ensure: (project) => ipcRenderer.invoke('launch:ensure', { project }),
+    onChanged: on('launch:changed'),
+    onOpen: on('launch:open'),
+  },
+
   // The chat box floating over a full-width page: where its view goes, in
   // window pixels (null hides it), moving the keyboard into it, and closing it.
   composer: {

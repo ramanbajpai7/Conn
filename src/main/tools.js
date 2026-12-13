@@ -36,6 +36,8 @@ const TOOLS = {
   tabNew: { args: '{ url? }', help: 'Open a tab in this chat and drive it from now on. Loads url when given.' },
   tabSelect: { args: '{ tab }', help: 'Drive one of this chat\'s tabs from now on. Ids come from tabs.' },
   tabClose: { args: '{ tab? }', help: 'Close one of this chat\'s tabs. Omit tab for the one you drive.' },
+  previewList: { args: '{}', help: 'The dev servers this project lists in .claude/launch.json: name, port, url and whether each is running.' },
+  previewStart: { args: '{ name }', help: 'Start a dev server from .claude/launch.json in a terminal tab (unless its port already answers), wait up to 60 s for it, then load its URL in your tab.' },
   batch: { args: '{ actions: [{ tool, ...args }] }', help: 'Run up to 15 of the tools above in order, each asked and run as if called alone. Stops at the first that fails or is refused.' },
 };
 
@@ -54,7 +56,17 @@ const SETTLES = new Set(['click', 'drag', 'fill', 'type', 'press', 'select']);
 // need a pane, so runTool must not go looking for one.
 const TAB_TOOLS = new Set(['tabs', 'tabNew', 'tabSelect', 'tabClose']);
 
+// Tools on the project's dev servers in .claude/launch.json. previewStart
+// ends on a page, through the navigate main runs for it.
+const LAUNCH_TOOLS = new Set(['previewList', 'previewStart']);
+
 async function runTool(name, a, ctx) {
+  if (LAUNCH_TOOLS.has(name)) {
+    if (!ctx.launch) throw new Error('no window');
+    if (name === 'previewList') return ctx.launch.list();
+    if (!a.name) throw new Error('name is required: one of the configurations browser_preview_list shows');
+    return ctx.launch.start(String(a.name));
+  }
   if (TAB_TOOLS.has(name)) {
     if (!ctx.tabs) throw new Error('no window');
     switch (name) {
@@ -103,4 +115,4 @@ async function runTool(name, a, ctx) {
   }
 }
 
-module.exports = { TOOLS, TAB_TOOLS, CAUSES, SETTLES, runTool };
+module.exports = { TOOLS, TAB_TOOLS, LAUNCH_TOOLS, CAUSES, SETTLES, runTool };

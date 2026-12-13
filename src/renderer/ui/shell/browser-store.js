@@ -164,6 +164,9 @@ function currentOf(dir) {
 // half-typed address survives a trip to another project.
 export const previews = () => [...ownerOf].map(([tab, dir]) => ({ tab, dir }));
 
+// The folder a preview tab belongs to, or the one in front when it has none yet.
+export const dirOfTab = (tab) => ownerOf.get(tab) || focusedDir;
+
 /* A tab that left the strip takes its native view with it, and a
    WebContentsView nobody disposes stays in the window with its debugger
    attached. Watching the store rather than waiting to be told means the close
