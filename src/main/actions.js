@@ -16,6 +16,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const A = require('../shared/action-tool');
+const { takeLock, releaseLock } = require('./file-lock');
 
 const KEEP = 500;
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
@@ -57,15 +58,18 @@ function createActions({ file, relay, emit = () => {}, now = Date.now, teammateO
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify({ actions: cards }, null, 1));
       fs.renameSync(tmp, file);
+      return true;
     } catch {
       try { fs.unlinkSync(tmp); } catch {}
+      return false;
     }
   }
 
   function changed(...list) {
     for (const c of list) if (c) touched.add(c.id);
-    save();
-    emit('changed', list.filter(Boolean).map((c) => ({ ...c })));
+    const saved = save();
+    if (saved) emit('changed', list.filter(Boolean).map((c) => ({ ...c })));
+    return saved;
   }
 
   /* Open cards past their week are marked expired as the store is read; the
@@ -141,22 +145,43 @@ function createActions({ file, relay, emit = () => {}, now = Date.now, teammateO
     /* The person answered, from whichever surface. Recorded first, then the
        answer goes to the window as a message into the card's chat. */
     async answer(id, { labels = [], other = '', dismissed = false, by = 'chat' } = {}) {
-      expire();
-      const c = byId(id);
-      if (!c) return { error: 'That card is gone.' };
-      if (c.state !== 'open') return { error: c.state === 'expired' ? 'That card expired.' : 'That card was already answered.' };
-      const allowed = new Set(c.options.map((o) => o.label));
-      const picked = dismissed ? [] : (Array.isArray(labels) ? labels : [labels]).filter((l) => allowed.has(l));
-      const wrote = dismissed || !c.other ? '' : String(other || '').trim().slice(0, A.LIMITS.other);
-      if (!dismissed && !picked.length && !wrote) return { error: 'Pick an option.' };
-      if (!dismissed && c.kind !== 'multi' && picked.length > 1) picked.length = 1;
-      Object.assign(c, {
-        state: dismissed ? 'dismissed' : 'answered',
-        answer: dismissed ? null : { labels: picked, other: wrote },
-        answeredAt: now(),
-        by: ['chat', 'home', 'phone'].includes(by) ? by : 'chat',
-      });
-      changed(c);
+      const lock = `${file}.lock`;
+      try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch {
+        return { error: 'Could not save that answer. Try again.' };
+      }
+      if (!takeLock(lock, { pid: process.pid })) return { error: 'Another window is saving an answer. Try again.' };
+      let c;
+      let picked;
+      let wrote;
+      try {
+        // Refresh and persist under one claim: a stale window cannot overwrite
+        // a decision made elsewhere between its last list read and this click.
+        cards = readCards(file, now());
+        expire();
+        c = byId(id);
+        if (!c) return { error: 'That card is gone.' };
+        if (c.state !== 'open') return { error: c.state === 'expired' ? 'That card expired.' : 'That card was already answered.' };
+        const allowed = new Set(c.options.map((o) => o.label));
+        picked = dismissed ? [] : (Array.isArray(labels) ? labels : [labels]).filter((l) => allowed.has(l));
+        wrote = dismissed || !c.other ? '' : String(other || '').trim().slice(0, A.LIMITS.other);
+        if (!dismissed && !picked.length && !wrote) return { error: 'Pick an option.' };
+        if (!dismissed && c.kind !== 'multi' && picked.length > 1) picked.length = 1;
+        const before = { ...c };
+        const wasTouched = touched.has(c.id);
+        Object.assign(c, {
+          state: dismissed ? 'dismissed' : 'answered',
+          answer: dismissed ? null : { labels: picked, other: wrote },
+          answeredAt: now(),
+          by: ['chat', 'home', 'phone'].includes(by) ? by : 'chat',
+        });
+        if (!changed(c)) {
+          Object.assign(c, before);
+          if (!wasTouched) touched.delete(c.id);
+          return { error: 'Could not save that answer. Try again.' };
+        }
+      } finally { releaseLock(lock); }
+      // Delivery can wait on another window. The saved terminal state keeps
+      // the decision once-only; the filesystem claim need not wait with it.
       const body = A.answerBody({ labels: picked, other: wrote, dismissed }, c.kind);
       const res = await relay.forward({
         to: { teammate: c.teammate, chat: c.chat, session: c.session },
