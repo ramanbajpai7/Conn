@@ -1,6 +1,7 @@
-/* A teammate chooses the model and mode its project work runs on, within what
-   the person set: a model the project's agent lists, and a mode no freer than
-   the one the work would run in anyway. Bypass is never the bot's to ask for. */
+/* A teammate chooses the agent, model and mode its project work runs on: an
+   installed agent, a model that agent lists, and any mode when the person
+   asked in their own message. Work a routine or another teammate set going
+   stays within the mode the person set for the project or teammate. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,7 +28,11 @@ const MODELS = [
 
 /* One teammate with three projects: one as the teammate runs, one the person
    set to Plan on Haiku, one the person moved to codex in Full bypass. */
-function setup({ chatMode = 'ask' } = {}) {
+const AGENTS = [
+  { id: 'claude', installed: true }, { id: 'codex', installed: true }, { id: 'cursor', installed: false },
+];
+
+function setup({ chatMode = 'ask', origin = null } = {}) {
   const sent = [];
   const mate = {
     id: 'tm_ada0001', name: 'Ada', provider: 'claude', model: 'opus', mode: 'ask',
@@ -45,12 +50,14 @@ function setup({ chatMode = 'ask' } = {}) {
     projectsOf: (m) => m.projects,
     modeOf: () => chatMode,
     models: () => MODELS,
-    labelOf: (id) => ({ claude: 'Claude', codex: 'Codex' }[id] || id),
+    labelOf: (id) => ({ claude: 'Claude', codex: 'Codex', cursor: 'Cursor' }[id] || id),
+    agents: () => AGENTS,
+    originOf: () => origin,
     isDir: () => true,
     relay: { forward: async (p) => { sent.push(p); n += 1; return { ok: true, chat: `chat-${n}`, session: `s-${n}` }; } },
   });
   const start = (args) => d.start({ chat: 'ada-chat', args: { task: 'Do the thing.', ...args } });
-  return { d, sent, start };
+  return { d, sent, start, mate };
 }
 
 await check('left out, the work runs as the person set it up', async () => {
@@ -108,25 +115,58 @@ await check('a lower mode is taken', async () => {
   assert.match(res.text, /plan mode/);
 });
 
-await check('a mode freer than the person set is refused', async () => {
-  const { sent, start } = setup();
-  const res = await start({ project: 'shop', mode: 'auto' });
-  assert.equal(res.isError, true);
-  assert.ok(W.isRefusal(res.text), res.text);
-  assert.match(res.text, /ask mode at most/);
-  assert.equal(sent.length, 0);
-  const docs = await start({ project: 'docs', mode: 'ask' });
-  assert.equal(docs.isError, true, 'docs is set to plan');
+await check('the person can ask for any mode, bypass included', async () => {
+  for (const [project, mode] of [['shop', 'auto'], ['shop', 'bypass'], ['docs', 'auto']]) {
+    const { sent, start } = setup();
+    const res = await start({ project, mode });
+    assert.ok(!res.isError, res.text);
+    assert.equal(sent[0]?.mode, mode);
+  }
 });
 
-await check('bypass is never the bot\'s to ask for, even where the project runs in it', async () => {
+await check('a routine or teammate stays within the mode the person set, never bypass', async () => {
+  for (const origin of [{ routine: 'r1' }, { request: 'q1', chain: 'c1', depth: 1 }]) {
+    const { sent, start } = setup({ origin });
+    const docs = await start({ project: 'docs', mode: 'ask' });
+    assert.equal(docs.isError, true, 'docs is set to plan');
+    assert.match(docs.text, /plan mode at most/);
+    const shop = await start({ project: 'shop', mode: 'bypass' });
+    assert.equal(shop.isError, true, 'shop and Ada are set to ask');
+    assert.match(shop.text, /ask mode at most/);
+    const lower = await start({ project: 'api', mode: 'auto' });
+    assert.ok(!lower.isError, lower.text);
+    assert.equal(sent[0]?.mode, 'auto', 'a bypass project can be lowered');
+  }
+});
+
+await check('with no mode set anywhere, a routine is capped at auto', async () => {
+  const { sent, start, mate } = setup({ origin: { routine: 'r1' } });
+  mate.mode = '';
+  assert.ok(!(await start({ project: 'shop', mode: 'auto' })).isError);
+  assert.equal((await start({ project: 'shop', mode: 'bypass' })).isError, true);
+  assert.equal(sent.length, 1);
+});
+
+await check('an installed agent runs the work, its model checked against that agent', async () => {
   const { sent, start } = setup();
-  const res = await start({ project: 'api', mode: 'bypass' });
-  assert.equal(res.isError, true);
-  assert.match(res.text, /mode is one of plan, ask, auto/);
-  const lower = await start({ project: 'api', mode: 'auto' });
-  assert.ok(!lower.isError, lower.text);
-  assert.equal(sent[0]?.mode, 'auto', 'a bypass project can be lowered');
+  const res = await start({ project: 'shop', agent: 'Codex', model: 'gpt-6.2', mode: 'auto' });
+  assert.ok(!res.isError, res.text);
+  assert.equal(sent[0].provider, 'codex');
+  assert.equal(sent[0].model, 'gpt-6.2');
+  assert.match(res.text, /Codex, GPT-6\.2, auto mode/);
+  const wrong = await start({ project: 'shop', agent: 'codex', model: 'sonnet' });
+  assert.equal(wrong.isError, true);
+  assert.match(wrong.text, /Codex has no model "sonnet"/);
+  const bare = await start({ project: 'shop', agent: 'codex' });
+  assert.ok(!bare.isError, bare.text);
+  assert.equal(sent[1].model, '', 'another agent starts on its own default, not opus');
+});
+
+await check('an agent that is unknown or not installed is refused', async () => {
+  const { sent, start } = setup();
+  assert.match((await start({ project: 'shop', agent: 'nope' })).text, /no agent "nope"\. Installed: claude, codex/);
+  assert.match((await start({ project: 'shop', agent: 'cursor' })).text, /Cursor is not installed/);
+  assert.equal(sent.length, 0);
 });
 
 await check('a follow-up keeps the model and mode its work started with', async () => {
@@ -142,11 +182,11 @@ await check('a follow-up keeps the model and mode its work started with', async 
   assert.equal(sent.length, 2);
 });
 
-await check('the tool offers model and mode, and bypass is not among the modes', () => {
+await check('the tool offers agent, model and every mode', () => {
   const z = require('zod');
   const shape = W.schema(W.START, z.z || z);
-  assert.ok(shape.model && shape.mode, 'start_project_work takes model and mode');
-  assert.deepEqual([...shape.mode.unwrap().options], ['plan', 'ask', 'auto']);
+  assert.ok(shape.agent && shape.model && shape.mode, 'start_project_work takes agent, model and mode');
+  assert.deepEqual([...shape.mode.unwrap().options], ['plan', 'ask', 'auto', 'bypass']);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

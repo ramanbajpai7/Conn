@@ -68,16 +68,31 @@ function titleOf(args) {
   return out || 'Project work';
 }
 
-/* The model and mode a piece of work runs on. `set` is what the person set
-   up: the project's own choice, else the teammate's. The bot may name a model
-   the project's agent lists, and a mode no freer than `set.mode`, so it can
-   keep a session to planning but never give one more room than the person
-   did. `runs` names the choice back to the bot when it made one. */
-function runOf({ args, set, provider, project, models, labelOf }) {
-  const run = { model: set.model, mode: set.mode, runs: [] };
+/* The agent, model and mode a piece of work runs on. `set` is what the person
+   set up: the project's own choice, else the teammate's. The bot may name any
+   installed agent and a model that agent lists. For the mode, work the person
+   asked for in their own message (`origin` 'person') may run in any mode the
+   person could pick in the composer themselves, bypass included: the bot is
+   passing on their instruction. Work a routine or another teammate set going
+   stays capped at `set.cap`, the mode the person set for the project or the
+   teammate (auto when they set none), and never bypass unless they set it.
+   `runs` names the choice back to the bot when it made one. */
+function runOf({ args, set, provider, project, models, labelOf, agents = () => [], origin = 'person' }) {
+  const run = { provider, model: set.model, mode: set.mode, runs: [] };
+  const wantAgent = typeof args.agent === 'string' ? args.agent.trim().toLowerCase() : '';
+  if (wantAgent && wantAgent !== provider) {
+    const all = agents();
+    const installed = all.filter((x) => x.installed).map((x) => x.id);
+    if (all.length && !all.some((x) => x.id === wantAgent)) return { error: W.REFUSE.agent(args.agent, installed) };
+    if (all.length && !installed.includes(wantAgent)) return { error: W.REFUSE.notInstalled(labelOf(wantAgent), installed) };
+    run.provider = wantAgent;
+    // The project's model belongs to its own agent; another starts on its default.
+    run.model = '';
+    run.runs.push(labelOf(wantAgent));
+  }
   const wantModel = typeof args.model === 'string' ? args.model.trim() : '';
   if (wantModel) {
-    const own = models().filter((m) => (m.provider || 'claude') === provider && m.value !== 'default');
+    const own = models().filter((m) => (m.provider || 'claude') === run.provider && m.value !== 'default');
     if (wantModel.toLowerCase() === 'default') {
       run.model = '';
       run.runs.push('its default model');
@@ -86,7 +101,7 @@ function runOf({ args, set, provider, project, models, labelOf }) {
       // An agent that lists nothing yet cannot be checked; its own CLI says
       // when the session starts whether it knows the name, as in hire.js.
       if (!hit && own.length) {
-        return { error: W.REFUSE.model(wantModel, labelOf(provider), own.map((m) => (m.displayName && m.displayName !== m.value ? `${m.value} (${m.displayName})` : m.value))) };
+        return { error: W.REFUSE.model(wantModel, labelOf(run.provider), own.map((m) => (m.displayName && m.displayName !== m.value ? `${m.value} (${m.displayName})` : m.value))) };
       }
       run.model = hit ? hit.value : wantModel;
       run.runs.push(hit?.displayName || run.model);
@@ -95,8 +110,10 @@ function runOf({ args, set, provider, project, models, labelOf }) {
   const wantMode = typeof args.mode === 'string' ? args.mode.trim().toLowerCase() : '';
   if (wantMode) {
     if (!W.WORK_MODES.includes(wantMode)) return { error: W.REFUSE.mode(args.mode) };
-    const most = Object.hasOwn(W.MODE_RANK, set.mode) ? set.mode : 'ask';
-    if (W.MODE_RANK[wantMode] > W.MODE_RANK[most]) return { error: W.REFUSE.modeAbove(wantMode, most, project.name) };
+    if (origin !== 'person') {
+      const most = Object.hasOwn(W.MODE_RANK, set.cap) ? set.cap : 'auto';
+      if (W.MODE_RANK[wantMode] > W.MODE_RANK[most]) return { error: W.REFUSE.modeAbove(wantMode, most, project.name, origin) };
+    }
     run.mode = wantMode;
     run.runs.push(`${wantMode} mode`);
   }
@@ -120,6 +137,8 @@ function createDelegations({
   projectsOf = (mate) => mate?.projects || [],
   // Every agent's models, each with its `provider`, and an agent's name.
   models = () => [], labelOf = (id) => id,
+  // Every agent Conn knows, each with `installed`, as create_teammate reads.
+  agents = () => [],
 } = {}) {
   let ledger = readLedger(file, now());
   const touched = new Set();
@@ -306,7 +325,7 @@ function createDelegations({
         if (!e || e.teammate !== mate.id) return refuse(W.REFUSE.unknownWork(workId));
         if (e.state === 'removed' || e.chatGone || !e.chat) return refuse(W.REFUSE.chatGone());
         // The session is already running on its model and in its mode.
-        if (args.model || args.mode) return refuse(W.REFUSE.setAtStart());
+        if (args.model || args.mode || args.agent) return refuse(W.REFUSE.setAtStart());
         const mine = projectsOf(mate);
         const project = W.matchProject(mine, e.project.name) || mine.find((p) => p.dir === e.project.dir);
         if (!project) return refuse(W.REFUSE.unknown(e.project.name, mine));
@@ -325,6 +344,8 @@ function createDelegations({
       if (!project) return refuse(W.REFUSE.unknown(name || '(none)', list));
       if (!isDir(project.dir)) return refuse(W.REFUSE.gone(project));
 
+      const o = originOf(chat) || {};
+      const origin = o.routine ? 'routine' : o.request ? 'teammate' : 'person';
       const provider = project.provider || mate.provider || 'claude';
       const run = runOf({
         args,
@@ -332,9 +353,12 @@ function createDelegations({
         project,
         models,
         labelOf,
+        agents,
+        origin,
         set: {
           model: project.model || (project.provider && project.provider !== mate.provider ? '' : mate.model || ''),
           mode: project.mode || modeOf(chat) || mate.mode || 'ask',
+          cap: project.mode || mate.mode || 'auto',
         },
       });
       if (run.error) return refuse(run.error);
@@ -346,7 +370,6 @@ function createDelegations({
         return refuse(W.REFUSE.hour(lim.perHour, frees ? hhmm(frees.at + HOUR) : ''));
       }
 
-      const o = originOf(chat) || {};
       const e = {
         id: newId(),
         at: t,
@@ -356,12 +379,12 @@ function createDelegations({
         chain: o.chain || null,
         depth: o.depth || 0,
         request: o.request || null,
-        origin: o.routine ? 'routine' : o.request ? 'teammate' : 'person',
+        origin,
         ...(o.routine && { run: o.routine }),
         project: { dir: project.dir, name: project.name },
         title: titleOf(args),
         task: task.slice(0, 200),
-        provider,
+        provider: run.provider,
         model: run.model,
         mode: run.mode,
         effort: project.effort || mate.effort || '',
