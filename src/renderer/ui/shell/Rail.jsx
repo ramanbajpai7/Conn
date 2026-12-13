@@ -562,6 +562,11 @@ function Row({ chat, current, onDelete, onRename, mixed = false }) {
             className={cn(
               'h-8 gap-2 rounded-lg py-0 pl-2.5 font-normal text-fg data-[active=true]:bg-hover data-[active=true]:font-normal',
               ROW_END,
+              // While the actions show, the row gives them their width so the
+              // title truncates before them instead of running under them.
+              saved
+                ? 'group-hover/menu-item:pr-[80px]! group-focus-within/menu-item:pr-[80px]!'
+                : 'group-hover/menu-item:pr-[56px]! group-focus-within/menu-item:pr-[56px]!',
             )}
             onClick={() => window.connChat?.open(chat)}>
             {by ? (
@@ -579,7 +584,7 @@ function Row({ chat, current, onDelete, onRename, mixed = false }) {
                 variant="secondary"
                 title={live ? activity.line : undefined}
                 className={cn(
-                  'h-[18px] shrink-0 gap-1 rounded-full px-1.5 py-0 text-[10.5px] font-normal transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0',
+                  'h-[18px] shrink-0 gap-1 rounded-full px-1.5 py-0 text-[10.5px] font-normal group-focus-within/menu-item:hidden group-hover/menu-item:hidden',
                   chip.tone === 'wait' ? 'bg-needs/15 text-needs' : 'bg-working/12 text-working',
                 )}>
                 {chip.tone === 'busy' && <span data-slot="working-ring" aria-hidden className="size-1.5 rounded-full bg-working motion-safe:animate-pulse" />}
@@ -588,9 +593,6 @@ function Row({ chat, current, onDelete, onRename, mixed = false }) {
             )}
             {!chip && <StatusMark state={state} done={done} />}
           </SidebarMenuButton>
-          <div
-            aria-hidden
-            className="pointer-events-none absolute top-1 right-0 h-6 w-28 rounded-r-lg bg-gradient-to-l from-sidebar-accent from-55% to-transparent opacity-0 transition-opacity group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100" />
           <SidebarMenuAction
             showOnHover
             className={cn(saved ? 'right-14' : 'right-7', ACTION_TOP)}
