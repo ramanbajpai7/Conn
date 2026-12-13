@@ -295,7 +295,7 @@ export function ToolStrip({ items, children }) {
 
 // The picture a browser run ended on, drawn where it can be seen without a
 // click, and opened full size inside the app on one.
-export function ShownShot({ block }) {
+export function ShownShot({ block, className }) {
   const [big, setBig] = useState(false);
   return (
     <>
@@ -304,7 +304,7 @@ export function ShownShot({ block }) {
         data-slot="browser-shot"
         title="Open full size"
         onClick={() => setBig(true)}
-        className="mt-1 mb-1.5 ml-[26px] block max-w-[min(470px,calc(100%-26px))] cursor-zoom-in overflow-hidden rounded-[10px] border">
+        className={cn('mt-1 mb-1.5 ml-[26px] block max-w-[min(470px,calc(100%-26px))] cursor-zoom-in overflow-hidden rounded-[10px] border', className)}>
         <img alt="screenshot" loading="lazy" src={imageSrc(block)} className="block w-full" />
       </button>
       <Dialog open={big} onOpenChange={setBig}>

@@ -31,6 +31,21 @@ assert.deepEqual(s.thumbs.map((x) => x.path), ['/a.png']);
 s = browserShots([a, shot('/e.png', { state: 'input-available', output: undefined })]);
 assert.equal(s.shown, null, 'a shot still being taken is not drawn large');
 
+// The shape a live Claude turn hands the renderer: main (lighten) swaps the
+// base64 for the PNG path read from Conn's own note; a replayed transcript
+// still has the bytes.
+const live = call('screenshot', { name: 'mcp__preview__browser_screenshot', output: [
+  { type: 'text', text: '457x808 sent, 457x808 saved to /tmp/conn-shots-1000/shot-1.png' },
+  { type: 'image', path: '/tmp/conn-shots-1000/shot-1.png' },
+] });
+const replayed = call('screenshot', { name: 'mcp__preview__browser_screenshot', output: [
+  { type: 'text', text: '457x808 sent, 457x808 saved to /tmp/x.png' },
+  { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/' } },
+] });
+s = browserShots([call('navigate', { name: 'mcp__preview__browser_navigate' }), replayed, live]);
+assert.equal(s.shown.path, '/tmp/conn-shots-1000/shot-1.png');
+assert.equal(s.thumbs[0].source.data, '/9j/');
+
 // Browser calls run apart from other calls.
 const shape = runs([call('click'), call('screenshot'), { id: 'r', kind: 'tool', name: 'Read', input: {}, state: 'output-available' }])
   .map((g) => ({ n: g.run.length, browser: g.browser }));
