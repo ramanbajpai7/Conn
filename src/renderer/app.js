@@ -738,7 +738,7 @@ function newPreview() {
 /* Put the column away and leave the strip alone. A tab is a page you were
    reading or a tree you expanded four folders deep, and none of that should go
    because you wanted the chat wider for a minute. Closing a tab is the tab's
-   own business, and the store shuts the column itself when the last one goes,
+   own business, and the last one going leaves the column on its launcher,
    so the two never have to be done together. */
 function hideRight() {
   if (!state.rightOpen) return;
@@ -973,10 +973,14 @@ export function runCommand(name, arg) {
     case 'hideRight': return hideRight();
     // The chat header's panel toggle: put the column away, or bring it back on
     // the tab it had. A chat that has never had one opens on the teammate's
-    // Profile when it is a teammate's (whose column it is), else a preview.
+    // Profile when it is a teammate's (whose column it is), else on the
+    // column's launcher, which lists what it can open.
     case 'sidePanel':
       if (state.rightOpen) return hideRight();
-      return showRight(activeKind(state.focused) || (teammateById(teammatesState().active) ? 'teammate' : 'browser'));
+      if (activeKind(state.focused)) return showRight(activeKind(state.focused));
+      if (teammateById(teammatesState().active)) return showRight('teammate');
+      setLayout({ rightOpen: true });
+      return syncRight();
     case 'newChatNoFolder': return window.conn.project.info().then((i) => window.connChat?.newChat(i.chats));
     case 'exportChat': return window.connChat?.exportChat?.();
     case 'copyLastReply': return window.connChat?.copyLastReply?.();

@@ -165,10 +165,12 @@ function useBrowser(tab) {
 
 // Tooltips open away from the pane, which is a native view they would land
 // under. The bars sit above it and the drawer below.
+// The label is the button's name too: these buttons are icons alone, and a
+// screen reader or the verify driver finds a button by its name.
 function Tip({ label, side = 'top', children }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipTrigger asChild aria-label={label}>{children}</TooltipTrigger>
       <TooltipContent side={side}>{label}</TooltipContent>
     </Tooltip>
   );

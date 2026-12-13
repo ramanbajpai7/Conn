@@ -1222,8 +1222,21 @@ export function Items({ items, agent, from = 0, fold = false, who = null, view =
   return <DeveloperItems items={items} agent={agent} from={from} fold={fold} who={who} />;
 }
 
+/* A call you denied never ran, so its row would only say "denied" inside a
+   folded group. It draws as the denied card instead, in the row's place and
+   outside any run (a perm item never folds). A batch keeps its row: its other
+   steps did run. */
+function deniedAsCards({ marks, rest }) {
+  const swap = new Map([...marks].filter(([, p]) => p.decided === 'deny' && !p.batch));
+  if (!swap.size) return { marks, rest };
+  return {
+    marks: new Map([...marks].filter(([id]) => !swap.has(id))),
+    rest: rest.map((it) => swap.get(it.id) || it),
+  };
+}
+
 function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
-  const { marks, rest: drawn } = useMemo(() => attachPerms(items), [items]);
+  const { marks, rest: drawn } = useMemo(() => deniedAsCards(attachPerms(items)), [items]);
   // remember and update_memory draw no rows: the Memory line after the turn
   // stands for them (see memoryTurns).
   const { rest, memTurns, ids: allIds } = useMemo(() => memoryTurns(drawn), [drawn]);
@@ -2648,10 +2661,11 @@ function Item({ item, agent, mark, calls, who }) {
           </div>
         );
       }
-      const verb = item.decided === 'deny' ? 'Denied' : item.decided === 'always' ? 'Always allowed' : 'Allowed';
       const what = toolSummary(label, item.input);
+      if (item.decided === 'deny') return <DeniedCard label={label} what={what} input={item.input} />;
+      const verb = item.decided === 'always' ? 'Always allowed' : 'Allowed';
       return (
-        <MetaLine data-perm-decided={item.decided} className={item.decided === 'deny' ? 'text-failed/80' : undefined}>
+        <MetaLine data-perm-decided={item.decided}>
           {verb}{' '}<span className="font-mono text-fg-2">{toolName(label)}</span>
           {what && <>{' '}<span className="truncate font-mono">{what}</span></>}
         </MetaLine>
@@ -2728,6 +2742,31 @@ function Item({ item, agent, mark, calls, who }) {
   return (
     <div className={cn('font-mono text-[11px]', item.error ? 'text-destructive' : 'text-fg-3')}>
       {item.text}
+    </div>
+  );
+}
+
+/* A call you refused stays readable: what it would have run, whole, with a
+   way to copy it, and who stopped it. Only a card you answered lands here, so
+   the refusal is always yours; a mode or hook refusal comes back as the
+   call's own failed result. */
+function DeniedCard({ label, what, input }) {
+  const body = typeof input?.command === 'string' ? input.command : JSON.stringify(input ?? {}, null, 2);
+  const reason = 'Denied by you';
+  return (
+    <div data-perm-decided="deny" className="flex max-w-xl flex-col rounded-[10px] border border-line text-[13px]">
+      <div className="flex min-w-0 items-center gap-2 px-3 pt-2 pb-1.5">
+        <span className="font-mono text-fg-2">{toolName(label)}</span>
+        {what && <span className="truncate text-fg-3">{what}</span>}
+      </div>
+      <div className="relative mx-3 rounded-md bg-raised">
+        <pre className="max-h-48 overflow-auto px-2.5 py-2 pr-8 font-mono text-xs text-fg-2 whitespace-pre-wrap break-all">{body}</pre>
+        <CopyButton text={body} label="Copy command" className="absolute top-1 right-1" />
+      </div>
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-failed/80">
+        {reason}
+        <CopyButton text={reason} label="Copy reason" />
+      </div>
     </div>
   );
 }
