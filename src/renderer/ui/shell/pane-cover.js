@@ -94,6 +94,10 @@ export async function coverPane(rect) {
     || rect.right < r.left || rect.left > r.right
     || rect.bottom < r.top || rect.top > r.bottom;
   if (clear) return uncoverPane();
+  // No live page means the slot shows this document's own new-tab or error
+  // screen, which a popup already draws over. A photograph of the hidden
+  // guest (about:blank, white) would bleach it.
+  if (!guestWanted()) return uncoverPane();
   if (still || pending) return;
 
   pending = true;
@@ -236,7 +240,7 @@ export function watchPaneOverlays() {
     if (!(t instanceof Element) || t.closest('#paneslot')) return;
     const slot = document.querySelector('#paneslot');
     if (!slot || slot.getBoundingClientRect().width < 1) return;
-    if (t.closest(`${TRIGGERS}, button, [role="button"], [role="menuitem"]`)) warmPane();
+    if (guestWanted() && t.closest(`${TRIGGERS}, button, [role="button"], [role="menuitem"]`)) warmPane();
   };
   document.addEventListener('pointerdown', onPointerDown, true);
   return () => {
