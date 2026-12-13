@@ -30,9 +30,17 @@ export function uncoverPane() {
   // Only bring the guest back when the Stage is showing a live page. Empty and
   // error states own the hole, and uncovering a menu must not put about:blank
   // on top of them again.
-  window.conn.browser.setVisible(guestWanted());
-  requestAnimationFrame(() => going.remove());
+  const back = guestWanted();
+  window.conn.browser.setVisible(back);
+  // The view comes back over the picture, but its first frame after being
+  // hidden can land a frame or two later. The picture sits under it until then,
+  // so taking it down a little late shows nothing, and taking it down early
+  // shows the empty slot for a frame.
+  if (back) setTimeout(() => going.remove(), 120);
+  else requestAnimationFrame(() => going.remove());
 }
+
+const twoFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
 /* The photograph, taken early.
 
@@ -117,6 +125,11 @@ export async function coverPane(rect) {
 
     still = img;
     slot.appendChild(img);
+    // Hiding the view is immediate on the main side, but the picture only
+    // reaches the screen with this document's next frame. Hide once it has
+    // painted, or the slot shows empty for a frame in between.
+    await twoFrames();
+    if (still !== img) return;
     window.conn.browser.setVisible(false);
   } finally {
     if (mine === token) pending = false;

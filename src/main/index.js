@@ -1876,6 +1876,7 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
   const l = leaseFor(tab);
   const busy = await l.acquire(tool, actor);
   if (busy) throw new Error(busy);
+  const held = new Set();
   try {
     // Reveal a main thread's tab in its own panel. A background chat's panel
     // waits there until the person selects it; it cannot take the window.
@@ -1886,14 +1887,21 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
     // The pane is the one leased above, resolved once. Resolving again after
     // the wait could land on a tab this call never leased.
     const since = Date.now();
+    // Each pane this call touches stays unthrottled while the call runs (and a
+    // grace after), so waits and timers on a hidden tab run at full speed.
     const result = await runTool(tool, args, {
-      getPane: () => panes.get(tab)?.pane || null,
+      getPane: () => {
+        const p = panes.get(tab)?.pane || null;
+        if (p && !held.has(p)) { held.add(p); p.hold(); }
+        return p;
+      },
       showPreview: (show) => showPreview(show, cwd, actor.chat, tab),
     });
     if (!report) return result;
     const pane = panes.get(tab)?.pane;
     return { result, caused: pane && CAUSES.has(tool) ? await pane.caused(since) : null };
   } finally {
+    for (const p of held) p.release();
     l.done(tool, actor);
   }
 }

@@ -89,6 +89,10 @@ const MAX_INFLIGHT = 500;
 const MAX_SHOTS = 60;
 // How long an action's result waits on the requests it started.
 const SETTLE_MS = 1000;
+// How long an agent's hold keeps a hidden tab unthrottled after its last call.
+const HOLD_GRACE_MS = 15000;
+// How long routine page events wait to share one state message.
+const PUSH_MS = 32;
 // A page's handlers have run by the time an action returns, but what they set
 // off can start a frame later: a framework's effect runs after its render.
 // Measured in the pane, a request a fill starts itself reaches main within
@@ -136,6 +140,10 @@ class BrowserPane extends EventEmitter {
     this.visible = false;           // born parked; the window says when it is in the box
     this.box = { x: 4000, y: 40, width: 900, height: 760 }; // where the window wants the view
     this.borrowed = false;          // #awake has the view; the window's moves wait for it
+    this.holds = 0;                 // agent tool calls in flight on this tab
+    this.heldUntil = 0;             // and a grace after the last, so a turn's next call finds timers running
+    this.throttled = true;
+    this.retuneTimer = null;
     this.favicon = '';
     this.shotDir = ensurePrivateDir('conn-shots');
     this.#pruneShots();
@@ -148,7 +156,7 @@ class BrowserPane extends EventEmitter {
       // draws, and hiding it to nudge it stops the frames.
       nudge: () => { if (!this.visible) { this.view.setVisible(true); this.view.setVisible(false); } },
       ended: (result) => this.emit('recorded', result),
-      changed: () => { if (!this.wc.isDestroyed()) this.emit('state', this.state()); },
+      changed: () => { if (!this.wc.isDestroyed()) { this.#retune(); this.emit('state', this.state()); } },
     });
 
     this.view = new WebContentsView({
@@ -157,7 +165,9 @@ class BrowserPane extends EventEmitter {
     this.view.setBorderRadius(10); // matches #paneslot's corners
     this.wc = this.view.webContents;
     disguiseGoogleSignInPage(this.wc, () => this.emulation?.userAgent);
-    this.wc.setBackgroundThrottling(false); // it runs parked offscreen when the pane is closed
+    // Born parked and idle, so throttled like any hidden tab: #retune lifts it
+    // while the tab is on screen, driven by an agent, or recording.
+    this.wc.setBackgroundThrottling(true);
     win.contentView.addChildView(this.view);
     // Parked offscreen at a real size: the renderer refines this once it has
     // measured, but the page always has a viewport to lay out in.
@@ -170,7 +180,17 @@ class BrowserPane extends EventEmitter {
 
   #wireEvents() {
     const wc = this.wc;
-    const push = () => this.emit('state', this.state());
+    // A load fires start, navigate, title, favicon, dom-ready and finish within
+    // a few ms, and an SPA fires in-page navigations in bursts. Each was a full
+    // state over IPC and a re-render of the bar, so they share one send a frame
+    // or two later, read when it goes so it is the latest.
+    const push = () => {
+      if (this.pushTimer) return;
+      this.pushTimer = setTimeout(() => {
+        this.pushTimer = null;
+        if (!wc.isDestroyed()) this.emit('state', this.state());
+      }, PUSH_MS);
+    };
 
     wc.on('did-start-loading', push);
     wc.on('did-stop-loading', push);
@@ -329,15 +349,55 @@ class BrowserPane extends EventEmitter {
     if (this.viewport) this.#emulate().catch(() => {});
   }
 
+  // Any state that goes out is a whole snapshot, so it answers a push still
+  // waiting: an error card must not be followed by an older-looking state.
+  emit(event, ...args) {
+    if (event === 'state' && this.pushTimer) { clearTimeout(this.pushTimer); this.pushTimer = null; }
+    return super.emit(event, ...args);
+  }
+
   setVisible(v) {
     this.visible = v;
     if (!this.borrowed) this.view.setVisible(v);
+    this.#retune();
+  }
+
+  /* A hidden tab is throttled like a background tab in any browser: timers
+     slow to once a second and rAF stops. That is only wrong while something
+     needs the page live: the person looking at it, an agent driving it (its
+     waits and timers must run at speed), or a screencast. An agent's calls
+     come a model round trip apart, so a hold lingers HOLD_GRACE_MS after the
+     last call ends rather than dropping between two steps of one task. */
+  hold() {
+    this.holds += 1;
+    this.#retune();
+  }
+
+  release() {
+    this.holds = Math.max(0, this.holds - 1);
+    this.heldUntil = Date.now() + HOLD_GRACE_MS;
+    this.#retune();
+  }
+
+  #retune() {
+    if (this.wc.isDestroyed()) return;
+    clearTimeout(this.retuneTimer);
+    this.retuneTimer = null;
+    const grace = this.heldUntil - Date.now();
+    const live = this.visible || this.holds > 0 || grace > 0 || this.recorder.recording;
+    if (this.throttled === live) {
+      this.throttled = !live;
+      try { this.wc.setBackgroundThrottling(!live); } catch {}
+    }
+    if (!this.visible && !this.holds && grace > 0) this.retuneTimer = setTimeout(() => this.#retune(), grace + 50);
   }
 
   // The project this pane belonged to has closed. A WebContentsView left in the
   // window keeps a renderer process alive and holds the debugger open, and
   // neither of those has anything left to show, so both go.
   dispose() {
+    clearTimeout(this.retuneTimer);
+    clearTimeout(this.pushTimer);
     this.recorder.end('closed');
     try { if (this.debuggerAttached) this.wc.debugger.detach(); } catch {}
     this.debuggerAttached = false;
