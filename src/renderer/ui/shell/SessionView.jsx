@@ -8,14 +8,14 @@
 
    Buttons say what they do with `title` rather than a Tooltip, for the reason
    ChangesView gives: the preview is a native view over this document. */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Component, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   BookOpenIcon, BrainIcon, ChevronRightIcon, FileIcon, FilePenIcon, FolderIcon, GitBranchIcon, GitForkIcon, LaptopIcon, MonitorIcon,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { changedFiles } from '@/lib/overview';
-import { compact, money, totals } from '@/lib/usage';
+import { compact, money } from '@/lib/usage';
 import { useTick } from '@/lib/clock';
 import { useProject, shortPath } from '../useProject';
 import { runCommand } from '../../app.js';
@@ -189,9 +189,10 @@ function Usage({ agent }) {
   useTick(agent.busy);
   const id = agent.provider || 'claude';
   const { session, weekly } = metersOf(plans[id]);
-  const t = totals(agent.usage);
-  const tokens = t.input + t.output + t.cacheRead + t.cacheWrite;
-  const asked = t.input + t.cacheRead;
+  // useAgent hands out its usage already totalled.
+  const t = agent.usage || {};
+  const tokens = (t.input || 0) + (t.output || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0);
+  const asked = (t.input || 0) + (t.cacheRead || 0);
   const ms = activeMs(agent);
   const cost = t.unpriced || !tokens ? DASH : money(t.cost) + (t.estimated ? ' est.' : '');
 
@@ -251,7 +252,23 @@ function Outputs({ agent, mine }) {
 
 // -------------------------------------------------------------------- view
 
+// A fault in this tab says so in the tab. Without this it unmounted the root
+// and left the whole window black.
+class Contained extends Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error) { console.error('Session tab:', error); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return <div id="session-view" className="p-4 text-[13px] text-destructive">The Session tab hit an error: {String(this.state.error.message || this.state.error)}</div>;
+  }
+}
+
 export default function SessionView() {
+  return <Contained><SessionBody /></Contained>;
+}
+
+function SessionBody() {
   const { rightOpen } = useLayout();
   const top = useSyncExternalStore(subscribeTop, onTop, onTop);
   useSyncExternalStore(subscribeAgents, getAgentsVersion, getAgentsVersion);
