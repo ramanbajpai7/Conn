@@ -12,11 +12,11 @@ const LABEL = { claude: 'Claude', codex: 'Codex' };
 
 // Claude names its windows five_hour and seven_day; Codex says primary and
 // secondary and labels them by length.
-const isSession = (w) => w.id === 'five_hour' || (w.id === 'primary' && /hour/i.test(w.label));
+export const isSession = (w) => w.id === 'five_hour' || (w.id === 'primary' && /hour/i.test(w.label));
 const isWeekly = (w) => w.id === 'seven_day' || (w.id === 'secondary' && /week|day/i.test(w.label)) || (w.id === 'primary' && /week/i.test(w.label));
 
 // A window whose reset has passed has nothing spent in it yet.
-const used = (w) => {
+export const used = (w) => {
   if (!w) return null;
   if (w.resetsAt && Date.parse(w.resetsAt) <= Date.now()) return 0;
   return Math.max(0, Math.min(100, Number(w.usedPercent) || 0));

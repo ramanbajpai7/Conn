@@ -154,7 +154,9 @@ function prs(items) {
 
 // -------------------------------------------------------------------- files
 
-function files(items, facts) {
+// Every file the chat changed inside its folder, newest first. The Session
+// tab lists them all; the overview shows the first few.
+export function changedFiles(items, project) {
   // Re-setting a path moves it to the end, so the map ends newest-touched last.
   const touched = new Map();
   for (const turn of turnEdits(items)) {
@@ -166,10 +168,14 @@ function files(items, facts) {
   }
   // A file outside the project, such as an agent's own notes, is not part of
   // the work this panel describes.
-  const all = [...touched.values()].reverse()
-    .map((f) => ({ ...f, rel: resolveFile(f.path, facts.project) }))
+  return [...touched.values()].reverse()
+    .map((f) => ({ ...f, rel: resolveFile(f.path, project) }))
     .filter((f) => f.rel)
     .map((f) => ({ ...f, name: f.rel.split('/').pop(), dir: f.rel.split('/').slice(0, -1).join('/') }));
+}
+
+function files(items, facts) {
+  const all = changedFiles(items, facts.project);
   if (!all.length) return null;
   return { kind: 'files', files: all.slice(0, FILES_SHOWN), total: all.length };
 }

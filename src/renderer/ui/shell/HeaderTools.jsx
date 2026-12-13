@@ -13,6 +13,7 @@ import {
   CodeXmlIcon,
   CopyIcon,
   FolderOpenIcon,
+  GaugeIcon,
   MousePointer2Icon,
   PanelLeftIcon,
   PanelRightIcon,
@@ -44,6 +45,7 @@ import {
 import { getVersion, layout, subscribe } from './layout-store';
 import { warmPane, syncPaneCover } from './pane-cover';
 import Rail from './Rail';
+import { activeKind, getTabsVersion, subscribeTabs } from './tabs-store';
 import { formatChord, keyOf } from '@/lib/keys';
 import { useSettings } from '../useSettings';
 
@@ -428,6 +430,29 @@ export function PanelToggle() {
       data-tour="side-panel-toggle"
       onClick={() => runCommand('sidePanel')}>
       <PanelRightIcon />
+    </Button>
+  );
+}
+
+/* Opens the Session tab beside the chat, or puts the column away when that
+   tab is the one showing, as the other column buttons do. */
+export function SessionToggle() {
+  const { rightOpen } = useLayout();
+  useSyncExternalStore(subscribeTabs, getTabsVersion, getTabsVersion);
+  useSyncExternalStore(onProject, () => project.focused, () => project.focused);
+  const on = rightOpen && activeKind(project.focused || project.dir) === 'session';
+  const title = on ? 'Hide session details' : 'Session details';
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className={ICON_BUTTON}
+      title={title}
+      aria-label={title}
+      aria-pressed={on}
+      data-slot="session-toggle"
+      onClick={() => runCommand('session')}>
+      <GaugeIcon />
     </Button>
   );
 }

@@ -809,6 +809,7 @@ const toggleChanges = () => toggleRight('changes');
 const toggleAgents = () => toggleRight('agents');
 const toggleCanvas = () => toggleRight('canvas');
 const toggleWorktrees = () => toggleRight('worktrees');
+const toggleSession = () => toggleRight('session');
 const toggleScreen = () => toggleRight('computer');
 const toggleTeammate = () => toggleRight('teammate');
 
@@ -925,6 +926,10 @@ export function runCommand(name, arg) {
       if (arg === true) return showRight('worktrees');
       if (arg === false) return hideRight();
       return toggleWorktrees();
+    case 'session':
+      if (arg === true) return showRight('session');
+      if (arg === false) return hideRight();
+      return toggleSession();
     case 'screen':
       if (arg === true) return showRight('computer');
       if (arg === false) return hideRight();

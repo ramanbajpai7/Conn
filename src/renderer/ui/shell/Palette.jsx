@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookmarkIcon, CalendarClockIcon, ClipboardIcon, CopyIcon, DownloadIcon, FileDownIcon, FileIcon, FolderIcon, FolderPlusIcon, FolderTreeIcon,
-  GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, HouseIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
+  GaugeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, InfoIcon, HouseIcon, LayoutDashboardIcon, MaximizeIcon, WorkflowIcon, MessageSquareIcon, PaletteIcon,
   MessageSquareOffIcon, PauseIcon, PlusIcon, RepeatIcon, RotateCwIcon, SettingsIcon, SquarePenIcon, SquareTerminalIcon, SunMoonIcon, TerminalIcon, ZapIcon,
   SparklesIcon,
   SignpostIcon,
@@ -61,6 +61,7 @@ const COMMANDS = [
   { name: 'connSkills', label: 'Open Conn skills', icon: ZapIcon },
   { name: 'newSkill', label: 'New skill', icon: ZapIcon },
   { name: 'worktrees', label: 'Worktrees', icon: GitForkIcon },
+  { name: 'session', label: 'Session details', icon: GaugeIcon },
   { name: 'terminal', bind: 'terminal', label: 'Terminal', icon: TerminalIcon },
   { name: 'drawer', bind: 'drawer', label: 'Console and network', icon: SquareTerminalIcon },
   { name: 'previewFull', bind: 'previewFull', label: 'Right pane at full width', icon: MaximizeIcon },

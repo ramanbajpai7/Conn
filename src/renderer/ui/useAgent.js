@@ -869,6 +869,8 @@ export function useAgent() {
               ended: true,
               error: !!failed,
               text: turnError ? turnError.message : failed ? `turn ended: ${msg.subtype} ${secs}` : `done in ${secs}`,
+              // The Session tab adds these up into the chat's active time.
+              ms: msg.duration_ms || 0,
               ...(turnError && { turnError }),
             }],
           };
