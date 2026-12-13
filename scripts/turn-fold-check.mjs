@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import './renderer-esm.mjs';
 
 const {
-  activityLine, foldable, turnFolds, daySeparators, dayLabel, doingNow, failedIn, lastReply, plain, sentTo,
+  activityLine, blockedIn, deniedIn, foldable, turnFolds, daySeparators, dayLabel, doingNow, failedIn, lastReply, plain, sentTo,
 } = await import('../src/renderer/ui/lib/turn-fold.js');
 
 const tool = (id, name, extra) => ({ id, kind: 'tool', name, input: { file_path: `/src/${id}.js` }, state: 'output-available', ...extra });
@@ -131,6 +131,22 @@ check('each message knows the agent it went to, subagent steps counted', () => {
   const top = items.filter((it) => !it.parent);
   assert.notEqual(segments.findLast((x) => x.from <= top.findIndex((it) => it.id === 'u2')).provider, 'copilot', 'the old top-level count got this wrong');
   assert.equal(sentTo(items, []), null, 'a chat that never switched needs no map');
+});
+
+check('a denied call folds and the line says so; a waiting card never folds', () => {
+  const denied = { id: 'd', kind: 'perm', tool: 'Bash', forId: 'x', decided: 'deny', input: { command: 'rm -rf /' } };
+  const waiting = { id: 'w', kind: 'perm', tool: 'Bash', forId: 'y' };
+  assert.equal(foldable(denied), true, 'a refused call folds with the turn');
+  assert.equal(foldable(waiting), false, 'a card waiting on the person');
+  assert.equal(foldable({ ...denied, decided: 'allow' }), false, 'an allowed answer is a mark, not a row');
+  const items = [user('u1'), tool('a', 'Bash', { input: { command: 'ls' } }), denied, tool('y', 'Bash', { state: 'input-available' }), waiting];
+  const { turns } = turnFolds(items, { busy: true });
+  const t = turns.get('u1');
+  assert.deepEqual([...t.ids], ['a', 'd'], 'the denied call is in the fold; the asked call and its card are not');
+  assert.equal(deniedIn(t.items), 1);
+  assert.equal(activityLine(t.items), 'Ran 1 command', 'a refused call did not run, so it is not counted');
+  assert.equal(blockedIn(items), true);
+  assert.equal(blockedIn(t.items), false);
 });
 
 console.log(`\n${passed} passed, 0 failed`);

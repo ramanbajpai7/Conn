@@ -27,6 +27,9 @@ export function foldable(item) {
   if (!item || item.parent) return false;
   if (item.kind === 'reasoning') return true;
   if (item.kind === 'agent') return item.status !== 'running' && !item.waiting;
+  // A call you denied never ran. It folds with the rest, and the line says
+  // "Denied" so the refusal is never hidden; open, it is the denied card.
+  if (item.kind === 'perm') return item.decided === 'deny';
   if (item.kind !== 'tool') return false;
   // A plan proposed for approval is the thing being asked about.
   if (toolLabel(item.name) === 'ExitPlanMode') return false;
@@ -85,6 +88,13 @@ export function activityLine(items) {
 // How many of a fold's calls came back as errors, said beside the line so a
 // failure is never hidden inside it.
 export const failedIn = (items) => items.filter((it) => it.state === 'output-error').length;
+
+// How many of a fold's calls you denied, said beside the line as "Denied".
+export const deniedIn = (items) => items.filter((it) => it.kind === 'perm' && it.decided === 'deny').length;
+
+// Whether a permission or question is still waiting on the person in these
+// items, which the line says as "Blocked" while the card shows under it.
+export const blockedIn = (items) => items.some((it) => it.kind === 'perm' && !it.decided);
 
 // What the newest call in flight is doing, for a live turn's line.
 export function doingNow(items) {
