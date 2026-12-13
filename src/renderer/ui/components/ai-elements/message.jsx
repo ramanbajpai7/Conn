@@ -13,7 +13,7 @@ import {
 import { ChatLink } from "@/components/chat-link";
 import { InlineCode } from "@/components/shell-block";
 import { cn } from "@/lib/utils";
-import { usePlugins } from "@/lib/streamdown-plugins";
+import { inlineMath, usePlugins } from "@/lib/streamdown-plugins";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   createContext,
@@ -267,13 +267,16 @@ export const MessageResponse = memo(({
   ...props
 }) => {
   const plugins = usePlugins(props.children);
+  const text = useMemo(() => (plugins.math ? inlineMath(props.children) : props.children), [plugins.math, props.children]);
   return (
     <Streamdown
       className={cn("size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0", className)}
       plugins={plugins}
       linkSafety={{ enabled: false }}
       components={components ? { ...COMPONENTS, ...components } : COMPONENTS}
-      {...props} />
+      {...props}>
+      {text}
+    </Streamdown>
   );
 }, (prevProps, nextProps) =>
   prevProps.children === nextProps.children &&

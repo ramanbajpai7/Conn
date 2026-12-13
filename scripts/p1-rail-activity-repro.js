@@ -249,11 +249,25 @@ async function main() {
     const usage = await until(() => evaluate(s, `document.querySelector('[data-slot="usage-page"]')?.innerText.includes('Tokens per day') || null`));
     check('usage-opens-its-page', !!usage, 'no Usage page after clicking Usage');
     await key(s, 'Escape');
+    // The Marketplace opens on Teammates (since the teammate marketplace), and
+    // Apps is one catalogue: Conn's own GitHub and Gmail apps with the MCP
+    // gallery (since the Connect apps catalogue replaced the GitHub-only page).
+    const headings = `[...document.querySelectorAll('[data-slot="customize-page"] h1')].map((h) => h.textContent)`;
     await click(s, 'Marketplace');
-    const marketplace = await until(() => evaluate(s, `document.querySelector('[data-slot="customize-page"] h1')?.textContent === 'Apps'`));
-    check('marketplace-opens-apps', !!marketplace, 'no Apps page after clicking Marketplace');
-    const apps = await evaluate(s, `[...document.querySelectorAll('[data-slot="customize-page"] [data-app]')].map((app) => app.dataset.app)`);
-    check('marketplace-only-offers-github', J(apps) === J(['github']), J(apps));
+    const marketplace = await until(() => evaluate(s, `${headings}.includes('Teammates')`));
+    check('marketplace-opens-teammates', !!marketplace, J(await evaluate(s, headings)));
+    await click(s, 'Apps');
+    const appsPage = await until(() => evaluate(s, `${headings}.includes('Connect apps')`));
+    check('marketplace-apps-opens-connect-apps', !!appsPage, J(await evaluate(s, headings)));
+    const apps = await until(() => evaluate(s, `(() => {
+      const keys = [...new Set([...document.querySelectorAll('[data-slot="customize-page"] [data-app]')].map((app) => app.dataset.app))];
+      return keys.length ? keys : null;
+    })()`));
+    check(
+      'marketplace-apps-offers-conn-apps-and-the-gallery',
+      !!apps && apps.includes('native:github') && apps.includes('native:gmail') && apps.some((k) => k.startsWith('mcp:')),
+      J(apps),
+    );
     await click(s, 'MCP servers');
     const mcp = await until(() => evaluate(s, `document.querySelector('[data-slot="customize-page"] h1')?.textContent === 'MCP servers'`));
     check('mcp-servers-have-their-own-page', !!mcp, 'no MCP server management page');
