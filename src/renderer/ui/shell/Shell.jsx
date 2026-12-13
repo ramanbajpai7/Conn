@@ -19,7 +19,7 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { ArrowDownToDotIcon, BotIcon, CheckIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -32,7 +32,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { formatChord, keyOf } from '@/lib/keys';
 import { cn } from '@/lib/utils';
-import { HIDE_TITLE } from '@/lib/hide-to-tray';
 import { useSettings } from '../useSettings';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
@@ -364,7 +363,7 @@ function Terminals() {
 
 // -------------------------------------------------------------------- window
 
-/* Hide to tray, minimise, maximise and close. The BrowserWindow is frameless,
+/* Minimise, maximise and close. The BrowserWindow is frameless,
    so they are ours to draw: at the sheet's top right, over whichever header
    is there. That header leaves them room (see [data-head-right] in
    styles.css). Native `title`s: the corner can sit over the preview. */
@@ -386,9 +385,6 @@ function WindowControls() {
   const maximized = useMaximized();
   return (
     <div id="window-controls" data-drag className="absolute top-0 right-0 z-20 flex h-[38px] items-center gap-0.5 pr-2 pl-1">
-      <Button variant="ghost" size="icon-xs" className={WINDOW_BUTTON} title={HIDE_TITLE} aria-label="Hide to tray" data-slot="hide-to-tray" onClick={win('hide')}>
-        <ArrowDownToDotIcon />
-      </Button>
       <Button variant="ghost" size="icon-xs" className={WINDOW_BUTTON} title="Minimize" onClick={win('minimize')}>
         <MinusIcon />
       </Button>
