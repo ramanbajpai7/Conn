@@ -352,6 +352,32 @@ const permAnnouncement = (item) =>
 
 const permTitleId = (id) => `perm-title-${id}`;
 
+/* An empty chat holds its box in the middle of the sheet. The first message
+   sends it to the bottom, and rather than jump it slides from where it was:
+   its last place while empty is kept, and on the render that fills the chat it
+   is drawn back there and let go (FLIP). Switching to another chat is not a
+   send, so that jumps. */
+function useDropToBottom(empty, key, float) {
+  const last = useRef(null);
+  useLayoutEffect(() => {
+    const el = !float && document.getElementById('composer');
+    if (!el) { last.current = null; return; }
+    if (empty) { last.current = { key, top: el.getBoundingClientRect().top }; return; }
+    const was = last.current;
+    last.current = null;
+    if (!was || was.key !== key || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const dy = was.top - el.getBoundingClientRect().top;
+    if (Math.abs(dy) < 2) return;
+    const css = getComputedStyle(el);
+    // The token may come back as 200ms or as .2s.
+    const dur = css.getPropertyValue('--dur-base').trim();
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+      duration: (parseFloat(dur) * (dur.endsWith('ms') ? 1 : 1000)) || 200,
+      easing: css.getPropertyValue('--ease-snap').trim() || 'ease-out',
+    });
+  });
+}
+
 export default function App() {
   const agent = useAgent();
   const float = useContext(ComposerFloat);
@@ -851,6 +877,7 @@ export default function App() {
   }, [text, attachments, agent, setAttachments]);
 
   const empty = agent.items.length === 0;
+  useDropToBottom(empty, agent.activeKey, !!float);
   // Offered once the turn has ended and the box is empty: typing anything means
   // the person already knows what comes next.
   const steps = useMemo(
@@ -903,14 +930,10 @@ export default function App() {
         {empty && teammate ? (
           <TeammateWelcome mate={teammate} onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
         ) : empty ? (
-          <>
-            <h1 className="pt-6 pb-3 text-center font-medium text-2xl tracking-tight">
-              {agent.folderless ? 'What is on your mind?' : 'What should change?'}
-            </h1>
-            <StarterPrompts
-              folder={agent.folderless ? null : agent.project}
-              onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
-          </>
+          // One line over the box; the starters sit under it.
+          <h1 className="truncate pt-6 pb-1 text-center font-[450] text-[28px] tracking-tight">
+            {agent.folderless ? 'What is on your mind?' : 'What should change?'}
+          </h1>
         ) : (
           <Transcript key={agent.activeKey} items={agent.items} agent={agent} who={speaker(teammate, agent.provider)} view={view} />
         )}
@@ -987,6 +1010,14 @@ export default function App() {
         </PortalHost.Provider>,
         float,
       ) : composer}
+
+      {empty && !teammate && !float && (
+        <div className="conn-seat mx-auto w-full max-w-[792px] flex-none px-4">
+          <StarterPrompts
+            folder={agent.folderless ? null : agent.project}
+            onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
+        </div>
+      )}
 
       {/* Balances the conversation's mt-auto so an empty chat sits centred. */}
       {empty && <div className="mb-auto flex-none" />}
