@@ -73,7 +73,7 @@ import { SkillProposalCard } from '@/components/skill-proposal-card';
 import { boardState, getBoardVersion, lastSpace, rememberSpace, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
-import { Activity, OpenIn, PanelToggle, SidebarButton } from './shell/HeaderTools';
+import { Activity, OpenIn, PanelToggle, SessionToggle, SidebarButton } from './shell/HeaderTools';
 import { ComposerFloat, focusFloat } from './shell/composer-float.js';
 import { PortalHost } from './lib/portal-host.js';
 import { canvasState, onSelection, select, setBoard } from './shell/canvas-store.js';
@@ -1069,6 +1069,7 @@ export default function App() {
             </Button>
           )}
           <OpenIn />
+          <SessionToggle />
           <PanelToggle />
         </div>
       </div>

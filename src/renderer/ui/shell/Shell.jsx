@@ -19,7 +19,7 @@
    means percent, so "18" is 18% of the window. */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { BotIcon, CheckIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
+import { BotIcon, CheckIcon, CircleUserRoundIcon, CopyIcon, FolderTreeIcon, GaugeIcon, GitCompareIcon, GitForkIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, MinusIcon, MonitorIcon, PaletteIcon, PanelRightCloseIcon, PlusIcon, SquareIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -46,6 +46,7 @@ import { onProject, project } from '../../project.js';
 import SpacesRail from './SpacesRail';
 import AgentsView from './AgentsView';
 import WorktreesView from './WorktreesView';
+import SessionView from './SessionView';
 import BrowserView from './BrowserView';
 import CanvasView from './CanvasView';
 import ChangesView from './ChangesView';
@@ -138,6 +139,7 @@ export const VIEW_KINDS = {
   agents: { icon: BotIcon, label: 'Agents', command: 'agents', title: "This chat's subagents" },
   canvas: { icon: PaletteIcon, label: 'Canvas', command: 'canvas', bind: 'canvas', title: 'Design canvas' },
   worktrees: { icon: GitForkIcon, label: 'Worktrees', command: 'worktrees', title: "This repository's worktrees" },
+  session: { icon: GaugeIcon, label: 'Session', command: 'session', title: "Where this chat runs, what it has spent and what it made" },
 };
 
 /* The kinds a chat can open: every one, less the teammate panel in a plain
@@ -159,7 +161,7 @@ const labelOf = (tab, teammate) => {
   return VIEW_KINDS[tab.kind].label;
 };
 
-const MENU_ORDER = ['browser', 'terminal', 'files', 'changes', 'worktrees', 'agents', 'canvas'];
+const MENU_ORDER = ['browser', 'terminal', 'files', 'changes', 'worktrees', 'agents', 'canvas', 'session'];
 
 /* The side panel's "+": every view the column can show. Files, Changes,
    Agents and Canvas may already be open in this folder, in which case the
@@ -571,6 +573,7 @@ export default function Shell() {
                 <AgentsView />
                 <CanvasView />
                 <WorktreesView />
+                <SessionView />
                 <Terminals />
               </section>
             </ResizablePanel>

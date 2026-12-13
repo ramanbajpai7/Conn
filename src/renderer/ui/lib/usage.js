@@ -169,7 +169,7 @@ function withResult(usage, msg) {
 }
 
 // Per model, everything this chat has been told it spent.
-export const byModel = (usage) => bank(usage.banked, usage.live);
+export const byModel = (usage) => bank(usage?.banked || {}, usage?.live || {});
 
 // Everything the panel draws, from the two halves put back together.
 export function totals(usage) {
@@ -183,6 +183,9 @@ export function totals(usage) {
   let estimated = false;
   // A model with no row in PRICES. Its tokens still count; its money does not.
   let unpriced = false;
+  // A chat with no usage yet, or one handed in from anywhere else, draws as
+  // zero rather than throwing.
+  usage = usage || blankUsage();
   const { reported } = usage;
 
   for (const [model, m] of Object.entries(all)) {

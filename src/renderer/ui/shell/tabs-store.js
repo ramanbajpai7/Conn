@@ -24,13 +24,13 @@ import { layout, setLayout, subscribe as subscribeLayout } from './layout-store.
 // `teammate` is the teammate panel and `computer` its Screen. Only a
 // teammate's chat is offered the panel, and only one whose Computer is on the
 // Screen; see Shell.jsx's useKinds.
-export const KINDS = ['teammate', 'computer', 'browser', 'files', 'changes', 'terminal', 'agents', 'canvas', 'worktrees'];
+export const KINDS = ['teammate', 'computer', 'browser', 'files', 'changes', 'terminal', 'agents', 'canvas', 'worktrees', 'session'];
 
 // One tree, one diff, one agents list and one canvas per panel, so opening any
 // of them twice lands you back on the one you have. Previews and terminals are
 // the exception: two dev servers, or a build beside a shell, is the reason this
 // strip exists at all.
-const SINGLE = new Set(['files', 'changes', 'agents', 'canvas', 'worktrees', 'computer', 'teammate']);
+const SINGLE = new Set(['files', 'changes', 'agents', 'canvas', 'worktrees', 'session', 'computer', 'teammate']);
 
 // dir -> { chat, panels: Map(chat -> { tabs: [{ id, kind, title }], activeId, open, full }) }
 const folders = new Map();
