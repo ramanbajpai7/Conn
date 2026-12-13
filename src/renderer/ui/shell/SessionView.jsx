@@ -11,7 +11,7 @@
 
    Buttons say what they do with `title` rather than a Tooltip, for the reason
    ChangesView gives: the preview is a native view over this document. */
-import { Component, useEffect, useState, useSyncExternalStore } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookOpenIcon, BrainIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, ChevronRightIcon, FileIcon, FilePenIcon, FolderIcon, GitBranchIcon, GitForkIcon, LaptopIcon, MonitorIcon, XIcon,
 } from 'lucide-react';
@@ -113,7 +113,7 @@ function Environment({ agent, info, mine }) {
         value={dir ? proj.name || dir.split('/').pop() : 'No folder'}
         title={dir ? shortPath(dir, info.home) : undefined}
         onClick={dir ? here(() => runCommand('files', true)) : undefined} />
-      {dir && (
+      {dir && proj.branch && (
         <Row
           icon={GitBranchIcon}
           label="Branch"
@@ -330,12 +330,58 @@ const FLOAT = 'conn-rise absolute top-[52px] right-4 z-20 flex max-h-[calc(100%-
 // Clicks on these open or close the panel themselves, so they are not "outside".
 const OWN = '[data-slot=session-float],[data-slot=session-toggle],[data-slot=chat-menu],[data-slot=dropdown-menu-content]';
 
+// The panel's 360px and its 16px inset, plus a gap before the text.
+const CLEAR = 360 + 16 + 12;
+// The chat column's widest (the `max-w-[792px]` of every conn-seat strip), and
+// the narrowest it is squeezed to before the panel just lies over it.
+const COLUMN = 792;
+const COLUMN_MIN = 420;
+
+/* Keeps the conversation out from under the open panel. The chat's centred
+   strips (the transcript column, the composer and the strips above it, all
+   `conn-seat`) slide left by --chat-shift, and when the pane is too narrow
+   for that alone they also narrow to --chat-narrow. A pane too narrow even
+   for that is left alone: the panel lies over the text until it is closed. */
+function useColumnSeat(ref, open) {
+  useLayoutEffect(() => {
+    const root = open && ref.current?.closest('#agent-root');
+    const box = root && ref.current.parentElement?.querySelector('[data-chat-column]')?.parentElement;
+    if (!box) return undefined;
+    const measure = () => {
+      // The pane is zoomed and the panel is not, so its pixels are the pane's over the scale.
+      const scale = parseFloat(getComputedStyle(root).getPropertyValue('--chat-scale')) || 1;
+      const need = CLEAR / scale;
+      const room = box.clientWidth;
+      const narrow = room - need < COLUMN ? room - need : 0;
+      if (narrow && narrow < COLUMN_MIN) {
+        root.style.removeProperty('--chat-shift');
+        root.style.removeProperty('--chat-narrow');
+        return;
+      }
+      const free = room - (narrow || COLUMN);
+      root.style.setProperty('--chat-shift', `${Math.max(0, Math.round(need - free / 2))}px`);
+      if (narrow) root.style.setProperty('--chat-narrow', `${Math.floor(narrow)}px`);
+      else root.style.removeProperty('--chat-narrow');
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty('--chat-shift');
+      root.style.removeProperty('--chat-narrow');
+    };
+  }, [ref, open]);
+}
+
 /* Session details float over the chat's right corner, the way the chat
-   overview does, rather than taking a side panel tab. Escape or a click
+   overview did, rather than taking a side panel tab. Escape or a click
    outside puts them away. */
 export default function SessionFloat({ agent }) {
   const open = useSyncExternalStore(subscribeSessionFloat, sessionFloatOpen, sessionFloatOpen);
+  const ref = useRef(null);
   usePaneCover(open);
+  useColumnSeat(ref, open);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) setSessionFloat(false); };
@@ -349,7 +395,7 @@ export default function SessionFloat({ agent }) {
   }, [open]);
   if (!open) return null;
   return (
-    <div data-slot="session-float" role="dialog" aria-label="Session details" style={UNSCALED} className={FLOAT}>
+    <div ref={ref} data-slot="session-float" role="dialog" aria-label="Session details" style={UNSCALED} className={FLOAT}>
       <div className="flex h-10 flex-none items-center gap-2 border-line border-b pr-1.5 pl-4">
         <span className="flex-1 font-medium text-[13px]">Session details</span>
         <button
