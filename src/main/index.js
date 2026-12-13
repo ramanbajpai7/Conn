@@ -9,7 +9,7 @@ const { abortAll: abortAllRecordings } = require('./recorder');
 const { Terminal } = require('./terminal');
 const { Bridge } = require('./bridge');
 const { startMobileGate } = require('./mobile-gate');
-const { runTool, TAB_TOOLS, CAUSES } = require('./tools');
+const { runTool, TAB_TOOLS, CAUSES, SETTLES } = require('./tools');
 const { createTabRouter } = require('./tab-router');
 const { AgentSession } = require('./agent');
 const { SHOT_NOTE, planBatch, runBatch } = require('../shared/browser-tools');
@@ -1899,7 +1899,7 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
     });
     if (!report) return result;
     const pane = panes.get(tab)?.pane;
-    return { result, caused: pane && CAUSES.has(tool) ? await pane.caused(since) : null };
+    return { result, caused: pane && CAUSES.has(tool) ? await pane.caused(since, { settle: SETTLES.has(tool) }) : null };
   } finally {
     for (const p of held) p.release();
     l.done(tool, actor);

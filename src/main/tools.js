@@ -8,9 +8,11 @@ const TOOLS = {
   forward: { args: '{}', help: 'Go forward one entry in history.' },
   reload: { args: '{}', help: 'Reload the current page.' },
   snapshot: { args: '{ max? }', help: 'Accessibility-style outline of the page with [ref=eN] handles, including same-origin iframes. Start here: refs feed click/fill/hover.' },
+  find: { args: '{ query, max? }', help: 'Elements anywhere on the page whose role, name, text, placeholder, value or href contain query, as snapshot lines with [ref=eN]. Cheaper than a whole snapshot.' },
   text: { args: '{ max? }', help: 'Visible text of the page.' },
   html: { args: '{ max? }', help: 'Raw outer HTML.' },
-  click: { args: '{ target, button?, clickCount?, modifiers? }', help: 'Click a ref from snapshot or a CSS selector, using a real mouse event.' },
+  click: { args: '{ target?, x?, y?, button?, clickCount?, modifiers? }', help: 'Click a ref from snapshot or a CSS selector, or the viewport point x,y, using a real mouse event. clickCount 2 or 3 double or triple clicks; modifiers holds any of shift, ctrl, alt, meta.' },
+  drag: { args: '{ from, to, steps? }', help: 'Press at from, move to to in steps with the button held, release. Each end is a ref, a CSS selector or { x, y }.' },
   hover: { args: '{ target }', help: 'Move the mouse over an element.' },
   fill: { args: '{ target, value }', help: 'Set the value of an input, textarea, or contenteditable and fire input/change.' },
   select: { args: '{ target, value }', help: 'Pick an option in a <select>.' },
@@ -41,8 +43,12 @@ const TOOLS = {
 // Their results, when the caller asks, carry what the page reported after
 // them, so checking the console and the network after each one is not a call
 // of its own. tabNew reports too when it loads a url (see driveTool).
-const CAUSES = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'hover', 'fill', 'type', 'press', 'select',
+const CAUSES = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'drag', 'hover', 'fill', 'type', 'press', 'select',
   'scroll', 'scrollTo', 'highlight', 'evaluate', 'waitFor', 'setViewport', 'clearViewport']);
+
+// Input whose result also waits, inside the same report window, for the page
+// to stop changing, so the agent's next read sees what the input did.
+const SETTLES = new Set(['click', 'drag', 'fill', 'type', 'press', 'select']);
 
 // Tools that act on the chat's set of tabs rather than on a page. They never
 // need a pane, so runTool must not go looking for one.
@@ -66,9 +72,11 @@ async function runTool(name, a, ctx) {
     case 'forward': return pane.forward();
     case 'reload': return pane.reload();
     case 'snapshot': return pane.snapshot({ max: a.max });
+    case 'find': return pane.find(a.query, a.max);
     case 'text': return pane.text(a.max);
     case 'html': return pane.html(a.max);
     case 'click': return pane.click(a.target ?? a.ref ?? a.selector, a);
+    case 'drag': return pane.drag(a.from, a.to, a);
     case 'hover': return pane.hover(a.target ?? a.ref ?? a.selector);
     case 'fill': return pane.fill(a.target ?? a.ref ?? a.selector, a.value ?? a.text ?? '');
     case 'select': return pane.select(a.target ?? a.ref ?? a.selector, a.value);
@@ -95,4 +103,4 @@ async function runTool(name, a, ctx) {
   }
 }
 
-module.exports = { TOOLS, TAB_TOOLS, CAUSES, runTool };
+module.exports = { TOOLS, TAB_TOOLS, CAUSES, SETTLES, runTool };

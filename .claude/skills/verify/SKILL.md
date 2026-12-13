@@ -89,7 +89,9 @@ The first `say`, `perm` or `invoke` has no chat to talk to, so it types `Hello` 
 | --- | --- | --- |
 | `navigate` | `{"url": "http://localhost:3000/"}` | Loads the URL. A bare port such as `"3000"` is expanded. |
 | `snapshot` | `{"max"?: 2000}` | Prints an outline of the page. Each element has a handle such as `[ref=e3]`. |
-| `click` | `{"target": "e3", "button"?, "clickCount"?, "modifiers"?}` | A real mouse click. The target is a ref from `snapshot`, written `e3`, or a CSS selector. |
+| `find` | `{"query": "apply", "max"?: 20}` | The snapshot lines anywhere on the page whose role, name, text, placeholder, value or href contain the query, in any case, each with its ref. |
+| `click` | `{"target"?: "e3", "x"?, "y"?, "button"?, "clickCount"?, "modifiers"?: ["shift"]}` | A real mouse click. The target is a ref from `snapshot`, written `e3`, or a CSS selector. Without a target, `x` and `y` click that point in the viewport. `clickCount` 2 or 3 sends that many presses, so the page sees `dblclick`. `modifiers` takes `shift`, `ctrl`, `alt` and `meta`. |
+| `drag` | `{"from": "e3", "to": {"x": 400, "y": 200}, "steps"?: 10}` | A real mouse drag: press at `from`, move to `to` in steps with the button held, release. Each end is a ref, a CSS selector or a point. |
 | `fill` | `{"target": "e2", "value": "SAVE10"}` | Sets an input's value and fires `input` and `change`. |
 | `type` | `{"text": "SAVE10", "target"?, "delay"?}` | Real keystrokes, into `target` when given. |
 | `press` | `{"key": "Enter"}` | A key or chord, such as `ctrl+a`. |
@@ -118,7 +120,7 @@ node .claude/skills/verify/drive.mjs invoke --session <session> waitFor '{"selec
 node .claude/skills/verify/drive.mjs invoke --session <session> text
 ```
 
-The snapshot lists `- textbox "Coupon code" [ref=e2]` and `- button "Apply" [ref=e3]`, and the last command prints the page with `SAVE10 applied: $4.00 off`. Refs are dropped when the page navigates. A stale ref prints an error that says to take a fresh snapshot, and `invoke` exits 1.
+The snapshot lists `- textbox "Coupon code" [ref=e2]` and `- button "Apply" [ref=e3]`, and the last command prints the page with `SAVE10 applied: $4.00 off`. Refs keep counting up across navigations and reloads in a tab, so a ref from an earlier page never names something on this one. It prints a `stale ref` error that says to take a fresh snapshot, and `invoke` exits 1. After `click`, `drag`, `fill`, `type`, `press` and `select` the result waits up to a second for the page's requests to finish and its DOM to go 150 ms without a change.
 
 ### Reaching things
 

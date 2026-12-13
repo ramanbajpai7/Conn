@@ -297,7 +297,7 @@ screenshot of just that area:
   screenshot: /tmp/conn-shots-1000/pick-1794488561216.png
 ```
 
-**Fewer calls per check.** The agent can send up to 15 browser steps in one `browser_batch` call and
+**Fewer calls per check.** The agent can send up to 15 browser steps in one `browser_batch` call, which starts no new step after 180 seconds, and
 get one numbered result back. Each step still asks for permission the way it would on its own, and
 the first step that fails or is refused ends the batch. **Stop** stops a running batch. Every action
 that changes the page reports, in its own result, the console errors and failed requests it caused,
@@ -523,6 +523,7 @@ spawns, so anything running there can drive the same browser the agent is using:
 ```sh
 conn go 3000            # bare ports, hostnames and URLs all work
 conn snapshot           # page outline with [ref=eN] handles
+conn find "apply"       # only the elements that match, anywhere on the page
 conn fill e3 "you@example.com"
 conn click e7
 conn console --level error
@@ -545,8 +546,15 @@ viewport: 795x860  scroll: 0/860
 - link "About this thing" [ref=e5] href="/about.html"
 ```
 
-Every `eN` feeds `click`, `fill`, `hover`, `select` and `highlight`. Refs are dropped on navigation, so
-snapshot again after a page load. `conn help` lists the rest.
+Every `eN` feeds `click`, `drag`, `fill`, `hover`, `select` and `highlight`. Refs keep counting up across
+page loads in a tab, so a ref from before a navigation or reload is refused as stale rather than landing
+on something else: snapshot again after a page load. `conn help` lists the rest.
+
+`find` searches the same outline for a word, across the whole page rather than the screens around the
+viewport, and returns only the matching lines. `click` also takes `x` and `y` for a point (a canvas),
+`clickCount` 2 or 3, and `modifiers` (`shift`, `ctrl`, `alt`, `meta`). `drag` presses at one ref,
+selector or point and releases at another. An action that changes the page returns once the page has
+settled, waiting at most a second.
 
 ## Recording the page
 

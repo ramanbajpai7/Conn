@@ -90,6 +90,9 @@ const MAX_INFLIGHT = 500;
 const MAX_SHOTS = 60;
 // How long an action's result waits on the requests it started.
 const SETTLE_MS = 1000;
+// How long the page must go without a DOM change to count as settled after
+// an action, inside the same SETTLE_MS the action's requests get.
+const QUIET_MS = 150;
 // How long an agent's hold keeps a hidden tab unthrottled after its last call.
 const HOLD_GRACE_MS = 15000;
 // How long routine page events wait to share one state message.
@@ -146,6 +149,7 @@ class BrowserPane extends EventEmitter {
     this.throttled = true;
     this.retuneTimer = null;
     this.favicon = '';
+    this.refBase = 0;               // the highest ref any of this tab's documents handed out
     this.shotDir = ensurePrivateDir('conn-shots');
     this.#pruneShots();
     this.recorder = new Recorder({
@@ -356,16 +360,22 @@ class BrowserPane extends EventEmitter {
     return this.navigate(url);
   }
 
+  // A new document numbers its refs on from refBase; one that has the helper
+  // already ignores the seed.
   async #inject() {
-    try { await this.wc.executeJavaScript(PAGE_SCRIPT, true); } catch { /* page may be gone */ }
+    try { await this.wc.executeJavaScript(`window.__connRefSeed = ${this.refBase};\n${PAGE_SCRIPT}`, true); } catch { /* page may be gone */ }
   }
 
   // executeJavaScript reports every throw as "Script failed to execute", which
   // tells the agent nothing. Catch inside the page and carry the message out.
+  // Every call also brings back the page's ref count, so the next document
+  // starts past every ref this one handed out.
   async #js(expr) {
     await this.#inject();
-    const wrapped = `(async () => { try { return { v: await (${expr}) }; } catch (e) { return { e: String(e && e.message || e) }; } })()`;
+    const refs = 'window.__conn && window.__conn.refs && window.__conn.refs()';
+    const wrapped = `(async () => { try { return { v: await (${expr}), c: ${refs} }; } catch (e) { return { e: String(e && e.message || e), c: ${refs} }; } })()`;
     const r = await this.wc.executeJavaScript(wrapped, true);
+    if (r && r.c > this.refBase) this.refBase = r.c;
     if (r && r.e) throw new Error(r.e);
     return r ? r.v : r;
   }
@@ -557,6 +567,11 @@ class BrowserPane extends EventEmitter {
   }
   async stop() { this.wc.stop(); return this.state(); }
 
+  async find(query, max = 20) {
+    await this.#settled();
+    return this.#js(`window.__conn.find(${JSON.stringify(String(query ?? ''))}, ${Math.max(1, Math.floor(Number(max) || 20))})`);
+  }
+
   async snapshot(opts = {}) {
     await this.#settled();
     return this.#js(`window.__conn.snapshot(${JSON.stringify(opts)})`);
@@ -589,12 +604,91 @@ class BrowserPane extends EventEmitter {
   // that is still parked after it, such as a subagent's behind the person's,
   // only draws while #awake shows it.
   async click(target, opts = {}) {
-    if (await this.#drawn()) return this.#press(target, opts);
-    if (this.visible) throw new Error('the page has not drawn a frame in 2 s, so the click was not sent');
-    return this.#awake(async () => {
-      if (!await this.#drawn()) throw new Error('the page has not drawn a frame in 2 s, so the click was not sent');
-      return this.#press(target, opts);
+    if (!target && !(Number.isFinite(opts.x) && Number.isFinite(opts.y))) throw new Error('click needs a target, or x and y');
+    return this.#input('click', () => this.#press(target, opts));
+  }
+
+  // A real drag: press at `from`, move there in steps with the button held,
+  // release at `to`. Each end is a ref, a selector or { x, y } in the viewport.
+  async drag(from, to, { steps = 10 } = {}) {
+    return this.#input('drag', async () => {
+      const a = await this.#where(from, 'move');
+      const b = await this.#where(to);
+      const n = Math.max(1, Math.min(100, Math.floor(Number(steps) || 10)));
+      // Through the debugger when it is ours: each event is delivered and
+      // acknowledged in turn. sendInputEvent's moves wait for a frame, and a
+      // hidden tab woken by #awake stops drawing after its first, so every
+      // move after the first was lost there.
+      const cdp = this.debuggerAttached;
+      const send = (type, x, y, buttons) => (cdp
+        ? this.wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
+        : (this.wc.sendInputEvent({ type: { mouseMoved: 'mouseMove', mousePressed: 'mouseDown', mouseReleased: 'mouseUp' }[type], x, y, button: 'left', clickCount: 1, ...(buttons && type === 'mouseMoved' ? { modifiers: ['leftbuttondown'] } : {}) }), Promise.resolve()));
+      // A hidden tab only takes input while it draws, and a woken view stops
+      // drawing after one frame. A screencast, acknowledged frame by frame,
+      // keeps it drawing for the length of the drag (as a recording does).
+      const cast = cdp && !this.visible && !this.recorder.recording;
+      const ack = (_e, method, params) => {
+        if (method === 'Page.screencastFrame') this.wc.debugger.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+      };
+      if (cast) {
+        this.wc.debugger.on('message', ack);
+        await this.wc.debugger.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 64, maxHeight: 64 }).catch(() => {});
+      }
+      try {
+      await send('mouseMoved', a.x, a.y, 0);
+      await send('mousePressed', a.x, a.y, 1);
+      for (let i = 1; i <= n; i++) {
+        const x = Math.round(a.x + ((b.x - a.x) * i) / n);
+        const y = Math.round(a.y + ((b.y - a.y) * i) / n);
+        await send('mouseMoved', x, y, 1);
+        await sleep(16);
+      }
+      await this.#js(`window.__conn.cursor(${b.x}, ${b.y}, "click")`).catch(() => {});
+      await send('mouseReleased', b.x, b.y, 0);
+      } finally {
+        if (cast) {
+          await this.wc.debugger.sendCommand('Page.stopScreencast').catch(() => {});
+          this.wc.debugger.off('message', ack);
+        }
+      }
+      await sleep(120);
+      return { ok: true, dragged: `${label(from)} to ${label(to)}`, from: a, to: b };
     });
+  }
+
+  // Mouse input needs a page that has drawn: one that has not drops the
+  // event. A tab still parked after the window's own move only draws while
+  // #awake shows it.
+  async #input(what, fn) {
+    if (await this.#drawn()) return fn();
+    if (this.visible) throw new Error(`the page has not drawn a frame in 2 s, so the ${what} was not sent`);
+    return this.#awake(async () => {
+      if (!await this.#drawn()) throw new Error(`the page has not drawn a frame in 2 s, so the ${what} was not sent`);
+      return fn();
+    });
+  }
+
+  // A point in the viewport, from a ref, a selector or { x, y }, with the
+  // pointer drawn there when `show` names a kind.
+  async #where(at, show) {
+    if (at && typeof at === 'object') {
+      const x = Math.round(Number(at.x));
+      const y = Math.round(Number(at.y));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('a point needs numeric x and y');
+      if (show) await this.#js(`window.__conn.cursor(${x}, ${y}, ${JSON.stringify(show)})`).catch(() => {});
+      return { x, y };
+    }
+    const p = await this.#js(`window.__conn.point(${JSON.stringify(at)}${show ? `, ${JSON.stringify(show)}` : ''})`);
+    return { x: Math.round(p.x), y: Math.round(p.y) };
+  }
+
+  /* After an action, a short wait for the page to stop changing: up to
+     `budget` ms for its DOM to go 150 ms without a mutation. A page that did
+     not change since the action returns at once. caused() calls this with
+     what is left of its own wait, so the two never add up. */
+  async quiet(budget) {
+    if (budget <= 0 || this.wc.isDestroyed()) return;
+    await this.#js(`window.__conn.settle(${QUIET_MS}, ${Math.round(budget)})`).catch(() => {});
   }
 
   /* The window brings a view into the box over several frames: shown off
@@ -627,14 +721,22 @@ class BrowserPane extends EventEmitter {
     ])`);
   }
 
-  async #press(target, { button = 'left', clickCount = 1, modifiers = [] }) {
-    const p = await this.#js(`window.__conn.point(${JSON.stringify(target)}, "click")`);
-    const base = { x: Math.round(p.x), y: Math.round(p.y), button, modifiers };
+  /* A double or triple click is that many presses, each counting up, the
+     way a real mouse sends them: Chromium fires click on each and dblclick on
+     the second, and a lone press that says 2 is not a double click to every
+     page. Modifiers ride on every event, so shift-click and ctrl-click reach
+     the page's handlers with shiftKey and ctrlKey set. */
+  async #press(target, { button = 'left', clickCount = 1, modifiers = [], x, y }) {
+    const p = await this.#where(target || { x, y }, 'click');
+    const base = { x: p.x, y: p.y, button, modifiers: [...modifiers] };
+    const n = Math.max(1, Math.min(3, Math.floor(Number(clickCount) || 1)));
     this.wc.sendInputEvent({ type: 'mouseMove', ...base });
-    this.wc.sendInputEvent({ type: 'mouseDown', ...base, clickCount });
-    this.wc.sendInputEvent({ type: 'mouseUp', ...base, clickCount });
+    for (let i = 1; i <= n; i++) {
+      this.wc.sendInputEvent({ type: 'mouseDown', ...base, clickCount: i });
+      this.wc.sendInputEvent({ type: 'mouseUp', ...base, clickCount: i });
+    }
     await sleep(120);
-    return { ok: true, clicked: target, at: base };
+    return { ok: true, clicked: target || `${p.x},${p.y}`, at: base };
   }
 
   async hover(target) {
@@ -912,7 +1014,7 @@ class BrowserPane extends EventEmitter {
      report on a pane starts at its action. After the beat, requests the
      action set off get up to SETTLE_MS to finish, so a click whose fetch
      fails says so; with none in flight it returns then. */
-  async caused(since) {
+  async caused(since, { settle = false } = {}) {
     await sleep(BEAT_MS);
     const until = Date.now() + SETTLE_MS;
     const busy = () => [...this.reqs.values()].some((r) => r.t >= since && !r.stream);
@@ -920,6 +1022,7 @@ class BrowserPane extends EventEmitter {
       while (busy() && Date.now() < until) await sleep(50);
       await sleep(50); // a page's own catch logs a beat after the failure
     }
+    if (settle) await this.quiet(until - Date.now());
     const told = this.reported;
     const fresh = (r) => (told === null ? r.t >= since : r.n > told);
     const rows = [
@@ -1012,6 +1115,8 @@ function modelCopy(png, file, opts) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// One end of a drag, as the result names it.
+const label = (at) => (at && typeof at === 'object' ? `${Math.round(at.x)},${Math.round(at.y)}` : String(at));
 const settle = (wc) => new Promise((res) => {
   const t = setTimeout(res, 8000);
   wc.once('did-stop-loading', () => { clearTimeout(t); res(); });

@@ -146,7 +146,7 @@ const server = new McpServer(
   { instructions: [
     ...(pane ? [
       'Controls the preview browser pane next to this terminal.',
-      'browser_snapshot returns [ref=eN] handles that browser_click and other actions take.',
+      'browser_snapshot returns [ref=eN] handles that browser_click and other actions take; browser_find returns only those matching a query.',
       ...(ownRules ? [] : ['Put steps you can plan ahead in one browser_batch call; any browser tool is a step there, named bare.']),
       'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console.',
     ] : []),

@@ -10,6 +10,8 @@ const bareUrl = (url) => String(url || '').replace(/^https?:\/\//, '');
 
 // Says nothing rather than echo the first string it finds in the input.
 const nothing = () => '';
+// One end of a drag: a ref or selector, or a point.
+const spot = (at) => (at && typeof at === 'object' ? `${at.x}, ${at.y}` : String(at ?? ''));
 
 // One short line of context, so a collapsed row still says what it did.
 const SUMMARY = {
@@ -56,9 +58,11 @@ const SUMMARY = {
   ExitPlanMode: nothing,
   browser_navigate: (i) => bareUrl(i.url),
   browser_snapshot: nothing,
+  browser_find: (i) => JSON.stringify(i.query ?? ''),
   browser_text: nothing,
   browser_html: nothing,
-  browser_click: (i) => i.target,
+  browser_click: (i) => [i.modifiers?.length && i.modifiers.join('+'), i.clickCount > 1 && `×${i.clickCount}`, i.target || (i.x != null && `at ${i.x}, ${i.y}`)].filter(Boolean).join(' '),
+  browser_drag: (i) => `${spot(i.from)} to ${spot(i.to)}`,
   browser_fill: (i) => `${i.target} = ${JSON.stringify(i.value ?? '')}`,
   browser_type: (i) => [JSON.stringify(i.text ?? ''), i.target && `into ${i.target}`].filter(Boolean).join(' '),
   browser_press: (i) => i.key,
