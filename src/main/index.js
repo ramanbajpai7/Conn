@@ -279,7 +279,16 @@ function overlayLook() {
   const theme = pref === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : pref;
   return { theme, brand: accentHex(accent, theme) };
 }
-const restyleOverlays = () => { for (const o of Object.values(overlays)) o.setLook(overlayLook()); };
+/* The colour a window shows before and between its page's frames: the
+   theme's --ground (styles.css), so a resize or a slow first paint is the
+   page's own colour rather than a flash of another. */
+const groundHex = () => (overlayLook().theme === 'light' ? '#eeeeec' : '#0b0b0c');
+const restyleOverlays = () => {
+  for (const o of Object.values(overlays)) o.setLook(overlayLook());
+  const bg = groundHex();
+  if (win && !win.isDestroyed() && !ROUND_CORNERS) win.setBackgroundColor(bg);
+  if (popout && !popout.isDestroyed()) popout.setBackgroundColor(bg);
+};
 settings.on('changed', restyleOverlays);
 app.whenReady().then(() => {
   restyleOverlays();
@@ -796,7 +805,7 @@ function detachBrowser(tab) {
       height: Math.max(480, Math.round(h * 0.85)),
       minWidth: 320,
       minHeight: 240,
-      backgroundColor: '#141415',
+      backgroundColor: groundHex(),
       icon: iconPath(),
       autoHideMenuBar: true,
       title: 'Browser · Conn',
@@ -2256,11 +2265,13 @@ function showWindow() {
 
 /* Rounded window corners. macOS rounds a frameless window itself, and
    Windows 11 does for one with its resize frame, which frameless keeps; Linux
-   leaves it square until Electron 43. There the window is transparent and the
-   page draws the corners (styles.css, html[data-round]), square again while
-   maximized or full screen. Only the main window: the flag reaches its
-   preload as an argument. */
-const ROUND_CORNERS = process.platform === 'linux';
+   leaves it square until Electron 43. Square it stays: rounding there needs a
+   transparent window, and the compositor then blends the whole window every
+   frame, which is jank on every scroll and stream. CONN_ROUND_CORNERS=1 brings
+   the old way back: a transparent window whose page draws the corners
+   (styles.css, html[data-round]), square again while maximized or full
+   screen. Only the main window: the flag reaches its preload as an argument. */
+const ROUND_CORNERS = process.platform === 'linux' && process.env.CONN_ROUND_CORNERS === '1';
 
 async function createWindow() {
   win = new BrowserWindow({
@@ -2273,7 +2284,7 @@ async function createWindow() {
        way, and below it there is nothing left to show. */
     minWidth: 800,
     minHeight: 520,
-    backgroundColor: ROUND_CORNERS ? '#00000000' : '#0b0b0c',
+    backgroundColor: ROUND_CORNERS ? '#00000000' : groundHex(),
     ...(ROUND_CORNERS && { transparent: true }),
     icon: iconPath(),
     title: `${path.basename(focusedCwd())} · Conn`,

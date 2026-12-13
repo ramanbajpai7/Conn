@@ -1,8 +1,9 @@
 'use strict';
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
-/* The main window on Linux is transparent and draws its own round corners
-   (main's ROUND_CORNERS, styles.css html[data-round]); they go square while
+/* With CONN_ROUND_CORNERS=1 the main window on Linux is transparent and draws
+   its own round corners (main's ROUND_CORNERS, styles.css html[data-round]);
+   without it the window is opaque and square. The corners go square while
    it is maximized or full screen, where a corner would show the desktop. */
 if (process.argv.includes('--conn-round')) {
   // The preload runs before <html> exists; mark it the moment it does.

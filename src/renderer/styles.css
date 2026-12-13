@@ -172,7 +172,8 @@ html, body {
 }
 body { display: flex; flex-direction: column; }
 
-/* Round window corners on Linux (main's ROUND_CORNERS): the window is
+/* Round window corners on Linux, only with CONN_ROUND_CORNERS=1 (main's
+   ROUND_CORNERS); otherwise no data-round and none of this applies. The window is
    transparent, the page is cut to a rounded rectangle, and a hairline traces
    the edge so it holds against a desktop of the same colour. clip-path rather
    than overflow, which fixed layers (setup, dialogs) would escape. Square
