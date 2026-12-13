@@ -11,7 +11,7 @@
    write the same file. */
 const fs = require('fs');
 const path = require('path');
-const yaml = require('js-yaml');
+const yaml = require('../shared/yaml');
 
 const projects = require('./projects');
 const { checkPipeline, isRun: runShape } = require('../shared/pipeline');

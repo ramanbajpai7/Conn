@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const yaml = require('js-yaml');
+const yaml = require('../shared/yaml');
 const shellEnv = require('./shell-env');
 
 const KINDS = ['allow', 'ask', 'deny'];
