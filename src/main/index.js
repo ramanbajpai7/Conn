@@ -2439,7 +2439,14 @@ async function createWindow() {
   // or the Browser pane. The one window the shell opens itself is the blank
   // one it floats the chat box in, and that goes in a view, not a window.
   win.webContents.setWindowOpenHandler(({ frameName, url }) => (frameName.startsWith(`${FLOAT_NAME}-`) && url === 'about:blank'
-    ? { action: 'allow', createWindow: (options) => composerFloat.adopt(win, options.webContents, frameName) }
+    // Electron 45 sandboxes a popup from an unsandboxed window by default,
+    // which puts it in its own process and hands the shell a null window.
+    // This one has to share the shell's process to be drawn into.
+    ? {
+      action: 'allow',
+      overrideBrowserWindowOptions: { webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false } },
+      createWindow: (options) => composerFloat.adopt(win, options.webContents, frameName),
+    }
     : { action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
