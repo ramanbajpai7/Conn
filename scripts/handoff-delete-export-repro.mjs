@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* Export and delete of a chat that changed agent, through the real buttons.
 
-   - Export: a Claude -> ChatGPT chat exported with the header's Export chat
-     button holds both stretches, typed text only.
+   - Export: a Claude -> ChatGPT chat exported with the header's … menu, Export chat,
+     holds both stretches, typed text only.
    - Delete, follower kept: Claude -> Copilot, and Copilot's history refuses to
      delete (stubbed in main: every ACP session/delete is refused). The row
      goes, the Claude transcript goes, the Copilot part is hidden and the rail
@@ -123,6 +123,8 @@ try {
   // An update toast that turned up since boot covers the top right, where the
   // header's buttons are.
   await click(s, 'Later').catch(() => {});
+  // Export chat lives in the header's … menu, after the title.
+  await click(s, 'More for this chat');
   await click(s, 'Export chat');
   const md = await until(async () => (fs.existsSync('/tmp/handoff-verify/r2/export-button.md') ? fs.readFileSync('/tmp/handoff-verify/r2/export-button.md', 'utf8') : null), 20000);
   check('export through the button writes a file', !!md, await toasts());
