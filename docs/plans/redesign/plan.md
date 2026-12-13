@@ -110,14 +110,23 @@ Conn's own: the site's orange as the brand, near-black and warm off-white neutra
 - **Teammate colour.** Each teammate picks one of 12 colours. In its chat that colour replaces the
   brand for the send button, the user's bubbles, links and focus. Project chats use the brand.
 - **Type.** Inter (bundled, the CSP allows no remote fonts; adds `@fontsource-variable/inter`).
-  UI 13px, list names 14px/500, chat 15px/1.6, page titles 22px/600. Weights 400, 500, 600 only.
+  UI 13px, list names 14px/450, chat 15px/1.6, page titles 22px/550. Weights 400 (body), 450
+  (labels, list names; `font-medium`) and 550 (headings; `font-semibold`) only, on Inter's variable
+  axis, one notch lighter than the stock 500/600.
   Mono stays as today (ui-monospace stack, terminal keeps its own font setting).
 - **Shape.** Radii: 6px controls, 10px rows and cards, 14px sheet, bubbles and dialogs, full pills
   for the composer, chips and segmented controls. Hairline borders do the work; shadows only on
-  things that float (menus, dialogs, the composer, the viewer pill).
+  things that float (menus, dialogs, the composer, the viewer pill), on one four-step scale: `sm`
+  for the composer and lifted chips, `md` for cards over the chat, `lg` for dialogs and sheets, `pop`
+  for menus, popovers and toasts.
+- **Neutrals.** Surfaces are pure greys with no hue. Hairlines (`--line`, `--line-2`), hover fills
+  (`--hover`) and the quieter text levels (`--fg-2`, `--fg-3`) are the ink at an alpha, so they sit
+  right on any surface, teammate tints included.
 - **Density.** Comfortable by default, a Compact setting for people who want the workbench.
 - **Icons.** lucide at 1.5px stroke, 16px in rows, 18px in the rail.
-- **Motion.** 120–180ms ease-out on hover, panes and layers; nothing loops except live state.
+- **Motion.** Four durations: `--dur-fast` 60ms for hover colour, `--dur-snap` 120ms for menus and
+  reveals, `--dur-base` 200ms for rows, folds and panes, `--dur-sheet` 300ms for sheets. Curves
+  `--ease-out` by default and `--ease-snap` for things that land. Nothing loops except live state.
   Respect `prefers-reduced-motion`.
 - **Avatars, Conn's own.** A rounded tile (30% radius) in the teammate's colour, with a soft
   diagonal gradient, carrying one of 12 simple geometric marks (ring, half disc, three bars, dot

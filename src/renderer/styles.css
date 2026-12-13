@@ -4,16 +4,24 @@
    pointed at it, so components written against either keep working. */
 :root {
   /* Light. */
-  --ground: 60 5.9% 93.3%;
+  /* Surfaces are pure greys, no hue. Hairlines, hover fills and the two
+     quieter text levels are the ink at an alpha rather than fixed greys, so
+     they sit right on any surface: a raised card, a teammate's tint. Each is
+     still a triple, now with its alpha, so hsl(var(--line)) works as before;
+     for a further tint use color-mix or a Tailwind /opacity modifier, since
+     hsl(var(--line) / .5) would carry two alphas. */
+  --ground: 0 0% 93.3%;
   --sheet: 0 0% 100%;
-  --list: 60 5.9% 96.7%;
-  --raised: 60 4% 95.1%;
-  --hover: 60 5% 92.2%;
-  --line: 60 5.7% 89.6%;
-  --line-2: 60 5% 84.3%;
-  --fg: 240 4% 9.8%;
-  --fg-2: 240 2.6% 38.2%;
-  --fg-3: 240 2.3% 56.7%;
+  --list: 0 0% 96.7%;
+  --raised: 0 0% 95.1%;
+  --fg: 0 0% 9.8%;
+  --hover: var(--fg) / .07;
+  --line: var(--fg) / .08;
+  --line-2: var(--fg) / .16;
+  --fg-2: var(--fg) / .6;
+  /* Half rather than the dark theme's 42%: on the light ground 42% falls
+     under 3:1. */
+  --fg-3: var(--fg) / .5;
   --brand-default: 16 88.1% 50.6%;
   --working: 142 76.2% 36.3%;
   --needs: 32 94.6% 43.7%;
@@ -75,8 +83,23 @@
   --code: hsl(var(--fg) / .9);
   --scroll: hsl(var(--line-2));
 
-  /* Only for what floats: menus, dialogs, popovers, toasts. */
-  --shadow: 0 12px 32px rgb(20 20 20 / .12), 0 0 0 1px rgb(0 0 0 / .05);
+  /* Only for what floats. Four steps: sm for the composer and small lifted
+     chips, md for cards that hover over the chat, lg for dialogs and sheets,
+     pop for menus, popovers and toasts. Tailwind's shadow-sm/md/lg and
+     shadow-pop read these (ui/index.css). --shadow is the older name. */
+  --elev-sm: 0 1px 2px rgb(0 0 0 / .06), 0 2px 8px rgb(0 0 0 / .08);
+  --elev-md: 0 2px 4px rgb(0 0 0 / .07), 0 6px 16px rgb(0 0 0 / .08);
+  --elev-lg: 0 4px 8px rgb(0 0 0 / .08), 0 12px 28px -2px rgb(0 0 0 / .12);
+  --elev-pop: 0 8px 24px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .08);
+  --shadow: var(--elev-pop);
+
+  /* Motion. Hover colour at fast, menus and reveals at snap, rows and panes
+     at base, sheets at sheet. The easings live in ui/index.css's @theme as
+     --ease-snap and --ease-out, so Tailwind's ease-* utilities share them. */
+  --dur-fast: 60ms;
+  --dur-snap: 120ms;
+  --dur-base: 200ms;
+  --dur-sheet: 300ms;
 
   /* The terminal's colours in the dark theme; the light theme replaces them
      further down, so the terminal follows the page. app.js reads these and
@@ -100,16 +123,16 @@
 }
 
 [data-theme="dark"] {
-  --ground: 240 4.3% 4.5%;
-  --sheet: 240 2.4% 8%;
-  --list: 240 2.9% 6.9%;
-  --raised: 240 3.4% 11.4%;
-  --hover: 240 4.1% 14.3%;
-  --line: 240 3.8% 15.5%;
-  --line-2: 240 3.8% 20.4%;
+  --ground: 0 0% 4.5%;
+  --sheet: 0 0% 8%;
+  --list: 0 0% 6.9%;
+  --raised: 0 0% 11.4%;
   --fg: 0 0% 92.9%;
-  --fg-2: 240 2.7% 64.1%;
-  --fg-3: 240 2.2% 44.1%;
+  --hover: var(--fg) / .07;
+  --line: var(--fg) / .06;
+  --line-2: var(--fg) / .12;
+  --fg-2: var(--fg) / .65;
+  --fg-3: var(--fg) / .42;
   --brand-default: 16 100% 56.1%;
   --working: 151 49.8% 53.1%;
   --needs: 36 90.5% 62.7%;
@@ -117,7 +140,10 @@
   --info: 216 100% 67.8%;
 
   --popover: var(--raised);
-  --shadow: 0 12px 32px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .04);
+  --elev-sm: 0 1px 2px rgb(0 0 0 / .2), 0 2px 8px rgb(0 0 0 / .24);
+  --elev-md: 0 2px 4px rgb(0 0 0 / .24), 0 6px 16px rgb(0 0 0 / .28);
+  --elev-lg: 0 4px 8px rgb(0 0 0 / .28), 0 12px 28px -2px rgb(0 0 0 / .4);
+  --elev-pop: 0 8px 24px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .2);
 
   /* Lighter and less saturated against the dark ground, and the fill drops to
      a tint so a badge is outlined rather than a bright block of colour. */
@@ -264,7 +290,7 @@ kbd {
 .preview-loading-progress {
   transform: scaleX(0);
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-snap) var(--ease-out);
 }
 .preview-loading-progress[data-loading] {
   opacity: 1;
@@ -287,7 +313,7 @@ kbd {
 [data-slot="resizable-handle"] { background: hsl(var(--line)); }
 [data-slot="resizable-handle"]::before {
   content: ""; position: absolute; inset: 0 -1px; border-radius: 99px;
-  background: hsl(var(--fg-3)); opacity: 0; transition: opacity .15s;
+  background: hsl(var(--fg-3)); opacity: 0; transition: opacity var(--dur-snap) var(--ease-out);
 }
 [data-slot="resizable-handle"]:hover::before,
 [data-slot="resizable-handle"][data-separator="active"]::before { opacity: .5; }
@@ -311,7 +337,7 @@ section:is(#agent, #right) { height: 100%; overflow: hidden; }
 }
 [data-slot="dialog-content"] {
   border-radius: var(--card-r);
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-lg);
 }
 /* The command palette sits in a dialog; its list is the dialog's card. */
 [data-slot="dialog-content"] [data-slot="command"] { border-radius: inherit; }

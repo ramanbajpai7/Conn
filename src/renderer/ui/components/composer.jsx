@@ -1475,7 +1475,7 @@ export function Composer({
             '[&_[data-slot=input-group]]:transition-[border-color]',
             // Floating, the view around the box leaves a few pixels for its
             // shadow, and a wider one would be cut off square.
-            float ? '[&_[data-slot=input-group]]:shadow-md' : '[&_[data-slot=input-group]]:shadow-[var(--shadow)]',
+            float ? '[&_[data-slot=input-group]]:shadow-md' : '[&_[data-slot=input-group]]:shadow-sm',
             '[&_[data-slot=input-group]:has(.conn-input:focus)]:outline-0 [&_[data-slot=input-group]:has(.conn-input:focus)]:border-line-2',
             '[&_[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible)]:ring-0!',
           )}>

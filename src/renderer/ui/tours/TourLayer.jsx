@@ -25,7 +25,7 @@ const PAD = 6;
 const GAP = 14;
 const EDGE = 12;
 const DIM = 'rgb(0 0 0 / 0.6)';
-const MOVE = 'transition-[left,top,width,height,transform,opacity] duration-200 ease-out motion-reduce:transition-none';
+const MOVE = 'transition-[left,top,width,height,transform,opacity] duration-(--dur-base) ease-out motion-reduce:transition-none';
 
 const padded = (r) => ({ x: r.x - PAD, y: r.y - PAD, w: r.w + 2 * PAD, h: r.h + 2 * PAD });
 

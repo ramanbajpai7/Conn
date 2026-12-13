@@ -24,6 +24,14 @@
   pointer-events: auto;
 }
 
+/* The motion curves, here so Tailwind's ease-snap and ease-out utilities and
+   plain CSS share them. Snap for things that land, out for everything else.
+   The durations are in styles.css (--dur-fast/snap/base/sheet). */
+@theme static {
+  --ease-snap: cubic-bezier(.32, .72, 0, 1);
+  --ease-out: cubic-bezier(.165, .84, .44, 1);
+}
+
 /* The app toggles themes with data-theme on <html>, not a .dark class. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -74,6 +82,18 @@
   --radius-xl: var(--radius-row);
   --radius-2xl: var(--card-r);
   --font-mono: var(--mono);
+  /* Inter Variable takes any weight, and the whole UI reads a notch lighter
+     than the stock 500/600: labels and list names at 450, headings at 550. */
+  --font-weight-medium: 450;
+  --font-weight-semibold: 550;
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-lg);
+  --shadow-pop: var(--elev-pop);
+  /* A bare `transition` is a hover colour change nearly everywhere, so it
+     runs at the fast step instead of Tailwind's 150ms. */
+  --default-transition-duration: var(--dur-fast);
+  --default-transition-timing-function: var(--ease-out);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -199,11 +219,11 @@
 @layer components {
   /* One row arriving. Short enough that twenty in a row still feel like a list
      filling in rather than a queue playing back. */
-  .conn-in { animation: conn-row-in 180ms cubic-bezier(.22, .61, .36, 1) both; }
+  .conn-in { animation: conn-row-in var(--dur-base) var(--ease-out) both; }
 
   /* Something arriving from the edge it belongs to: the fleet strip off the
      composer, the scroll button off the floor. */
-  .conn-rise { animation: conn-rise 200ms cubic-bezier(.22, .61, .36, 1) both; }
+  .conn-rise { animation: conn-rise var(--dur-base) var(--ease-out) both; }
 
   /* The chat's centred strips, slid left of centre when the overview panel
      needs the right gutter (see useColumnSeat). */
@@ -223,7 +243,7 @@
   .conn-fold {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows 180ms cubic-bezier(.22, .61, .36, 1);
+    transition: grid-template-rows var(--dur-base) var(--ease-out);
   }
 
   .conn-fold[data-open="true"] { grid-template-rows: 1fr; }
