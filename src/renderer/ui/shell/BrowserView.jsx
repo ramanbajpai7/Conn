@@ -120,7 +120,6 @@ import { useLayout, usePaneCover } from './Shell';
 import { Driver } from './HeaderTools';
 import { useSettings } from '../useSettings';
 import { ClearDataDialog, ImportCookiesDialog } from './PaneDialogs';
-import { toast } from './toast.jsx';
 
 const COOKIE_MODES = [
   { id: 'project', label: 'This project', short: 'Project', hint: 'Each folder keeps its own sign-ins' },
