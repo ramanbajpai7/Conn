@@ -7,7 +7,7 @@ import {
   ChevronRightIcon, ChevronsUpDownIcon, CircleAlertIcon, FilePenIcon, ListChecksIcon, ListIcon, ListOrderedIcon, FilePlusIcon, FolderSearchIcon,
   GlobeIcon, HighlighterIcon, HourglassIcon, InfoIcon, KeyboardIcon, LogsIcon, MonitorSmartphoneIcon,
   MousePointer2Icon, MousePointerClickIcon, MoveVerticalIcon, PanelRightIcon, RotateCwIcon, ScanTextIcon,
-  SearchIcon, ShieldCheckIcon, ShieldXIcon, SparklesIcon, SquareIcon, SquarePlusIcon, SquareTerminalIcon, SquareXIcon,
+  MoveIcon, SearchIcon, ShieldCheckIcon, ShieldXIcon, SparklesIcon, SquareIcon, SquarePlusIcon, SquareTerminalIcon, SquareXIcon,
   TextCursorInputIcon, TextIcon, CodeIcon, UsersIcon, VideoIcon, WrenchIcon,
 } from 'lucide-react';
 
@@ -42,9 +42,11 @@ const ICONS = {
   ExitPlanMode: ListChecksIcon,
   browser_navigate: GlobeIcon,
   browser_snapshot: ScanTextIcon,
+  browser_find: SearchIcon,
   browser_text: TextIcon,
   browser_html: CodeIcon,
   browser_click: MousePointerClickIcon,
+  browser_drag: MoveIcon,
   browser_fill: TextCursorInputIcon,
   browser_type: TextCursorInputIcon,
   browser_press: KeyboardIcon,

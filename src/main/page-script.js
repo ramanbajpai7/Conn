@@ -1,16 +1,40 @@
 // Injected into every page in the preview pane. Installs window.__conn, the
 // helper the agent tools call through executeJavaScript.
 (() => {
-  if (window.__conn && window.__conn.version === 2) return 'already-installed';
+  if (window.__conn && window.__conn.version === 3) return 'already-installed';
 
   const INTERACTIVE = 'a,button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=switch],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])';
-  let counter = 0;
+  // Refs number on from where the pane's last document stopped (main passes
+  // the seed in as __connRefSeed), so a ref from before a navigation or a
+  // reload is never stamped on something else here. One at or under the seed
+  // is from an earlier page and resolve() says so.
+  const seed = Math.max(0, Number(window.__connRefSeed) || 0);
+  let counter = seed;
 
-  const isVisible = (el) => {
+  // When the page last changed, for settle(). Our own pointer, ripple and ref
+  // stamps are not the page changing.
+  const OURS = (n) => n && n.nodeType === 1 && (n.id === '__conn-cursor' || n.hasAttribute('data-conn-ripple') || n.hasAttribute('data-conn-overlay'));
+  let changedAt = 0;
+  try {
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'attributes' && r.attributeName === 'data-conn-ref') continue;
+        if (OURS(r.target)) continue;
+        if (r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].every(OURS)) continue;
+        changedAt = Date.now();
+        return;
+      }
+    }).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  } catch { /* no document yet */ }
+
+  // `anywhere` drops the window around the viewport, for find, which looks
+  // through the whole page.
+  const isVisible = (el, anywhere) => {
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
+    if (anywhere) return true;
     if (r.bottom < 0 || r.right < 0) return false;
     if (r.top > (window.innerHeight || 0) * 4) return false; // keep some below-fold context
     return true;
@@ -82,22 +106,29 @@
     return r;
   };
 
+  /* `opts.match`, when given, keeps only the elements it accepts, judged on
+     everything a line shows plus the text and placeholder it may not; only
+     those get a ref. find passes it with `anywhere`, and its lines carry no
+     indent or iframe rows, since they are hits rather than an outline. */
   function walk(root, out, depth, opts) {
     const nodes = root.querySelectorAll(INTERACTIVE + ',h1,h2,h3,h4,h5,h6,[role=heading],[role=alert],[role=dialog],iframe');
     for (const el of nodes) {
       if (opts.cut) return;
-      if (!isVisible(el)) continue;
+      if (!isVisible(el, opts.anywhere)) continue;
       if (el.tagName === 'IFRAME') {
         let doc = null;
         try { doc = el.contentDocument; } catch { /* cross origin */ }
-        out.push(`${'  '.repeat(depth)}- iframe ${JSON.stringify(el.src || '')}${doc ? '' : ' (cross-origin, not readable)'}`);
-        if (doc) walk(doc, out, depth + 1, opts);
+        if (!opts.match) out.push(`${'  '.repeat(depth)}- iframe ${JSON.stringify(el.src || '')}${doc ? '' : ' (cross-origin, not readable)'}`);
+        if (doc) walk(doc, out, opts.match ? 0 : depth + 1, opts);
         continue;
       }
       const r = role(el);
       const name = label(el);
+      const rawHref = el.tagName === 'A' && el.href ? el.getAttribute('href') : '';
+      if (opts.match && !opts.match([r, name, rawHref, el.placeholder, el.value,
+        (el.innerText || el.textContent || '').slice(0, 500)])) continue;
       const bits = state(el);
-      const href = el.tagName === 'A' && el.href ? ` href=${JSON.stringify(el.getAttribute('href'))}` : '';
+      const href = rawHref ? ` href=${JSON.stringify(rawHref)}` : '';
       const line = `${'  '.repeat(depth)}- ${r} ${JSON.stringify(name)} [ref=${ref(el)}]${href}${bits.length ? ' ' + bits.join(' ') : ''}`;
       out.push(line);
       if (out.length >= opts.max) { opts.cut = true; return; }
@@ -123,9 +154,12 @@
     };
     const el = find(document);
     if (!el) {
+      if (byRef && Number(target.slice(1)) <= seed) {
+        throw new Error(`stale ref ${target}: it is from before this page loaded (a navigation or reload), take a fresh snapshot`);
+      }
       throw new Error(
         `no element for ${JSON.stringify(target)}` +
-        (byRef ? ' - refs are dropped on navigation, take a fresh snapshot' : ''),
+        (byRef ? ' - it is gone from the page, take a fresh snapshot' : ''),
       );
     }
     return el;
@@ -214,7 +248,37 @@
   }
 
   window.__conn = {
-    version: 2,
+    version: 3,
+
+    // The highest ref handed out, which main carries to the next document.
+    refs() { return counter; },
+
+    // Resolves once the page has gone quietMs without changing, or at maxMs.
+    // A page that has not changed since the action is quiet already.
+    settle(quietMs = 150, maxMs = 1000) {
+      const until = Date.now() + maxMs;
+      return new Promise((res) => {
+        const check = () => {
+          const now = Date.now();
+          if (now - changedAt >= quietMs || now >= until) return res(now - changedAt >= quietMs);
+          setTimeout(check, Math.min(quietMs - (now - changedAt), until - now) + 5);
+        };
+        check();
+      });
+    },
+
+    // Snapshot lines whose role, name, text, placeholder, value or href hold
+    // query, anywhere on the page rather than near the viewport.
+    find(query, max = 20) {
+      const q = String(query || '').toLowerCase().trim();
+      if (!q) throw new Error('query is empty');
+      const out = [];
+      const opts = { max, anywhere: true, match: (fields) => fields.some((f) => f && String(f).toLowerCase().includes(q)) };
+      walk(document, out, 0, opts);
+      if (!out.length) return `no element matches ${JSON.stringify(query)}`;
+      if (opts.cut) out.push(`… stopped at ${max} matches; pass max for more, or narrow the query`);
+      return out.join('\n');
+    },
 
     // Past max lines the reader is told where it stopped and how to ask for
     // more, rather than handed all of it.

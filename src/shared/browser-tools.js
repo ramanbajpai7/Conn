@@ -52,6 +52,9 @@ const requestLine = (r) => (r.kind === 'navigation-failed'
  *                  route?: (a: object) => string, routes?: string[]}>}
  */
 function browserTools(z) {
+  // Where a drag starts or ends: a ref, a selector, or a point in the viewport.
+  const spot = () => z.union([z.string(), z.object({ x: z.number(), y: z.number() })]);
+  const MODIFIER = z.enum(['shift', 'ctrl', 'alt', 'meta']);
   return [
     {
       name: 'browser_navigate', bridgeTool: 'navigate', label: 'Open page', title: 'Open a URL',
@@ -61,9 +64,15 @@ function browserTools(z) {
     },
     {
       name: 'browser_snapshot', bridgeTool: 'snapshot', label: 'Read page', title: 'Snapshot the page',
-      description: 'Outline of the page, same-origin iframes included, with [ref=eN] handles the other tools take. Refs reset on navigation.',
+      description: 'Outline of the page, same-origin iframes included, with [ref=eN] handles the other tools take. A ref from before a navigation or reload errors as stale.',
       schema: { max: z.number().optional() },
       map: (a) => ({ ...a, max: a.max ?? READ.snapshot }),
+    },
+    {
+      name: 'browser_find', bridgeTool: 'find', label: 'Find', title: 'Find on the page',
+      description: `Elements anywhere on the page, not only near the viewport, whose role, name, text, placeholder, value or href contain query (any case), as snapshot lines with [ref=eN]. At most max (${READ.rows} by default). Cheaper than a snapshot when you know what you are looking for.`,
+      schema: { query: z.string(), max: z.number().optional() },
+      map: (a) => ({ ...a, max: a.max ?? READ.rows }),
     },
     {
       name: 'browser_text', bridgeTool: 'text', label: 'Read text', title: 'Read page text',
@@ -79,9 +88,19 @@ function browserTools(z) {
     },
     {
       name: 'browser_click', bridgeTool: 'click', label: 'Click', title: 'Click',
-      description: 'Click an element by ref or CSS selector, with a real mouse event.',
-      schema: { target: z.string(), button: z.enum(['left', 'right', 'middle']).optional(), clickCount: z.number().optional() },
+      description: 'Click an element by ref or CSS selector, or the viewport point x,y (for a canvas), with a real mouse event. clickCount 2 or 3 double or triple clicks; modifiers are held for the click.',
+      schema: {
+        target: z.string().optional(), x: z.number().optional(), y: z.number().optional(),
+        button: z.enum(['left', 'right', 'middle']).optional(), clickCount: z.number().optional(),
+        modifiers: z.array(MODIFIER).optional(),
+      },
       render: (r) => `clicked ${r.clicked}`,
+    },
+    {
+      name: 'browser_drag', bridgeTool: 'drag', label: 'Drag', title: 'Drag',
+      description: 'Drag with a real mouse: press at from, move to to in steps (10 by default) with the button held, release. Each end is a ref, a CSS selector or {x, y} in the viewport.',
+      schema: { from: spot(), to: spot(), steps: z.number().optional() },
+      render: (r) => `dragged ${r.dragged}`,
     },
     {
       name: 'browser_fill', bridgeTool: 'fill', label: 'Fill', title: 'Fill a field',
@@ -227,6 +246,10 @@ function browserTools(z) {
 // form (fill, click, wait, read) costs one round trip instead of five. Fifteen
 // covers any such check; past that the agent should look at what it has.
 const BATCH_MAX = 15;
+// A batch that has run this long starts no more steps: past it the agent
+// should look at where it is rather than wait on the rest. A step already
+// running finishes.
+const BATCH_BUDGET_MS = 180000;
 
 // The small copies when the recording was an agent's; a person's recording
 // that an agent stopped has only the person's own stills.
@@ -342,7 +365,7 @@ const ALWAYS_LOADED = new Set(['browser_batch', 'browser_evaluate', 'browser_nav
 const INSTRUCTIONS = [
   'You are working next to a live preview browser, a real Chromium view the human can see.',
   'browser_navigate loads a URL (bare ports work: "3000" becomes http://localhost:3000).',
-  'browser_snapshot returns [ref=eN] handles that browser_click and other steps take; refs reset on navigation.',
+  'browser_snapshot returns [ref=eN] handles that browser_click and other steps take; a find step returns only those matching a query. A ref from before a navigation errors as stale.',
   'Check behaviour with browser_snapshot or browser_text; use browser_screenshot only for visual checks.',
   'Put steps you can plan ahead in one browser_batch call, not a call each; any browser tool is a step there, named bare: fill, type, press.',
   'The pane starts hidden and the page works while closed; a show step puts it in front of the human.',
@@ -356,7 +379,7 @@ const INSTRUCTIONS = [
 // the policy code in main has no other use for.
 const zStub = (() => {
   const any = { optional: () => any, max: () => any, passthrough: () => any };
-  return { string: () => any, number: () => any, boolean: () => any, enum: () => any, array: () => any, object: () => any };
+  return { string: () => any, number: () => any, boolean: () => any, enum: () => any, array: () => any, object: () => any, union: () => any };
 })();
 
 const TABLE = browserTools(zStub);
@@ -431,13 +454,16 @@ const failedWith = (name, result) => (name !== 'browser_evaluate' && typeof resu
  * The first step that fails or is refused ends the batch; what ran before it
  * is kept. A step already running when `signal` aborts runs to its end.
  */
-async function runBatch(steps, run, signal) {
+async function runBatch(steps, run, signal, budget = BATCH_BUDGET_MS) {
   const out = [];
+  const started = Date.now();
   let ended = false;
   let interrupted = false;
+  let overBudget = false;
   for (const [i, step] of steps.entries()) {
     const done = (status, rest) => out.push({ name: step.name, args: step.args, status, ...rest });
     if (!ended && signal?.aborted) ended = interrupted = true;
+    if (!ended && Date.now() - started > budget) ended = overBudget = true;
     if (ended) { done('stopped'); continue; }
     try {
       const { result, caused } = await run(step, i);
@@ -449,7 +475,7 @@ async function runBatch(steps, run, signal) {
       ended = true;
     }
   }
-  return { steps: out, interrupted };
+  return { steps: out, interrupted, ...(overBudget ? { overBudget: true } : {}) };
 }
 
 /**
@@ -459,7 +485,7 @@ async function runBatch(steps, run, signal) {
  * its picture. `out` is what runBatch returned, possibly after a trip over
  * the bridge.
  */
-function batchContent({ steps, interrupted }, read) {
+function batchContent({ steps, interrupted, overBudget }, read) {
   const content = [];
   let lines = [];
   const flush = () => {
@@ -485,10 +511,12 @@ function batchContent({ steps, interrupted }, read) {
   }
   const skipped = steps.flatMap((s, i) => (s.status === 'stopped' ? [i + 1] : []));
   if (skipped.length) {
-    lines.push(`${interrupted ? 'Stopped: the turn was interrupted.' : 'Stopped there.'} ${skipped.length === 1 ? `Step ${skipped[0]} did` : `Steps ${skipped[0]}-${skipped.at(-1)} did`} not run.`);
+    const why = interrupted ? 'Stopped: the turn was interrupted.'
+      : overBudget ? `Stopped: batch time budget (${BATCH_BUDGET_MS / 1000} s) exceeded.` : 'Stopped there.';
+    lines.push(`${why} ${skipped.length === 1 ? `Step ${skipped[0]} did` : `Steps ${skipped[0]}-${skipped.at(-1)} did`} not run.`);
   }
   flush();
-  const ended = steps.some((s) => s.status !== 'ran');
+  const ended = overBudget || steps.some((s) => s.status !== 'ran');
   return { content, ...(ended ? { isError: true } : {}) };
 }
 
@@ -514,6 +542,6 @@ const TOOL_PREFIX = { claude: 'mcp__preview__', codex: 'mcp__conn__', cursor: ''
 
 module.exports = {
   browserTools, keyframeBlocks, toolContent, modelFit, shotNote, SHOT_NOTE, cut,
-  planBatch, runBatch, batchContent, BATCH_MAX,
+  planBatch, runBatch, batchContent, BATCH_MAX, BATCH_BUDGET_MS,
   INSTRUCTIONS, ALWAYS_LOADED, BRIDGE_TOOL, BROWSER_LABEL, BROWSER_BY_ROUTE, BROWSER_BY_TITLE, TOOL_PREFIX,
 };

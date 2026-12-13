@@ -34,7 +34,8 @@ const REF = /^e\d+$/;
 
 const PAGE_CHANGE = /browser_(navigate|back|forward|reload|tab_(select|new|close))$/;
 const changesPage = (it) => PAGE_CHANGE.test(it.name);
-const isSnapshot = (it) => it.output != null && it.name.endsWith('browser_snapshot');
+// A find's lines are a snapshot's, so its refs are named the same way.
+const isSnapshot = (it) => it.output != null && /browser_(snapshot|find)$/.test(it.name);
 
 function elementName(items, before, ref) {
   for (let i = before - 1; i >= 0; i--) {
