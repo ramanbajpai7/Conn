@@ -2,8 +2,10 @@ import { DiffView, FileDiffs } from '@/components/diff-view';
 import { cn } from '@/lib/utils';
 
 /* "Needs you": a permission and a question are one kind of card, a decision
-   waiting in the stream. */
-export const DECISION_CARD = 'rounded-[14px] border border-needs/35 bg-sheet px-4 pt-3 pb-3.5';
+   waiting in the stream, tinted amber (needs at 8% over the sheet, a 20%
+   edge) so it reads as the one thing stopped on you. It never folds into a
+   turn's line (lib/turn-fold). */
+export const DECISION_CARD = 'rounded-[14px] border border-needs/20 bg-needs/8 px-4 pt-3 pb-3.5';
 
 // The card's first line: the amber dot and who is waiting. `children` sits at
 // the line's far end (a question's "1 of 3").

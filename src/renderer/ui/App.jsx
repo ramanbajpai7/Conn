@@ -85,7 +85,7 @@ import { markUp } from '@/lib/attachments';
 import { withAnswers } from '../../shared/ask-answers.js';
 import { isInternalAnswerArtifact } from '../../shared/assistant-output.js';
 import { splitInstructions, takesInstructions } from '../../shared/teammate.js';
-import { activityLine, daySeparators, doingNow, failedIn, turnFolds } from '@/lib/turn-fold';
+import { activityLine, blockedIn, daySeparators, deniedIn, doingNow, failedIn, turnFolds } from '@/lib/turn-fold';
 import { cn } from '@/lib/utils';
 import { ProviderLogo } from '@/components/provider-logo';
 import { TeammateAvatar } from '@/components/teammate-avatar';
@@ -1248,6 +1248,8 @@ function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
   const footers = new Map(turns.flatMap((t, i) => (t.files.length && finished(i) ? [[t.end, t]] : [])));
   const plan = useMemo(() => (fold ? turnFolds(rest, { busy: agent.busy }) : null), [fold, rest, agent.busy]);
   const days = useMemo(() => (fold ? daySeparators(rest) : null), [fold, rest]);
+  // The turns a card is still waiting in: their line says "Blocked".
+  const blocked = useMemo(() => new Set(plan ? rest.filter((it) => blockedIn([it])).map((it) => plan.byItem.get(it.id)) : []), [plan, rest]);
   // When each turn was asked, for the time beside the agent's name.
   const sentAt = useMemo(() => new Map(rest.filter((it) => it.kind === 'user' && it.sentAt).map((it) => [it.id, it.sentAt])), [rest]);
   // Which turns the reader has opened. Shut is the default, and the set lives
@@ -1314,7 +1316,7 @@ function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
         if (day) lead.push(<DayLine key={`${it.id}:day`} label={day} />);
         if (t && it.id === t.head && who) lead.push(<TurnHead key={`${t.id}:head`} who={who} at={it.at || sentAt.get(t.id)} />);
         if (t && it.id === t.first) {
-          lead.push(<FoldLine key={`${t.id}:fold`} turn={t} open={opened.has(t.id)} onToggle={() => toggle(t.id)} />);
+          lead.push(<FoldLine key={`${t.id}:fold`} turn={t} open={opened.has(t.id)} onToggle={() => toggle(t.id)} blocked={blocked.has(t.id)} />);
         }
       }
       if (t?.items.length && !opened.has(t.id)) shut = t;
@@ -1407,9 +1409,11 @@ function MessengerItems({ items, agent, from = 0, who }) {
   });
 }
 
-/* A teammate's message: a bubble on the left in a raised neutral, under its
-   face and name. Copy and Steps on hover; Steps opens the turn's working,
-   read-only, in a sheet, and never puts rows back into the stream. */
+/* A teammate's message: no bubble, the way a project chat's agent speaks
+   (plan.md, "the agent: no bubble"). Prose at full measure under its face and
+   name, which carry the teammate's colour. Copy and Steps fade in under it on
+   hover; Steps opens the turn's working, read-only, in a sheet, and never puts
+   rows back into the stream. */
 function BotMessage({ item, steps, who, agent }) {
   const [hot, bind] = useMountOnHover();
   if (isInternalAnswerArtifact(item.text)) return null;
@@ -1418,30 +1422,30 @@ function BotMessage({ item, steps, who, agent }) {
     <div data-bot-message={item.id} className="relative flex flex-col gap-1" {...bind}>
       {who && <TurnHead who={who} at={item.at} />}
       <Message from="assistant" className="relative w-full max-w-full">
-        {/* Copy and Steps sit beside the bubble, at its foot, where the eye
-            already is. */}
-        <div className="relative w-fit max-w-[85%]">
-          <MessageContent className="w-fit max-w-full rounded-[18px] bg-raised px-4 py-2.5 text-[15px] leading-[1.6]">
-            <MessageResponse>{item.text}</MessageResponse>
-          </MessageContent>
-          {hot && (
-            <span className="absolute bottom-0 left-full ml-1.5 flex items-center gap-0.5 whitespace-nowrap rounded-md bg-sheet animate-in fade-in-0">
-          <CopyButton text={item.text} label="Copy" />
-          {did && (
-            <Button
-              variant="ghost"
-              size="xs"
-              data-steps-open={item.id}
-              title="Show what this reply did"
-              className="h-6 px-2 text-[12px] text-fg-2"
-              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_STEPS, { detail: { title: `${who?.name || 'Reply'} · steps`, items: steps } }))}>
-              Steps
-            </Button>
-          )}
-            </span>
-          )}
-        </div>
+        <MessageContent className="w-full max-w-full text-[15px] leading-[1.6]">
+          <MessageResponse>{item.text}</MessageResponse>
+        </MessageContent>
       </Message>
+      {/* Held open at its height, so the next message never jumps when the
+          actions mount. */}
+      <div className="-ml-2 flex h-6 items-center gap-0.5">
+        {hot && (
+          <span className="flex items-center gap-0.5 animate-in fade-in-0 duration-(--dur-fast)">
+            <CopyButton text={item.text} label="Copy" />
+            {did && (
+              <Button
+                variant="ghost"
+                size="xs"
+                data-steps-open={item.id}
+                title="Show what this reply did"
+                className="h-6 px-2 text-[12px] text-fg-2"
+                onClick={() => window.dispatchEvent(new CustomEvent(OPEN_STEPS, { detail: { title: `${who?.name || 'Reply'} · steps`, items: steps } }))}>
+                Steps
+              </Button>
+            )}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -1712,21 +1716,28 @@ function TurnHead({ who, at }) {
 
 const clockTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-/* A turn's working, as one quiet line. Shut, it says how much of what; open,
-   the rows it stands for are drawn under it as they always were, and the line
-   stays as the way to shut them. A live turn says what is running now. A call
-   that failed is counted beside the line in red, so folding never hides that
-   something went wrong. */
-function FoldLine({ turn, open, onToggle }) {
+/* A turn's working, as one quiet line at prose size with a trailing `›`, the
+   way Claude Desktop says it ("Ran 2 commands ›"). Shut, it says how much of
+   what; open, the rows it stands for are drawn under it as they always were,
+   and the line stays as the way to shut them. A live turn says what is running
+   now, with the spinner inline. Status rides on the line in its own tone, so
+   folding never hides it: "Blocked" while a card waits on the person (the card
+   itself always shows, under the line), "Denied" for a call they refused, and
+   the count of calls that failed. */
+function FoldLine({ turn, open, onToggle, blocked = false }) {
   const live = turn.live && turn.items.some((it) => it.kind === 'tool' && (it.state === 'input-streaming' || it.state === 'input-available'));
   // A turn that only used the browser says what it did there, present tense
   // for the step still going, with the pictures it took on the line and the
   // one it ended on drawn under it, since a shut turn hides the rows.
   const tools = turn.items.filter((it) => it.kind === 'tool' || it.kind === 'agent');
   const browsing = tools.length > 0 && tools.every(isBrowser);
-  const doing = live && !browsing ? doingNow(turn.items) : '';
-  const summary = browsing ? browserSentence(tools, { running: live }) : activityLine(turn.items);
+  const doing = live && !browsing && !blocked ? doingNow(turn.items) : '';
   const failed = failedIn(turn.items);
+  const denied = deniedIn(turn.items);
+  // A turn whose only call was refused names that call, since nothing ran.
+  const refused = turn.items.find((it) => it.kind === 'perm' && it.decided === 'deny');
+  const summary = (browsing ? browserSentence(tools, { running: live }) : activityLine(turn.items))
+    || (refused ? toolSummary(toolLabel(refused.tool), refused.input || {}) || toolName(toolLabel(refused.tool)) : '');
   const { thumbs, shown } = browsing ? browserShots(tools) : { thumbs: [], shown: null };
   return (
     <div className="flex flex-col">
@@ -1736,16 +1747,19 @@ function FoldLine({ turn, open, onToggle }) {
         aria-expanded={open}
         title={open ? 'Fold the working back into one line' : 'Show each step'}
         onClick={onToggle}
-        className="-ml-1.5 flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2 text-[13px] text-fg-2 transition-colors hover:bg-hover hover:text-fg">
-        {live
-          ? <Spinner className="size-3 shrink-0 motion-reduce:animate-none" />
-          : <ChevronRightIcon className={cn('size-3.5 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />}
-        <span className="truncate">{doing || summary}</span>
+        className="group/fold flex min-h-7 w-fit max-w-full cursor-pointer items-center gap-2 text-left text-[15px] leading-[1.6] text-fg-2 transition-colors duration-(--dur-fast) hover:text-fg">
+        <span className="min-w-0 truncate">{doing || summary}</span>
         {doing && summary && <span className="shrink-0 truncate text-fg-3">{summary}</span>}
-        {failed > 0 && <span className="shrink-0 text-destructive">{failed} failed</span>}
+        {live && !blocked && <Spinner data-fold-live className="size-3.5 shrink-0 text-fg-3 motion-reduce:animate-none" />}
+        {blocked && <span data-fold-status="blocked" className="shrink-0 text-needs">Blocked</span>}
+        {denied > 0 && <span data-fold-status="denied" className="shrink-0 text-failed">Denied{denied > 1 ? ` ${denied}` : ''}</span>}
+        {failed > 0 && <span data-fold-status="failed" className="shrink-0 text-failed">{failed} failed</span>}
         {!open && thumbs.length > 0 && (
-          <span className="ml-1 flex shrink-0 items-center gap-1">{thumbs.map((b, i) => <Thumb key={i} block={b} />)}</span>
+          <span className="flex shrink-0 items-center gap-1">{thumbs.map((b, i) => <Thumb key={i} block={b} />)}</span>
         )}
+        <ChevronRightIcon
+          aria-hidden="true"
+          className={cn('-ml-0.5 size-4 shrink-0 text-fg-3 transition-transform duration-(--dur-fast) group-hover/fold:text-fg-2 motion-reduce:transition-none', open && 'rotate-90')} />
       </button>
       {!open && shown && <ShownShot block={shown} className="ml-0" />}
     </div>
