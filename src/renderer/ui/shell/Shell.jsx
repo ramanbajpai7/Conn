@@ -259,6 +259,11 @@ function TabStrip() {
   const teammate = teammateById(teammatesState().active);
   const { rightOpen, previewFull } = useLayout();
   const full = previewFull && rightOpen;
+  // The tab you are in stays on screen when the strip has more than fits.
+  const scroller = useRef(null);
+  useEffect(() => {
+    scroller.current?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active?.id, tabs.length]);
 
   return (
     <Tabs
@@ -270,7 +275,7 @@ function TabStrip() {
         data-drag
         data-head-right
         data-tour="side-panel-tabs"
-        className="h-auto w-full justify-start! gap-1 overflow-x-auto rounded-none p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        className="h-auto w-full justify-start! gap-1 overflow-hidden rounded-none p-1.5">
         {/* Whose this column is, when the chat on screen is a teammate's: the
             tabs are what it is looking at and working in. No taller than a
             tab, so the strip keeps its height and the preview's box, measured
@@ -283,6 +288,9 @@ function TabStrip() {
             <span className="max-w-[18ch] truncate">{teammate.name}'s computer</span>
           </span>
         )}
+        {/* Tabs shrink, then scroll, inside their own box, so the strip's
+            buttons and the window controls beside it always keep their room. */}
+        <div ref={scroller} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {tabs.map((tab) => {
           const { icon: Icon } = VIEW_KINDS[tab.kind];
           const label = labelOf(tab, teammate);
@@ -290,7 +298,7 @@ function TabStrip() {
           const faviconOk = favicon && !favicon.startsWith('data:,');
           const recording = tab.kind === 'browser' && previewOf(tab.id).recording;
           return (
-            <TabsTrigger key={tab.id} value={tab.id} title={label} className="group h-7 flex-none gap-1.5 rounded-lg px-2.5 text-[12.5px] text-fg-3 hover:text-fg-2 data-[state=active]:pr-1.5">
+            <TabsTrigger key={tab.id} value={tab.id} title={label} className="group h-7 min-w-[7.5rem] flex-[0_1_auto] gap-1.5 overflow-hidden rounded-lg px-2.5 text-[12.5px] text-fg-3 hover:text-fg-2 data-[state=active]:pr-1.5">
               {tab.kind === 'teammate' && teammate ? (
                 <TeammateAvatar teammate={teammate} size={16} />
               ) : faviconOk ? (
@@ -298,7 +306,7 @@ function TabStrip() {
               ) : (
                 <Icon className="size-3.5 shrink-0" />
               )}
-              <span className="max-w-[22ch] truncate">{label}</span>
+              <span className="min-w-0 max-w-[22ch] truncate">{label}</span>
               {recording && (
                 <span role="img" aria-label="Recording" title="Recording this tab" className="size-2 shrink-0 animate-pulse rounded-full bg-failed" />
               )}
@@ -309,20 +317,21 @@ function TabStrip() {
                 role="button"
                 tabIndex={-1}
                 aria-label={`Close ${label}`}
-                className="-mr-0.5 grid size-[18px] place-items-center rounded-[4px] text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-data-[state=active]:opacity-100 hover:bg-raised hover:text-fg"
+                className="-mr-0.5 grid size-[18px] shrink-0 place-items-center rounded-[4px] text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-data-[state=active]:opacity-100 hover:bg-raised hover:text-fg"
                 onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); closeTab(dir, tab.id); }}>
                 <XIcon className="size-3" />
               </span>
             </TabsTrigger>
           );
         })}
+        </div>
 
         <AddTab dir={dir} teammate={teammate} />
 
         {/* The column closes itself when the last tab goes, so an empty strip
             means a chat that has never had one open. Say so, rather than
             leaving a lone plus over a blank column. */}
-        {!tabs.length && <span className="px-1 text-xs text-muted-foreground">Nothing open in this chat</span>}
+        {!tabs.length && <span className="truncate px-1 text-xs text-muted-foreground">Nothing open in this chat</span>}
 
         <span className="ml-auto" />
         {/* The column across the whole sheet and back, as the browser's own
