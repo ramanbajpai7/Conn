@@ -16,6 +16,8 @@ import { Fold } from '@/components/fold';
 import { CopyButton } from '@/components/copy-button';
 import { StackText } from '@/components/stack-trace';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { browserSentence, browserShots } from '@/lib/browser-steps';
 import { clipSpans, parseAnsi, plainText } from '@/lib/ansi';
 import { inputFields } from '@/lib/fields';
 import { clock, useTick } from '@/lib/clock';
@@ -287,6 +289,76 @@ export function ToolStrip({ items, children }) {
       </Button>
 
       <Fold open={open} className="ml-3 flex flex-col gap-px border-line border-l pl-1.5">{children}</Fold>
+    </div>
+  );
+}
+
+// The picture a browser run ended on, drawn where it can be seen without a
+// click, and opened full size inside the app on one.
+export function ShownShot({ block }) {
+  const [big, setBig] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        data-slot="browser-shot"
+        title="Open full size"
+        onClick={() => setBig(true)}
+        className="mt-1 mb-1.5 ml-[26px] block max-w-[min(470px,calc(100%-26px))] cursor-zoom-in overflow-hidden rounded-[10px] border">
+        <img alt="screenshot" loading="lazy" src={imageSrc(block)} className="block w-full" />
+      </button>
+      <Dialog open={big} onOpenChange={setBig}>
+        <DialogContent className="max-h-[92vh] w-auto max-w-[92vw] overflow-auto p-2 sm:max-w-[92vw]">
+          <DialogTitle className="sr-only">Screenshot</DialogTitle>
+          <img alt="screenshot" src={imageSrc(block)} className="block max-w-none" />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// A run of browser calls as one line of what was done to the page, the
+// pictures it took riding on the right, and the last one drawn large when the
+// run ended on it. Opening the line gives back each call as its row.
+export function BrowserStrip({ items, children }) {
+  const calls = items.filter((it) => it.kind === 'tool');
+  const failed = calls.filter((i) => i.state === 'output-error').length;
+  const running = calls.some((i) => i.state === 'input-available' || i.state === 'input-streaming');
+  const [open, setOpen] = useState(failed > 0);
+  const settled = useRef(failed > 0);
+  useEffect(() => {
+    if (failed > 0 && !settled.current) { settled.current = true; setOpen(true); }
+  }, [failed]);
+  const total = runSpan(calls);
+  const line = browserSentence(calls, { running });
+  const { thumbs, shown } = browserShots(calls);
+
+  return (
+    <div data-slot="browser-strip" className="rounded-md">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => { settled.current = true; setOpen((v) => !v); }}
+        title={open ? 'Fold these back into one line' : 'Show each step'}
+        className="h-7 w-full justify-start gap-1.5 px-1.5 font-normal">
+        <ChevronRightIcon
+          className={cn('size-3 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+        <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+        {running
+          ? <Shimmer as="span" className="truncate text-[13px]">{line}</Shimmer>
+          : <span className="truncate text-[13px] text-fg-2">{line}</span>}
+        {failed > 0 && (
+          <span className="shrink-0 font-mono text-[11px] text-destructive">{failed} failed</span>
+        )}
+        <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+          {total && !running && (
+            <span className="mr-1 font-mono text-[11px] tabular-nums text-muted-foreground/50">{clock(total)}</span>
+          )}
+          {thumbs.map((b, i) => <Thumb key={i} block={b} />)}
+        </span>
+      </Button>
+      <Fold open={open} className="ml-3 flex flex-col gap-px border-line border-l pl-1.5">{children}</Fold>
+      {shown && <ShownShot block={shown} />}
     </div>
   );
 }

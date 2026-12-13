@@ -8,7 +8,7 @@ import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-e
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from '@/components/ai-elements/message';
 import { DiffView, FileDiffs } from '@/components/diff-view';
 import { RawOutput, TestResults, TestSummary } from '@/components/test-results';
-import { BatchSteps, InputFields, InputFold, PermMark, ToolOutput, ToolRow, ToolStrip } from '@/components/tool-row';
+import { BatchSteps, BrowserStrip, InputFields, InputFold, PermMark, ToolOutput, ToolRow, ToolStrip } from '@/components/tool-row';
 import { AgentRow } from '@/components/agent-row';
 import { PlanRow } from '@/components/plan-row';
 import { ReasoningRow } from '@/components/reasoning-row';
@@ -50,7 +50,7 @@ import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/comp
 import { MemoryLine, MessagedLine, MetaLine, RoutineLine, SeamLine, SkillLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
-import { FOLD_AT_CALLS, runs } from '@/lib/runs';
+import { BROWSER_FOLD_AT_CALLS, FOLD_AT_CALLS, runs } from '@/lib/runs';
 import { linksOf, turnSources, withoutLinks } from '@/lib/sources';
 import { isLive, subagentsIn } from '@/lib/subagents';
 import { parseTestRun } from '@/lib/test-runs';
@@ -1314,6 +1314,18 @@ function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
       ];
     }
 
+    // Browser calls in a row read as one sentence, the live one included:
+    // the line itself says what it is doing now.
+    if (g.run && g.browser && g.calls >= BROWSER_FOLD_AT_CALLS) {
+      return [...lead, (
+        <Fragment key={g.id}>
+          <BrowserStrip items={g.run}>
+            {g.run.map((it) => <Item key={it.id} item={it} agent={agent} mark={marks.get(it.id)} calls={calls} who={who} />)}
+          </BrowserStrip>
+          {footer}
+        </Fragment>
+      )];
+    }
     if (!g.run || g.calls < FOLD_AT_CALLS) {
       // Every row is a keyed Fragment, footer or not: if a footer arriving
       // changed the element type here, React would remount the row and replay

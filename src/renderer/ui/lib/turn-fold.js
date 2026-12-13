@@ -14,6 +14,7 @@
    No JSX, so plain node checks the same rules the transcript is drawn by:
    scripts/turn-fold-check.mjs. */
 import { bucketOf, toolLabel, toolSummary, toolTitle } from './tools.js';
+import { browserSentence } from './browser-steps.js';
 import { teamTool } from '../../../shared/team-message.js';
 import { routineTool } from '../../../shared/routine-tool.js';
 import { memoryTool, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../../shared/memory-tool.js';
@@ -73,6 +74,8 @@ export function activityLine(items) {
     const k = bucketOf(it);
     counts.set(k, (counts.get(k) || 0) + 1);
   }
+  // A turn that only used the browser says what it did there, in order.
+  if (counts.size === 1 && counts.has('browser')) return browserSentence(items);
   const parts = ORDER.filter((k) => counts.has(k)).map((k) => PHRASE[k](counts.get(k)));
   if (!parts.length) return thoughts ? 'Thought it through' : '';
   const line = parts.join(' · ');
