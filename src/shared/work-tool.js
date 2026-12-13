@@ -36,14 +36,17 @@ const ID = /^dlg_[0-9a-f]{8}$/;
 
 // The modes a teammate may ask its project work to run in, from the one that
 // lets the session do least on its own to the one that lets it do most.
-// Bypass is the person's to give, never a bot's, as in hire-tool.js.
-const WORK_MODES = ['plan', 'ask', 'auto'];
+// Bypass is the person's to give: a bot passes it on only when the person
+// asked for it in their own message (see runOf in main/delegations.js).
+const WORK_MODES = ['plan', 'ask', 'auto', 'bypass'];
+const AGENTS = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'copilot'];
 const MODE_RANK = { plan: 0, ask: 1, auto: 2, bypass: 3 };
 
 const DESCRIPTIONS = {
   [START]: 'Start engineering work in one of your projects: a separate session works in that project\'s folder with the task you give it. '
     + 'It returns at once; the session\'s result comes back to you as a new message. Give the whole task, with everything the session needs. '
-    + 'Leave model and mode out to run it as the person set the project up; set them when the task calls for it, such as plan to investigate without changing anything. '
+    + 'Leave agent, model and mode out to run it as the person set the project up. When the person tells you which agent, model or mode to use, pass exactly that; '
+    + 'you may also lower the mode yourself, such as plan to investigate without changing anything, but never pick a freer mode than they asked for. '
     + 'Pass work (a dlg_ id) to send a follow-up to the same session instead.',
   [STATUS]: 'How your project work stands: one piece by its dlg_ id, or all your open and recent work.',
   [STOP]: 'Stop a piece of project work by its dlg_ id: its running turn stops, or it leaves the queue.',
@@ -56,10 +59,13 @@ function schema(name, z) {
     project: z.string().describe('One of your projects, by name.'),
     task: z.string().describe('Everything the session needs to do the work.'),
     title: z.string().optional().describe('A few words for the line the person sees, such as "Rename the heading".'),
-    model: z.string().optional().describe('The model the session runs on, by id or name as its agent lists it, such as "sonnet" or "claude-opus-5-5". '
+    agent: z.string().optional().describe(`The agent (CLI) the session runs on: ${AGENTS.join(', ')}; it must be installed. `
       + 'Default: the one set for this project, else yours. New work only.'),
-    mode: z.enum(WORK_MODES).optional().describe('The session\'s permission mode: plan (reads and plans, changes nothing), ask (asks the person before changes) or auto. '
-      + 'Default: the one set for this project, else yours. You can lower it, never raise it. New work only.'),
+    model: z.string().optional().describe('The model the session runs on, by id or name as its agent lists it, such as "sonnet" or "claude-opus-5-5". '
+      + 'Checked against the agent above when you name one. Default: the one set for this project, else yours (another agent starts on its own default). New work only.'),
+    mode: z.enum(WORK_MODES).optional().describe('The session\'s permission mode: plan (reads and plans, changes nothing), ask (asks the person before changes), auto (accepts edits) or bypass (asks nothing). '
+      + 'Default: the one set for this project, else yours. Pass a freer mode only when the person asked for it in their message; '
+      + 'work started for a routine or another teammate stays within the project\'s or your own mode, and never bypass. New work only.'),
     work: z.string().optional().describe('A dlg_ id to continue that work in the same session.'),
   };
 }
@@ -111,8 +117,10 @@ const REFUSE = {
   undelivered: (p, why) => notStarted(`Conn could not open ${p} (${why}).`),
   model: (want, agent, models) => notStarted(`${agent} has no model "${want}". Its models: ${models.join(', ')}. Leave model out for the project's own.`),
   mode: (want) => notStarted(`mode is one of ${WORK_MODES.join(', ')}, not "${want}".`),
-  modeAbove: (want, most, project) => notStarted(`work in ${project} runs in ${most} mode at most, so it cannot start in ${want}. Leave mode out, or ask the person to change the project's mode.`),
-  setAtStart: () => `${NOT_SENT}model and mode are set when work starts. Leave them out to continue this work, or start new work.`,
+  modeAbove: (want, most, project, origin) => notStarted(`work a ${origin === 'routine' ? 'routine' : 'teammate'} sets going in ${project} runs in ${most} mode at most, so it cannot start in ${want}. Leave mode out or pick one up to ${most}; only the person, in their own message, can ask for a freer mode, or they can change the project's or your mode.`),
+  agent: (want, installed) => notStarted(`there is no agent "${want}". Installed: ${installed.join(', ') || 'none'}. Leave agent out for the project's own.`),
+  notInstalled: (want, installed) => notStarted(`${want} is not installed on this computer. Installed: ${installed.join(', ') || 'none'}. Leave agent out for the project's own.`),
+  setAtStart: () => `${NOT_SENT}agent, model and mode are set when work starts. Leave them out to continue this work, or start new work.`,
 };
 
 // "Started in shop on Sonnet 5.5, plan mode:" when the bot chose either.
