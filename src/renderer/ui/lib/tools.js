@@ -71,6 +71,8 @@ export const DOING = {
   browser_forward: 'Going forward',
   browser_reload: 'Reloading the page',
   browser_tab_new: 'Opening a tab',
+  browser_preview_list: 'Listing dev servers',
+  browser_preview_start: 'Starting a dev server',
   browser_batch: 'Running browser steps',
   search_history: 'Searching history',
   read_history: 'Reading history',

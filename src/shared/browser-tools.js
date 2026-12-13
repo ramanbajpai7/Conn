@@ -234,6 +234,22 @@ function browserTools(z) {
       render: (r) => `closed ${r.closed}${r.current ? `, now driving ${r.current}` : ''}`,
     },
     {
+      name: 'browser_preview_list', bridgeTool: 'previewList', label: 'Dev servers', title: 'List dev servers',
+      description: 'The dev servers the project lists in .claude/launch.json, with port, url and whether each is running.',
+      schema: {},
+      render: (r) => [
+        r.error && `${r.file}: ${r.error}`,
+        ...r.configurations.map((c) => (c.error ? `${c.name}: ${c.error}`
+          : `${c.name}: ${c.status}${c.port ? `, port ${c.port}` : ''}${c.url ? `, ${c.url}` : ''}`)),
+      ].filter(Boolean).join('\n') || (r.exists ? `${r.file} lists no configurations` : `no ${r.file} in this project`),
+    },
+    {
+      name: 'browser_preview_start', bridgeTool: 'previewStart', label: 'Start server', title: 'Start a dev server',
+      description: 'Start a dev server by its name in .claude/launch.json, in a terminal tab the person can see, unless its port already answers. Waits up to 60 s for it, then loads its url in the tab you drive.',
+      schema: { name: z.string() },
+      render: (r) => `${r.name} ${r.already ? 'was already running' : 'started'}; ${r.page ? page(r.page) : r.url}`,
+    },
+    {
       name: 'browser_batch', bridgeTool: 'batch', label: 'Browser steps', title: 'Browser steps',
       description: 'Up to 15 browser steps in order: {tool, ...args}, bare names (click, fill...). Stops on failure. SDK-host hooks on single tools miss steps; match browser_batch or * and inspect actions, or call tools alone.',
       schema: { actions: z.array(z.object({ tool: z.string() }).passthrough()).max(BATCH_MAX) },
@@ -372,6 +388,7 @@ const INSTRUCTIONS = [
   'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console or a network step.',
   'A tabs step lists this chat\'s tabs: which you drive, which the human sees.',
   'The tab you start on may hold the person\'s own app, so use a tab_new step for anything unrelated, like docs.',
+  'A preview_start step runs a dev server the project names in .claude/launch.json and opens it; preview_list lists them.',
   'browser_tab_select changes which tab your tools act on. A subagent\'s first browser_navigate opens a tab of its own.',
 ].join(' ');
 

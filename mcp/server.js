@@ -149,6 +149,7 @@ const server = new McpServer(
       'browser_snapshot returns [ref=eN] handles that browser_click and other actions take; browser_find returns only those matching a query.',
       ...(ownRules ? [] : ['Put steps you can plan ahead in one browser_batch call; any browser tool is a step there, named bare.']),
       'Action results list console errors and failed requests seen by the time they return; later ones show in browser_console.',
+      'browser_preview_list and browser_preview_start list and start the dev servers the project names in .claude/launch.json.',
     ] : []),
     ...(computer ? [COMPUTER_INSTRUCTIONS] : []),
     ...(team && teamNote ? [teamNote] : []),

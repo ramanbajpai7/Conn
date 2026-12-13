@@ -7,9 +7,10 @@ const { spawn } = require('child_process');
 const { BrowserPane, normalizeUrl, searchSuggestions, modelCopy } = require('./browser');
 const { abortAll: abortAllRecordings } = require('./recorder');
 const { Terminal } = require('./terminal');
+const launchConfig = require('./launch-config');
 const { Bridge } = require('./bridge');
 const { startMobileGate } = require('./mobile-gate');
-const { runTool, TAB_TOOLS, CAUSES, SETTLES } = require('./tools');
+const { runTool, TAB_TOOLS, LAUNCH_TOOLS, CAUSES, SETTLES } = require('./tools');
 const { createTabRouter } = require('./tab-router');
 const { AgentSession } = require('./agent');
 const { SHOT_NOTE, planBatch, runBatch } = require('../shared/browser-tools');
@@ -1870,12 +1871,121 @@ function tabOps(cwd, actor) {
   };
 }
 
+/* Dev servers from a project's .claude/launch.json. A configuration that is
+   started runs in a terminal tab of its own: main asks the window for the tab
+   (launch:open), the window's term:create names the pending run, and the pty
+   is the server itself. Running means that pty is alive, or, for one started
+   some other way, that its port answers. */
+const launchRuns = new Map();      // `${project}\0${name}` -> Terminal
+const launchPending = new Map();   // token -> { key, project, cmd, started }
+const launchProgress = new Map();  // key -> what the start is waiting for
+const launchWatches = new Map();   // project -> stop watching
+const LAUNCH_WAIT_MS = 60000;
+const launchKey = (project, name) => `${project}\0${name}`;
+
+function launchChanged(project) { send('launch:changed', { project }); }
+
+async function launchList(project) {
+  if (!project) return { file: launchConfig.FILE, exists: false, configurations: [] };
+  if (!launchWatches.has(project) && open.has(project)) {
+    launchWatches.set(project, launchConfig.watch(project, () => launchChanged(project)));
+  }
+  const read = launchConfig.read(project);
+  const configurations = await Promise.all(read.configurations.map(async (c) => {
+    if (c.error) return c;
+    const key = launchKey(project, c.name);
+    const ours = launchRuns.has(key);
+    const up = c.port ? await launchConfig.listening(c.port) : false;
+    const status = launchProgress.has(key) ? 'starting' : ours || up ? 'running' : 'stopped';
+    return { ...c, status, ours, url: launchConfig.urlOf(c), progress: launchProgress.get(key) || null };
+  }));
+  return { file: launchConfig.FILE, exists: read.exists, error: read.error, configurations };
+}
+
+// Starts a configuration, unless it is already up, and answers once its port
+// takes connections, with the URL to open. One with no port is ready when its
+// terminal prints a local URL.
+async function launchStart(project, name) {
+  if (!project) throw new Error('no project is open');
+  const { configurations, error } = launchConfig.read(project);
+  const c = configurations.find((x) => x.name === name);
+  if (!c) {
+    const names = configurations.map((x) => x.name).filter(Boolean);
+    throw new Error(error || `no configuration named ${JSON.stringify(name)} in ${launchConfig.FILE}${names.length ? `; there are: ${names.join(', ')}` : ''}`);
+  }
+  if (c.error) throw new Error(`${c.name}: ${c.error}`);
+  const key = launchKey(project, c.name);
+  if (c.port && await launchConfig.listening(c.port)) return { name: c.name, url: launchConfig.urlOf(c), already: true };
+
+  launchProgress.set(key, 'starting');
+  launchChanged(project);
+  try {
+    let t = launchRuns.get(key);
+    if (!t) {
+      const token = randomBytes(8).toString('hex');
+      t = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { launchPending.delete(token); reject(new Error('the window did not open a terminal for it')); }, 10000);
+        launchPending.set(token, {
+          key, project, cmd: launchConfig.command(project, c),
+          started: (term) => { clearTimeout(timer); resolve(term); },
+        });
+        send('launch:open', { project, token, name: c.name });
+      });
+    }
+    const url = await new Promise((resolve, reject) => {
+      const since = Date.now();
+      let tick = null;
+      const finish = (fn, v) => { clearInterval(tick); clearTimeout(limit); t.off('exit', exited); t.off('url', printed); fn(v); };
+      const exited = (code) => finish(reject, new Error(`${c.name} exited (code ${code}) before ${c.port ? `port ${c.port} opened` : 'it printed a URL'}`));
+      const printed = (u) => { if (!c.port) finish(resolve, c.url || u); };
+      const limit = setTimeout(() => finish(reject, new Error(`${c.name} did not ${c.port ? `open port ${c.port}` : 'print a local URL'} within ${LAUNCH_WAIT_MS / 1000} s; its terminal tab says why`)), LAUNCH_WAIT_MS);
+      t.on('exit', exited);
+      t.on('url', printed);
+      if (c.port) {
+        tick = setInterval(async () => {
+          launchProgress.set(key, `waiting for port ${c.port}, ${Math.round((Date.now() - since) / 1000)} s`);
+          launchChanged(project);
+          if (await launchConfig.listening(c.port)) finish(resolve, launchConfig.urlOf(c));
+        }, 500);
+      }
+    });
+    return { name: c.name, url };
+  } finally {
+    launchProgress.delete(key);
+    launchChanged(project);
+  }
+}
+
+function launchStop(project, name) {
+  const t = launchRuns.get(launchKey(project, name));
+  if (!t) return { error: `${name} was not started from Conn, so Conn cannot stop it` };
+  t.kill();
+  return { stopped: name };
+}
+
 // Permission is already settled by the caller; this never asks. With
 // `report` the answer is { result, caused }: the pane's report of what a
 // page-changing tool left in the console and the network, or null, for the
 // agent's copy of the result. Without it the result is as it always was, for
 // the CLI and anything else reading it.
 async function driveTool(tool, args, { cwd, actor, report = false }) {
+  if (LAUNCH_TOOLS.has(tool)) {
+    send('agent:activity', { tool, args, t: Date.now(), actor, project: cwd || focused, tab: router.current(actor), reveal: false });
+    const result = await runTool(tool, args, {
+      launch: {
+        list: () => launchList(cwd || focusedCwd()),
+        // Ready, then an ordinary navigate on the agent's tab, which leases,
+        // reveals and reports the way a navigate called alone does.
+        start: async (name) => {
+          const started = await launchStart(cwd || focusedCwd(), name);
+          const loaded = await driveTool('navigate', { url: started.url }, { cwd, actor, report });
+          return report ? { result: { ...started, page: loaded.result }, caused: loaded.caused } : { ...started, page: loaded };
+        },
+      },
+    });
+    if (tool === 'previewStart') return result;
+    return report ? { result, caused: null } : result;
+  }
   if (TAB_TOOLS.has(tool)) {
     send('agent:activity', { tool, args, t: Date.now(), actor, project: cwd || focused, tab: router.current(actor), reveal: false });
     const since = Date.now();
@@ -3430,7 +3540,7 @@ function registerIpc() {
   });
 
   // --- terminal ---
-  ipcMain.handle('term:create', (_e, { cwd, cols, rows, shell: sh, project, computer } = {}) => {
+  ipcMain.handle('term:create', (_e, { cwd, cols, rows, shell: sh, project, computer, launch } = {}) => {
     const id = 't' + (terms.size + 1) + '-' + Date.now().toString(36);
     const extraPath = binDir(ROOT);
     // A shell belongs to the project it was opened in, so closing that project
@@ -3440,9 +3550,15 @@ function registerIpc() {
     // main builds the docker command, so nothing the window sends is run.
     const inside = typeof computer === 'string' && teammates.get(computer)?.computer ? computers.terminalArgs(computer) : null;
     if (computer && !inside) return { error: 'That computer is not running.' };
+    // A dev server from launch.json runs as the tab's own process, not typed
+    // into a shell, so stopping it is killing the pty.
+    const run = launch ? launchPending.get(launch) : null;
+    if (launch && !run) return { error: 'That server was already started or given up on.' };
     const t = new Terminal({
-      id, cwd: cwd || home, cols, rows, shell: inside ? inside.file : sh, args: inside?.args,
+      id, cwd: run?.cmd.cwd || cwd || home, cols, rows,
+      shell: run?.cmd.file || (inside ? inside.file : sh), args: run?.cmd.args || inside?.args,
       env: {
+        ...run?.cmd.env,
         ...bridge.env(),
         // What `conn ask` typed in here reads to find its way back to the
         // right project's chat.
@@ -3455,9 +3571,19 @@ function registerIpc() {
     });
     t.on('data', (data) => send('term:data', { id, data }));
     t.on('exit', (code) => { send('term:exit', { id, code }); terms.delete(id); if (inside) computers.dropHolder(`term:${id}`); });
-    t.on('url', (url) => send('term:url', { id, url, project: home }));
+    // A launch.json server is opened by launchStart once it is up, so its
+    // printed URL offers nothing the window should toast about.
+    t.on('url', (url) => { if (!t.launch) send('term:url', { id, url, project: home }); });
     t.project = home;
     terms.set(id, t);
+    if (run) {
+      launchPending.delete(launch);
+      t.launch = run.key;
+      launchRuns.set(run.key, t);
+      t.on('exit', () => { if (launchRuns.get(run.key) === t) launchRuns.delete(run.key); launchChanged(run.project); });
+      run.started(t);
+      launchChanged(run.project);
+    }
     // A shell open on a computer is someone using it: it does not idle off
     // to sleep under them. The count goes when the shell does.
     if (inside) computers.viewer(computer, true, `term:${id}`);
@@ -3466,6 +3592,16 @@ function registerIpc() {
   ipcMain.on('term:input', (_e, { id, data }) => terms.get(id)?.write(data));
   ipcMain.on('term:resize', (_e, { id, cols, rows }) => terms.get(id)?.resize(cols, rows));
   ipcMain.on('term:kill', (_e, { id }) => { terms.get(id)?.kill(); terms.delete(id); computers.dropHolder(`term:${id}`); });
+
+  // --- dev servers (.claude/launch.json) ---
+  ipcMain.handle('launch:list', (_e, { project } = {}) => launchList(openDir(project) || focusedCwd()));
+  ipcMain.handle('launch:start', async (_e, { project, name } = {}) => {
+    try { return await launchStart(openDir(project) || focusedCwd(), name); } catch (e) { return { error: e.message }; }
+  });
+  ipcMain.handle('launch:stop', (_e, { project, name } = {}) => launchStop(openDir(project) || focusedCwd(), name));
+  ipcMain.handle('launch:ensure', (_e, { project } = {}) => {
+    try { return { path: launchConfig.ensure(openDir(project) || focusedCwd()) }; } catch (e) { return { error: e.message }; }
+  });
 
   // --- agent ---
   // `session` is what the chat was last known as. A chat parked while idle has

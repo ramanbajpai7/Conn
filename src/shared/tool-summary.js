@@ -86,6 +86,8 @@ const SUMMARY = {
   browser_tab_new: (i) => bareUrl(i.url),
   browser_tab_select: (i) => i.tab,
   browser_tab_close: (i) => i.tab,
+  browser_preview_list: nothing,
+  browser_preview_start: (i) => i.name,
   browser_batch: (i) => (Array.isArray(i.actions) ? i.actions.map((a) => String(a?.tool ?? '?').replace(/^browser_/, '')).join(', ') : ''),
   // A teammate's computer: where the pointer goes, what is typed, what runs.
   computer_screenshot: nothing,

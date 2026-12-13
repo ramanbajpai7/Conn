@@ -313,6 +313,10 @@ const typeOnStart = new Map();
 // { id, name } of the teammate. Main builds the docker command from the id;
 // see term:create.
 const onComputer = new Map();
+// Terminal tabs that run a dev server from launch.json, by tab id ->
+// { token, name }. Main spawns the server itself once term:create names the
+// token; see launch:start.
+const onLaunch = new Map();
 
 function spawnShell(dir, tabId) {
   const box = $('#terms');
@@ -362,7 +366,8 @@ function spawnShell(dir, tabId) {
 function start(shell) {
   const { tabId, dir, term } = shell;
   const computer = onComputer.get(tabId) || null;
-  window.conn.term.create({ cols: term.cols, rows: term.rows, project: dir, computer: computer?.id }).then(({ id, shell: name, error }) => {
+  const launch = onLaunch.get(tabId) || null;
+  window.conn.term.create({ cols: term.cols, rows: term.rows, project: dir, computer: computer?.id, launch: launch?.token }).then(({ id, shell: name, error }) => {
     if (error) {
       term.write(`\x1b[90m${error}\x1b[0m\r\n`);
       setTabTitle(dir, tabId, 'exited');
@@ -372,7 +377,7 @@ function start(shell) {
     // pty is real by then, so it has to be killed rather than forgotten.
     if (shells.get(tabId) !== shell) return window.conn.term.kill(id);
     shell.id = id;
-    if (name) setTabTitle(dir, tabId, computer ? `${computer.name}'s computer` : name);
+    if (name) setTabTitle(dir, tabId, launch ? launch.name : computer ? `${computer.name}'s computer` : name);
     term.onData((d) => window.conn.term.input(id, d));
     term.onResize(({ cols, rows }) => window.conn.term.resize(id, cols, rows));
     // A fit while main was spawning resized the grid with no pty to tell.
@@ -388,6 +393,7 @@ function disposeShell(shell) {
   shells.delete(shell.tabId);
   typeOnStart.delete(shell.tabId);
   onComputer.delete(shell.tabId);
+  onLaunch.delete(shell.tabId);
   if (shell.id) window.conn.term.kill(shell.id);
   shell.term.dispose();
   shell.host.remove();
@@ -441,6 +447,17 @@ function newTerminalTab(command, { computer } = {}) {
   syncRight();
   requestAnimationFrame(() => { syncBounds(); resizeActive(); });
 }
+
+// Main starting a dev server: a terminal tab in that project whose process is
+// the server, so its output is on screen and closing the tab stops it.
+window.conn.launch.onOpen(({ project, token, name }) => {
+  const dir = state.open.has(project) ? project : state.focused;
+  const tab = openTab(dir, 'terminal', null, { reveal: dir === state.focused });
+  if (!tab) return;
+  onLaunch.set(tab.id, { token, name });
+  syncRight();
+  requestAnimationFrame(() => { syncBounds(); resizeActive(); });
+});
 
 export const focusShell = () => shownShell()?.term.focus();
 

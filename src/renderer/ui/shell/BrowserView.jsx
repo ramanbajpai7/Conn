@@ -39,13 +39,16 @@ import {
   LaptopIcon,
   MonitorIcon,
   MousePointer2Icon,
+  PlayIcon,
   RadioTowerIcon,
   RotateCcwSquareIcon,
   RotateCwIcon,
   ScanIcon,
   SearchIcon,
+  ServerIcon,
   SmartphoneIcon,
   SparklesIcon,
+  SquareIcon,
   StarIcon,
   TabletIcon,
   TerminalIcon,
@@ -72,7 +75,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { runCommand } from '../../app.js';
+import { runCommand, toast } from '../../app.js';
 import {
   bookmarkBarOn,
   bookmarksOf,
@@ -83,6 +86,7 @@ import {
   askAboutError,
   attachBrowser,
   detachBrowser,
+  dirOfTab,
   poppedTab,
   clearLogs,
   consoleErrors,
@@ -784,10 +788,105 @@ function RecentRow({ entry, onOpen, onRemove }) {
   );
 }
 
+/* The project's dev servers from .claude/launch.json, read by main, which
+   says again whenever the file changes or a server starts or stops. Ports
+   started outside Conn are only seen by asking, so it asks every few seconds
+   while the page is up. */
+function useLaunch(dir) {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    if (!dir) return undefined;
+    let live = true;
+    const load = () => window.conn.launch.list(dir).then((l) => { if (live) setList(l); }).catch(() => {});
+    load();
+    const off = window.conn.launch.onChanged(({ project }) => { if (project === dir) load(); });
+    const timer = setInterval(load, 4000);
+    return () => { live = false; off?.(); clearInterval(timer); };
+  }, [dir]);
+  return list;
+}
+
+async function editLaunch(dir) {
+  const r = await window.conn.launch.ensure(dir);
+  if (r?.error) toast(`Could not make .claude/launch.json: ${r.error}`);
+  else runCommand('openFile', r.path);
+}
+
+function DevServerRow({ config, dir, tab }) {
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    const r = await window.conn.launch.start(dir, config.name);
+    setBusy(false);
+    if (r?.error) toast(r.error);
+    else if (r?.url) navigateTab(r.url, tab);
+  };
+  const stop = async () => {
+    const r = await window.conn.launch.stop(dir, config.name);
+    if (r?.error) toast(r.error);
+  };
+  const starting = busy || config.status === 'starting';
+  const running = config.status === 'running';
+  const detail = config.error || (starting ? config.progress || 'starting' : config.port ? `port ${config.port}` : 'no port');
+  return (
+    <div className="flex w-full items-center gap-3 px-3 py-2.5">
+      <button
+        type="button"
+        disabled={!running || !config.url}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+        onClick={() => navigateTab(config.url, tab)}>
+        <span className={`size-2 shrink-0 rounded-full ${running ? 'bg-emerald-500' : starting ? 'animate-pulse bg-amber-500' : 'bg-muted-foreground/40'}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium text-sm">{config.name}</span>
+          <span className={`block truncate text-xs ${config.error ? 'text-destructive' : 'text-muted-foreground'}`}>{detail}</span>
+        </span>
+      </button>
+      {!config.error && (running && config.ours ? (
+        <Button variant="ghost" size="icon" className="size-7" aria-label={`Stop ${config.name}`} onClick={stop}>
+          <SquareIcon className="size-3.5" />
+        </Button>
+      ) : !running && (
+        <Button variant="ghost" size="icon" className="size-7" aria-label={`Start ${config.name}`} disabled={starting} onClick={start}>
+          <PlayIcon className="size-3.5" />
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function DevServers({ launch, dir, tab }) {
+  if (!launch) return null;
+  const configs = launch.configurations || [];
+  return (
+    <div className="flex flex-col gap-2">
+      {(configs.length > 0 || launch.error) && (
+        <>
+          <div className="flex items-center gap-2 text-muted-foreground text-sm">
+            <ServerIcon className="size-4 shrink-0" />
+            <h2 className="font-medium">Dev servers</h2>
+          </div>
+          <div className="overflow-hidden rounded-lg border">
+            {launch.error && <p className="px-3 py-2.5 text-destructive text-xs">{launch.error}</p>}
+            {configs.map((c) => <DevServerRow key={c.name} config={c} dir={dir} tab={tab} />)}
+          </div>
+        </>
+      )}
+      <p className="text-[11px] text-muted-foreground">
+        Run a server to preview your app, or enter a URL. Edit this list in{' '}
+        <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => editLaunch(dir)}>
+          .claude/launch.json
+        </button>.
+      </p>
+    </div>
+  );
+}
+
 function Placeholder({ tab }) {
   useBrowser(tab);
   const recents = recentUrls().slice(0, 8);
   const servers = localServers();
+  const dir = dirOfTab(tab);
+  const launch = useLaunch(dir);
 
   const address = () => {
     const box = document.getElementById('url');
@@ -795,7 +894,7 @@ function Placeholder({ tab }) {
     box?.select();
   };
 
-  const hasLists = recents.length > 0 || servers.length > 0;
+  const hasLists = recents.length > 0 || servers.length > 0 || launch?.configurations?.length > 0 || !!launch?.error;
 
   return (
     <div className="absolute inset-0 overflow-y-auto">
@@ -820,6 +919,7 @@ function Placeholder({ tab }) {
             <p className="text-[11px] text-muted-foreground">
               <code>conn go 3000</code> from the shell or the agent
             </p>
+            <DevServers launch={launch} dir={dir} tab={tab} />
           </EmptyContent>
         </Empty>
       ) : (
@@ -841,6 +941,8 @@ function Placeholder({ tab }) {
               </div>
             </div>
           )}
+
+          <DevServers launch={launch} dir={dir} tab={tab} />
 
           {servers.length > 0 && (
             <div className="flex flex-col gap-2">
