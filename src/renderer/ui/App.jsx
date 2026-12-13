@@ -17,7 +17,7 @@ import { FleetStrip } from '@/components/fleet-strip';
 import { CARRY_ON, HandBackStrip } from '@/components/hand-back-strip';
 import { SubagentSheet } from '@/components/subagent-sheet';
 import { ChatFloor } from '@/components/working-panel';
-import { ChatOverview } from '@/components/chat-overview';
+import SessionFloat from './shell/SessionView';
 import { ChatOutline, SHOW_TURN } from '@/components/chat-outline';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Composer } from '@/components/composer';
@@ -73,7 +73,7 @@ import { SkillProposalCard } from '@/components/skill-proposal-card';
 import { boardState, getBoardVersion, lastSpace, rememberSpace, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
-import { Activity, ChatMenu, PanelToggle, SidebarButton } from './shell/HeaderTools';
+import { Activity, ChatMenu, PanelToggle, SessionToggle, SidebarButton } from './shell/HeaderTools';
 import { ComposerFloat, focusFloat } from './shell/composer-float.js';
 import { PortalHost } from './lib/portal-host.js';
 import { canvasState, onSelection, select, setBoard } from './shell/canvas-store.js';
@@ -992,7 +992,7 @@ export default function App() {
     <>
       {!peeking && transcript}
 
-      {!empty && <ChatOverview agent={agent} />}
+      {!empty && <SessionFloat agent={agent} />}
 
       {!peeking && fleet}
 
@@ -1033,7 +1033,7 @@ export default function App() {
       <>
         <ChatSheetHead title={agent.title} project={agent.project}>
           {agent.busy && <TurnClock since={agent.startedAt} />}
-          <span data-overview-slot className="flex items-center empty:hidden" />
+          {!empty && <SessionToggle />}
         </ChatSheetHead>
         {chat}
       </>
@@ -1070,10 +1070,8 @@ export default function App() {
           <ChatMenu empty={empty} busy={agent.busy} exporting={exportBusy} onExport={exportChat} />
         </div>
         <div className="flex shrink-0 items-center justify-end gap-1">
-          {/* Where the chat overview's button goes while it is folded
-              (ChatOverview portals into it), up here rather than over the
-              transcript's first bubble. */}
-          <span data-overview-slot className="flex items-center empty:hidden" />
+          {/* Session details: the floating panel over the chat's top right. */}
+          {!empty && <SessionToggle />}
           <Activity />
           {/* Stays for as long as there is a newer Conn, so a toast waved away
               or never seen is not the only place the news was. */}
