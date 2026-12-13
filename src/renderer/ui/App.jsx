@@ -1222,8 +1222,21 @@ export function Items({ items, agent, from = 0, fold = false, who = null, view =
   return <DeveloperItems items={items} agent={agent} from={from} fold={fold} who={who} />;
 }
 
+/* A call you denied never ran, so its row would only say "denied" inside a
+   folded group. It draws as the denied card instead, in the row's place and
+   outside any run (a perm item never folds). A batch keeps its row: its other
+   steps did run. */
+function deniedAsCards({ marks, rest }) {
+  const swap = new Map([...marks].filter(([, p]) => p.decided === 'deny' && !p.batch));
+  if (!swap.size) return { marks, rest };
+  return {
+    marks: new Map([...marks].filter(([id]) => !swap.has(id))),
+    rest: rest.map((it) => swap.get(it.id) || it),
+  };
+}
+
 function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
-  const { marks, rest: drawn } = useMemo(() => attachPerms(items), [items]);
+  const { marks, rest: drawn } = useMemo(() => deniedAsCards(attachPerms(items)), [items]);
   // remember and update_memory draw no rows: the Memory line after the turn
   // stands for them (see memoryTurns).
   const { rest, memTurns, ids: allIds } = useMemo(() => memoryTurns(drawn), [drawn]);

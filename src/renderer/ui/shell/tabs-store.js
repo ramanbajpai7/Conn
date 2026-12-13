@@ -219,7 +219,10 @@ function spliceTab(panel, id) {
   if (panel.activeId === id) {
     const next = panel.tabs[at] || panel.tabs[at - 1] || null;
     panel.activeId = next?.id || null;
-    if (!next && panel.open) setOpen(panel, false);
+    // The last tab going leaves the column up on its launcher, which lists
+    // what it can open; only its own Close puts it away. Full width over a
+    // launcher would hide the chat for nothing, so that much gives way.
+    if (!next && panel.full && isFront(panel)) setLayout({ previewFull: false });
   }
   changed();
   return gone;
