@@ -12,11 +12,14 @@ import {
   CheckIcon,
   CodeXmlIcon,
   CopyIcon,
+  EllipsisIcon,
+  FileDownIcon,
   FolderOpenIcon,
   GaugeIcon,
   MousePointer2Icon,
   PanelLeftIcon,
   PanelRightIcon,
+  PencilIcon,
   RotateCwIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +31,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
@@ -236,6 +242,106 @@ export function OpenIn({ folder = project }) {
           <RotateCwIcon />
           Refresh editor list
         </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/* The chat's own `…`, right after its title: what you do to this chat now and
+   then (rename, export, copy the last reply) and the folder tools that used to
+   be icons of their own (session details, open in an editor). The header keeps
+   only the list's button and the side panel's. */
+export function ChatMenu({ empty = false, busy = false, exporting = false, onExport, folder = project }) {
+  const [, bump] = useState(0);
+  useEffect(() => onProject(() => bump((n) => n + 1)), []);
+  const list = useEditors().list;
+  const [open, setOpen] = useState(false);
+  usePaneCover(open);
+  const pick = chosenEditor();
+  const canRename = !empty && !!window.connRail?.renameActive;
+  const editorsHere = list.length > 0 && !!folder.chosen;
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          data-slot="chat-menu"
+          title="More for this chat"
+          aria-label="More for this chat"
+          className="size-7 shrink-0 rounded-lg text-fg-3 hover:bg-hover hover:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg [&_svg]:size-4">
+          <EllipsisIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-56">
+        {canRename && (
+          <DropdownMenuItem onSelect={() => window.connRail.renameActive()}>
+            <PencilIcon />
+            Rename
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem disabled={empty || busy || exporting} title="Export this chat as Markdown" onSelect={onExport}>
+          <FileDownIcon />
+          Export chat
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={empty} onSelect={() => runCommand('copyLastReply')}>
+          <CopyIcon />
+          Copy last reply
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => runCommand('session')}>
+          <GaugeIcon />
+          Session details
+        </DropdownMenuItem>
+        {editorsHere && pick && (
+          <DropdownMenuItem title={pick.bin} onSelect={() => openEditor(pick.id)}>
+            {pick.icon ? <img src={pick.icon} alt="" className="size-4 rounded-xs" /> : <CodeXmlIcon />}
+            Open in {pick.name}
+          </DropdownMenuItem>
+        )}
+        {folder.chosen && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FolderOpenIcon />
+              {editorsHere ? 'Open folder in' : 'Folder'}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-60">
+              {editorsHere && (
+                <>
+                  <DropdownMenuGroup>
+                    {[...list].sort((a, b) => (b.id === pick?.id) - (a.id === pick?.id)).map((e) => (
+                      <DropdownMenuItem key={e.id} title={e.bin} onSelect={() => openEditor(e.id)}>
+                        {e.icon ? <img src={e.icon} alt="" className="size-4 rounded-xs" /> : <CodeXmlIcon />}
+                        <span className="truncate">{e.name}</span>
+                        {e.id === pick?.id && (
+                          <span className="ml-auto flex items-center gap-1 text-muted-foreground text-xs">
+                            <CheckIcon className="size-3.5" /> Default
+                          </span>
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              <DropdownMenuItem onSelect={() => window.conn.files.openExternal('')}>
+                <FolderOpenIcon />
+                Show in file manager
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigator.clipboard.writeText(folder.dir)}>
+                <CopyIcon />
+                Copy folder path
+              </DropdownMenuItem>
+              {editorsHere && (
+                <DropdownMenuItem className="text-muted-foreground text-xs" onSelect={() => loadEditors({ fresh: true })}>
+                  <RotateCwIcon />
+                  Refresh editor list
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

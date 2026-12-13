@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-import { ArrowLeftIcon, ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, FolderIcon, PinIcon, FileDownIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
+import { ArrowLeftIcon, ArrowUpCircleIcon, CheckIcon, ChevronRightIcon, CircleCheckIcon, FolderIcon, PinIcon, HistoryIcon, MessagesSquareIcon, PencilIcon, PlusIcon, RepeatIcon, RotateCcwIcon, SquareIcon, Undo2Icon } from 'lucide-react';
 
 import { AgentPeek } from '@/components/agent-peek';
 import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-elements/conversation';
@@ -73,7 +73,7 @@ import { SkillProposalCard } from '@/components/skill-proposal-card';
 import { boardState, getBoardVersion, lastSpace, rememberSpace, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
-import { Activity, OpenIn, PanelToggle, SessionToggle, SidebarButton } from './shell/HeaderTools';
+import { Activity, ChatMenu, PanelToggle, SidebarButton } from './shell/HeaderTools';
 import { ComposerFloat, focusFloat } from './shell/composer-float.js';
 import { PortalHost } from './lib/portal-host.js';
 import { canvasState, onSelection, select, setBoard } from './shell/canvas-store.js';
@@ -1045,10 +1045,9 @@ export default function App() {
     <div className="relative flex h-full min-h-0 flex-col bg-background text-foreground">
       {dialogs}
       <div data-drag data-head-right className="relative flex h-[38px] flex-none items-center gap-1 pr-2 pl-2 text-sm text-foreground/90">
-        {/* Two equal sides with the pill between them: centred while there is
-            room, and in a narrow pane the pill gives way (its name truncates)
-            rather than sliding under the buttons. */}
-        <div className="flex min-w-fit flex-1 basis-0 items-center gap-1">
+        {/* The title sits on the left with its … menu right after it, and gets
+            the free width; the right keeps only what you reach for all the time. */}
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           {/* The list's toggle; resting on it with the list put away peeks it. */}
           <SidebarButton />
           {teammate && <Conversations teammate={teammate} agent={agent} />}
@@ -1067,26 +1066,15 @@ export default function App() {
               <ArrowLeftIcon />Back to {delegator.name}
             </Button>
           )}
+          <ChatPill teammate={teammate} agent={agent} where={agent.folderless ? null : folderName(project, agent.project)} presence={messenger ? presence : null} />
+          <ChatMenu empty={empty} busy={agent.busy} exporting={exportBusy} onExport={exportChat} />
         </div>
-        <ChatPill teammate={teammate} agent={agent} where={agent.folderless ? null : folderName(project, agent.project)} presence={messenger ? presence : null} />
-        <div className="flex min-w-fit flex-1 basis-0 shrink-0 items-center justify-end gap-1">
+        <div className="flex shrink-0 items-center justify-end gap-1">
           {/* Where the chat overview's button goes while it is folded
               (ChatOverview portals into it), up here rather than over the
               transcript's first bubble. */}
           <span data-overview-slot className="flex items-center empty:hidden" />
           <Activity />
-          {!empty && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Export chat"
-              title="Export this chat as Markdown"
-              disabled={agent.busy || exportBusy}
-              className="text-muted-foreground"
-              onClick={exportChat}>
-              <FileDownIcon />
-            </Button>
-          )}
           {/* Stays for as long as there is a newer Conn, so a toast waved away
               or never seen is not the only place the news was. */}
           {updates.app.behind && (
@@ -1099,8 +1087,6 @@ export default function App() {
               Update to {updates.app.latest}
             </Button>
           )}
-          <OpenIn />
-          <SessionToggle />
           <PanelToggle />
         </div>
       </div>
@@ -1812,7 +1798,7 @@ function ChatPill({ teammate, agent, where, presence = null }) {
     <>
       {teammate
         ? <TeammateAvatar teammate={teammate} size={20} state={agent.busy ? 'working' : 'idle'} />
-        : <ProviderTile provider={agent.provider} />}
+        : null}
       <span title={teammate ? teammate.name : agent.title} className="max-w-[24ch] min-w-0 truncate font-medium">{teammate ? teammate.name : agent.title}</span>
       {where && <span className="shrink-0 text-fg-3">· {where}</span>}
       {/* A teammate in the messenger shows typing… or working…, no clock. */}
@@ -1833,8 +1819,10 @@ function ChatPill({ teammate, agent, where, presence = null }) {
       {agent.busy && agent.routineRun && !agent.teamTurn && <span data-slot="routine-turn" className="shrink-0 text-fg-3">· routine</span>}
     </>
   );
-  const pill = 'mx-2 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-full border border-line py-0.5 pr-3 pl-1 text-[13px]';
-  if (!teammate) return <div data-chat-pill data-tour="chat-pill" className={pill}>{body}</div>;
+  const pill = 'mx-1 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-full border border-line py-0.5 pr-3 pl-1 text-[13px]';
+  // A project chat's is its title as plain text, the way a document heads
+  // itself; a teammate's stays a pill, since it is a face you can click.
+  if (!teammate) return <div data-chat-pill data-tour="chat-pill" className="ml-1 flex h-7 min-w-0 shrink items-center gap-1.5 text-[14px]">{body}</div>;
   return (
     <button
       type="button"

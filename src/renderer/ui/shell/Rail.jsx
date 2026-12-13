@@ -60,7 +60,8 @@ import {
   teammateState,
 } from './rail-store';
 import { toast } from './toast';
-import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
+import { TeammateAvatar } from '@/components/teammate-avatar';
+import { ProviderLogo } from '@/components/provider-logo';
 import { TeammateBot } from '@/components/teammate-bot';
 import { STARTERS, TEMPLATES } from '../../../shared/teammate-templates.js';
 import { hexOf } from '../../../shared/teammate.js';
@@ -158,12 +159,6 @@ function StatusMark({ state, done = false }) {
   return null;
 }
 
-const LINE_TONE = {
-  working: 'text-working',
-  waiting: 'text-needs',
-  failed: 'text-failed',
-};
-
 function TeammateMenu({ teammate, onDelete, pinFull }) {
   const fresh = () => { window.connChat?.startTeammate(teammate); focusComposer(); };
   return (
@@ -219,7 +214,7 @@ function TeammateRow({ teammate, current, onDelete, pinFull }) {
             data-teammate={teammate.id}
             data-tour="teammate-row"
             data-activity={state}
-            className="h-auto gap-[11px] rounded-[10px] px-2.5 py-2 font-normal data-[active=true]:font-normal"
+            className="h-auto gap-[11px] rounded-lg px-2.5 py-2 font-normal data-[active=true]:bg-hover data-[active=true]:font-normal"
             onClick={() => openTeammate(teammate)}>
             <TeammateAvatar teammate={teammate} size={36} state={state} lead={!!teammate.lead} computer={teammate.computer && isRunning(teammate.id)} />
             <span className="flex min-w-0 flex-1 flex-col gap-px">
@@ -511,7 +506,7 @@ const SECTION_ACTION = 'top-[5px] right-2.5 size-[22px] text-fg-3 hover:bg-hover
 // The hover actions float over the row's end on a fade, so the row does not
 // keep the sidebar's room for them. The age then ends where the folder's does.
 const ROW_END = 'group-has-data-[sidebar=menu-action]/menu-item:pr-2';
-const ACTION_TOP = 'peer-data-[size=default]/menu-button:top-[7px]';
+const ACTION_TOP = 'peer-data-[size=default]/menu-button:top-1.5';
 
 /* What a chat row's tile and mark say: waiting on you, working, failed, or
    finished while you were away. */
@@ -524,18 +519,33 @@ function chatState(chat) {
   return 'idle';
 }
 
-function Row({ chat, current, onDelete, onRename }) {
+/* The chip a row earns, and only when it says something is going on: working
+   (or what keeps running in the background) and waiting on you. Unread and
+   failed stay the quiet dot at the end. */
+function stateChip(chat, state) {
+  if (state === 'waiting') return { label: 'Needs you', tone: 'wait' };
+  if (state !== 'working') return null;
+  const badge = railBadge(chat);
+  return { label: badge?.tone === 'busy' && badge.label !== 'working' ? badge.label : 'Running', tone: 'busy' };
+}
+
+/* One quiet line per chat: the title, and at the end only what means state.
+   No age, no preview, no logo: the folder heading says where, and the list is
+   newest first. A chat a teammate started keeps that teammate's face, and the
+   agent's mark shows only where the folder mixes agents. What the agent is
+   doing rides along for screen readers and as the chip's tooltip. */
+/* Whether a folder's chats run on more than one agent, the one case a row
+   still needs the agent's mark to tell them apart. */
+const mixedAgents = (folder) => new Set([...folder.rows, ...folder.done].map((c) => c.agent || c.provider || 'claude')).size > 1;
+
+function Row({ chat, current, onDelete, onRename, mixed = false }) {
   const done = isDone(chat);
   const saved = isSaved(chat);
   const pinned = isPinned(chat);
-  const badge = railBadge(chat);
   const activity = chat.activity ?? IDLE;
   const state = chatState(chat);
   const live = activity.state !== 'idle' && !!activity.line;
-  const preview = !live && chat.reply;
-  // The ring and the line already say working, so only waiting and a count of
-  // what runs in the background earn a chip beside the line.
-  const chip = badge && (badge.tone === 'wait' || chat.agents > 0 || chat.shells > 0);
+  const chip = stateChip(chat, state);
   // A project chat a teammate started (phase 6c) wears that teammate's face.
   useSyncExternalStore(subscribeWork, getWorkVersion, getWorkVersion);
   const by = teammateById(chat.delegatedBy || delegatedBy({ key: chat.key, head: chat.id })?.teammate);
@@ -548,53 +558,41 @@ function Row({ chat, current, onDelete, onRename }) {
             isActive={current}
             title={chat.title}
             data-activity={activity.state}
-            className={cn('h-auto min-h-10 gap-2.5 rounded-[10px] py-1.5 pl-2.5 font-normal data-[active=true]:font-normal', ROW_END)}
+            data-state-chip={chip?.tone}
+            className={cn(
+              'h-8 gap-2 rounded-lg py-0 pl-2.5 font-normal text-fg data-[active=true]:bg-hover data-[active=true]:font-normal',
+              ROW_END,
+              // While the actions show, the row gives them their width so the
+              // title truncates before them instead of running under them.
+              saved
+                ? 'group-hover/menu-item:pr-[80px]! group-focus-within/menu-item:pr-[80px]!'
+                : 'group-hover/menu-item:pr-[56px]! group-focus-within/menu-item:pr-[56px]!',
+            )}
             onClick={() => window.connChat?.open(chat)}>
-            <span className="relative shrink-0">
-              <ProviderTile provider={chat.agent || chat.provider} size={28} state={state === 'finished' ? 'idle' : state} />
-              {by && (
-                <span data-delegated-by={by.id} title={`Started by ${by.name}`} className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-sidebar">
-                  <TeammateAvatar teammate={by} size={14} />
-                </span>
-              )}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate text-[13.5px]">{chat.title}</span>
-                {pinned && <PinIcon aria-label="Pinned" className="size-3 shrink-0 text-fg-3" />}
-                <span className="shrink-0 text-[11px] text-fg-3 tabular-nums transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">{relative(chat.at)}</span>
-                {!live && !preview && <StatusMark state={state} done={done} />}
+            {by ? (
+              <span data-delegated-by={by.id} title={`Started by ${by.name}`} className="shrink-0">
+                <TeammateAvatar teammate={by} size={16} />
               </span>
-              {(live || preview) && (
-                <span className="flex min-w-0 items-center gap-2">
-                  {live ? (
-                    <span data-slot="activity-line" className={cn('min-w-0 flex-1 truncate text-[12.5px]', LINE_TONE[state] || 'text-fg-3')}>
-                      {activity.line}
-                    </span>
-                  ) : (
-                    <span data-slot="chat-preview" className={cn('min-w-0 flex-1 truncate text-[12.5px]', state === 'finished' ? 'text-fg-2' : 'text-fg-3')}>
-                      {preview}
-                    </span>
-                  )}
-                  {chip && (
-                    <Badge
-                      variant="secondary"
-                      className={cn(
-                        'shrink-0 px-1.5 py-0 text-[10px]',
-                        badge.tone === 'wait' && 'bg-needs/15 text-needs',
-                        badge.tone === 'busy' && 'bg-working/15 text-working',
-                      )}>
-                      {badge.label}
-                    </Badge>
-                  )}
-                  <StatusMark state={state} done={done} />
-                </span>
-              )}
-            </span>
+            ) : mixed && (
+              <ProviderLogo id={chat.agent || chat.provider || 'claude'} className="size-3.5 shrink-0 text-fg-3" />
+            )}
+            <span className="min-w-0 flex-1 truncate text-[14px]">{chat.title}</span>
+            {live && <span data-slot="activity-line" className="sr-only">{activity.line}</span>}
+            {pinned && <PinIcon aria-label="Pinned" className="size-3 shrink-0 text-fg-3" />}
+            {chip && (
+              <Badge
+                variant="secondary"
+                title={live ? activity.line : undefined}
+                className={cn(
+                  'h-[18px] shrink-0 gap-1 rounded-full px-1.5 py-0 text-[10.5px] font-normal group-focus-within/menu-item:hidden group-hover/menu-item:hidden',
+                  chip.tone === 'wait' ? 'bg-needs/15 text-needs' : 'bg-working/12 text-working',
+                )}>
+                {chip.tone === 'busy' && <span data-slot="working-ring" aria-hidden className="size-1.5 rounded-full bg-working motion-safe:animate-pulse" />}
+                {chip.label}
+              </Badge>
+            )}
+            {!chip && <StatusMark state={state} done={done} />}
           </SidebarMenuButton>
-          <div
-            aria-hidden
-            className="pointer-events-none absolute top-1 right-0 h-6 w-28 rounded-r-[10px] bg-gradient-to-l from-sidebar-accent from-55% to-transparent opacity-0 transition-opacity group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100" />
           <SidebarMenuAction
             showOnHover
             className={cn(saved ? 'right-14' : 'right-7', ACTION_TOP)}
@@ -662,6 +660,7 @@ function Row({ chat, current, onDelete, onRename }) {
    under every folder would be the same clutter this exists to remove. */
 function Completed({ folder, active, onDelete, onRename }) {
   if (!folder.done.length) return null;
+  const mixed = mixedAgents(folder);
 
   return (
     <Collapsible
@@ -683,6 +682,7 @@ function Completed({ folder, active, onDelete, onRename }) {
               key={chat.key || chat.id}
               chat={chat}
               current={!!chat.key && chat.key === active}
+              mixed={mixed}
               onDelete={onDelete}
               onRename={onRename} />
           ))}
@@ -711,6 +711,7 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
     if (res?.error) toast(`Could not ${pinned ? 'unpin' : 'pin'} ${folder.name}`, res.error, [{ label: 'OK' }]);
   };
   const rows = folder.rows;
+  const mixed = mixedAgents(folder);
   const count = folder.rows.length + folder.done.length;
   const finishable = folder.rows.filter(canMarkDone);
   const worktree = worktreeOf(folder.dir);
@@ -748,14 +749,6 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
               <span className="min-w-0 shrink truncate text-[11px] font-normal text-fg-3">{worktree}</span>
             )}
           </CollapsibleTrigger>
-
-          {/* The newest chat's age, where the actions go on hover. Both share
-              the same corner, so neither costs the name any width. */}
-          {!!folder.at && (
-            <span className="pointer-events-none absolute right-2 text-[11px] text-fg-3 tabular-nums transition-opacity group-hover/head:opacity-0 group-has-[[aria-haspopup=menu][aria-expanded=true]]/head:opacity-0">
-              {relative(folder.at)}
-            </span>
-          )}
 
           <div className="flex items-center opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100 has-[[aria-haspopup=menu][aria-expanded=true]]:opacity-100">
             {/* A chat in this folder, started from the folder. It sits beside
@@ -825,6 +818,7 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
                     key={chat.key || chat.id}
                     chat={chat}
                     current={!!chat.key && chat.key === active}
+                    mixed={mixed}
                     onDelete={onDelete}
                     onRename={onRename} />
                 ))}
@@ -842,6 +836,7 @@ function Folder({ folder, active, current, onDelete, onRename, onRemove }) {
    another one. */
 function Chats({ folder, active, onDelete, onRename }) {
   const rows = folder.rows;
+  const mixed = mixedAgents(folder);
   /* Empty, it would be a heading over nothing above the projects. New chat
      still offers "No folder, just chat". */
   if (!rows.length && !folder.done.length) return null;
@@ -860,6 +855,7 @@ function Chats({ folder, active, onDelete, onRename }) {
               key={chat.key || chat.id}
               chat={chat}
               current={!!chat.key && chat.key === active}
+              mixed={mixed}
               onDelete={onDelete}
               onRename={onRename} />
           ))}
@@ -1130,6 +1126,20 @@ export default function Rail() {
     const mine = () => (needsFolder() ? setStarting(true) : startChatIn(hereDir()));
     window.connRail.newChat = mine;
     return () => { if (window.connRail.newChat === mine) window.connRail.newChat = before; };
+  }, []);
+
+  // The chat header's … menu renames the chat on screen through the rail's own
+  // dialog, so there is one rename and it checks the same limits.
+  useEffect(() => {
+    const before = window.connRail.renameActive;
+    const mine = () => {
+      const key = activeKey();
+      const chat = key && grouped('', { teammates: true }).flatMap((f) => [...f.rows, ...f.done]).find((c) => c.key === key);
+      if (chat) setNaming(chat);
+      return !!chat;
+    };
+    window.connRail.renameActive = mine;
+    return () => { if (window.connRail.renameActive === mine) window.connRail.renameActive = before; };
   }, []);
 
   // Whose computer is running, for the ring on the face. Asked once per
