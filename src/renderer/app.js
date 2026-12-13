@@ -168,6 +168,17 @@ export function termTheme() {
     white: at('white', '#d7dce6'),
     ...brights,
   };
+  /* xterm 6 draws its own scrollbar, so the thumb is themed here rather than
+     in CSS. A thumb the colour of the grid lines disappears against the
+     ground, so it is mixed out of the terminal's own two colours. */
+  const mix = (share) => {
+    const [f, b] = [theme.foreground, theme.background].map((c) => (rgb(c).match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number));
+    if (f.length < 3 || b.length < 3) return undefined;
+    return `rgb(${f.map((v, i) => Math.round(v * share + b[i] * (1 - share))).join(', ')})`;
+  };
+  theme.scrollbarSliderBackground = mix(0.22);
+  theme.scrollbarSliderHoverBackground = mix(0.32);
+  theme.scrollbarSliderActiveBackground = mix(0.42);
   probe.remove();
   return theme;
 }

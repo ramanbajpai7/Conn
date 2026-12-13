@@ -135,6 +135,12 @@ const modelsFor = (version) => CATALOG.filter(
 const THINKING_DISPLAY_SINCE = '2.1.183';
 const takesThinkingDisplay = (version) => !!version && compareVersions(version, THINKING_DISPLAY_SINCE) >= 0;
 
+// The Agent SDK sends mcpServers in its initialize request by default, which a
+// CLI older than this ignores, so its stdio and remote servers never start.
+// Those CLIs, and one whose version is unknown, get them on the command line.
+const MCP_INITIALIZE_SINCE = '2.1.326';
+const mcpServersDelivery = (version) => (version && compareVersions(version, MCP_INITIALIZE_SINCE) >= 0 ? 'initialize' : 'argv');
+
 /* Claude Code names the long-context variant of a model by suffixing its id:
    `opus` is the ordinary window, `opus[1m]` is the million-token one. The CLI
    lists whichever it defaults to and not both, so a person who wants the other
@@ -569,7 +575,7 @@ class Driver {
 
 module.exports = {
   Driver, claudeBinary, systemBinary, preferBinary,
-  modelsFor, withCatalog, compareVersions, parseVersion, probeVersion, probeModels, takesThinkingDisplay,
+  modelsFor, withCatalog, compareVersions, parseVersion, probeVersion, probeModels, takesThinkingDisplay, mcpServersDelivery,
   isLong, withLong, withoutLong, hasLong, withVariants,
   endpoint, CATALOG,
 };

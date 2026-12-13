@@ -20,7 +20,7 @@ const githubTool = require('../shared/github-tool');
 const gmailTool = require('../shared/gmail-tool');
 const { computerTools, computerTool, computerGrant, COMPUTER_INSTRUCTIONS } = require('../shared/computer-tools');
 const { refusal: guardRefusal } = require('../shared/project-guard');
-const { claudeBinary, takesThinkingDisplay } = require('./driver');
+const { claudeBinary, takesThinkingDisplay, mcpServersDelivery } = require('./driver');
 const { SDK_MODE, isMode, normalizeMode, decide } = require('./modes');
 const { ruleFor, hookWatch, toolLists } = require('./permission-rules');
 const shellEnv = require('./shell-env');
@@ -182,6 +182,7 @@ class AgentSession extends EventEmitter {
         // key exported in an rc file is nowhere to be found. See shell-env.js.
         env: shellEnv.env(),
         mcpServers: this.#servers(),
+        mcpServersDelivery: mcpServersDelivery(this.cliVersion),
         systemPrompt: { type: 'preset', preset: 'claude_code', ...(this.#appended() ? { append: this.#appended() } : {}) },
         permissionMode: this.permissionMode,
         ...(this.settings ? { settings: this.settings } : {}),
