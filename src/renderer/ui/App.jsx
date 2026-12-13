@@ -8,7 +8,8 @@ import { Conversation, ConversationContent, useTurnPin } from '@/components/ai-e
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from '@/components/ai-elements/message';
 import { DiffView, FileDiffs } from '@/components/diff-view';
 import { RawOutput, TestResults, TestSummary } from '@/components/test-results';
-import { BatchSteps, InputFields, InputFold, PermMark, ToolOutput, ToolRow, ToolStrip } from '@/components/tool-row';
+import { BatchSteps, BrowserStrip, InputFields, InputFold, PermMark, ShownShot, Thumb, ToolOutput, ToolRow, ToolStrip } from '@/components/tool-row';
+import { browserSentence, browserShots, isBrowser } from '@/lib/browser-steps';
 import { AgentRow } from '@/components/agent-row';
 import { PlanRow } from '@/components/plan-row';
 import { ReasoningRow } from '@/components/reasoning-row';
@@ -50,7 +51,7 @@ import { DECISION_CARD, KeyHint, NeedsYou, PermPreview, chipClass } from '@/comp
 import { MemoryLine, MessagedLine, MetaLine, RoutineLine, SeamLine, SkillLine } from '@/components/meta-line';
 import { dropDraft, ownedStorageKey, readDraft, storageKeyOfRow, writeDraft } from '@/lib/drafts';
 import { inTerminal, matches } from '@/lib/keys';
-import { FOLD_AT_CALLS, runs } from '@/lib/runs';
+import { BROWSER_FOLD_AT_CALLS, FOLD_AT_CALLS, runs } from '@/lib/runs';
 import { linksOf, turnSources, withoutLinks } from '@/lib/sources';
 import { isLive, subagentsIn } from '@/lib/subagents';
 import { parseTestRun } from '@/lib/test-runs';
@@ -1314,6 +1315,18 @@ function DeveloperItems({ items, agent, from = 0, fold = false, who = null }) {
       ];
     }
 
+    // Browser calls in a row read as one sentence, the live one included:
+    // the line itself says what it is doing now.
+    if (g.run && g.browser && g.calls >= BROWSER_FOLD_AT_CALLS) {
+      return [...lead, (
+        <Fragment key={g.id}>
+          <BrowserStrip items={g.run}>
+            {g.run.map((it) => <Item key={it.id} item={it} agent={agent} mark={marks.get(it.id)} calls={calls} who={who} />)}
+          </BrowserStrip>
+          {footer}
+        </Fragment>
+      )];
+    }
     if (!g.run || g.calls < FOLD_AT_CALLS) {
       // Every row is a keyed Fragment, footer or not: if a footer arriving
       // changed the element type here, React would remount the row and replay
@@ -1692,24 +1705,36 @@ const clockTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric',
    something went wrong. */
 function FoldLine({ turn, open, onToggle }) {
   const live = turn.live && turn.items.some((it) => it.kind === 'tool' && (it.state === 'input-streaming' || it.state === 'input-available'));
-  const doing = live ? doingNow(turn.items) : '';
-  const summary = activityLine(turn.items);
+  // A turn that only used the browser says what it did there, present tense
+  // for the step still going, with the pictures it took on the line and the
+  // one it ended on drawn under it, since a shut turn hides the rows.
+  const tools = turn.items.filter((it) => it.kind === 'tool' || it.kind === 'agent');
+  const browsing = tools.length > 0 && tools.every(isBrowser);
+  const doing = live && !browsing ? doingNow(turn.items) : '';
+  const summary = browsing ? browserSentence(tools, { running: live }) : activityLine(turn.items);
   const failed = failedIn(turn.items);
+  const { thumbs, shown } = browsing ? browserShots(tools) : { thumbs: [], shown: null };
   return (
-    <button
-      type="button"
-      data-fold-line={turn.id}
-      aria-expanded={open}
-      title={open ? 'Fold the working back into one line' : 'Show each step'}
-      onClick={onToggle}
-      className="-ml-1.5 flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2 text-[13px] text-fg-2 transition-colors hover:bg-hover hover:text-fg">
-      {live
-        ? <Spinner className="size-3 shrink-0 motion-reduce:animate-none" />
-        : <ChevronRightIcon className={cn('size-3.5 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />}
-      <span className="truncate">{doing || summary}</span>
-      {doing && summary && <span className="shrink-0 truncate text-fg-3">{summary}</span>}
-      {failed > 0 && <span className="shrink-0 text-destructive">{failed} failed</span>}
-    </button>
+    <div className="flex flex-col">
+      <button
+        type="button"
+        data-fold-line={turn.id}
+        aria-expanded={open}
+        title={open ? 'Fold the working back into one line' : 'Show each step'}
+        onClick={onToggle}
+        className="-ml-1.5 flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2 text-[13px] text-fg-2 transition-colors hover:bg-hover hover:text-fg">
+        {live
+          ? <Spinner className="size-3 shrink-0 motion-reduce:animate-none" />
+          : <ChevronRightIcon className={cn('size-3.5 shrink-0 text-fg-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />}
+        <span className="truncate">{doing || summary}</span>
+        {doing && summary && <span className="shrink-0 truncate text-fg-3">{summary}</span>}
+        {failed > 0 && <span className="shrink-0 text-destructive">{failed} failed</span>}
+        {!open && thumbs.length > 0 && (
+          <span className="ml-1 flex shrink-0 items-center gap-1">{thumbs.map((b, i) => <Thumb key={i} block={b} />)}</span>
+        )}
+      </button>
+      {!open && shown && <ShownShot block={shown} className="ml-0" />}
+    </div>
   );
 }
 

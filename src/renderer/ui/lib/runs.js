@@ -7,10 +7,14 @@
 // the same kind of noise as a stack of greps.
 import { editHunks } from './diff.js';
 import { toolLabel } from './tools.js';
+import { isBrowser } from './browser-steps.js';
 import { teamTool } from '../../../shared/team-message.js';
 import { routineTool } from '../../../shared/routine-tool.js';
 import { memoryTool, LINE_TOOLS as MEMORY_LINE_TOOLS } from '../../../shared/memory-tool.js';
 import { skillTool } from '../../../shared/skill-tool.js';
+
+// Two browser calls already read better as one sentence than as two rows.
+export const BROWSER_FOLD_AT_CALLS = 2;
 
 // Two calls are not a run worth folding: it would cost a click and save a line.
 export const FOLD_AT_CALLS = 3;
@@ -40,14 +44,16 @@ export function runs(items) {
     // A skill saved or suggested draws its own line or card (phase 6).
     const foldable = item.kind === 'tool' && label !== 'ExitPlanMode' && !teamTool(item.name) && !routineLine(item.name)
       && !MEMORY_LINE_TOOLS.has(memoryTool(item.name)) && skillTool(item.name) !== 'save_skill' && !editHunks(label, item.input || {});
-    if (foldable && last?.run) {
+    // Browser calls run apart from the rest, so they read as one sentence of
+    // what was done to the page.
+    if (foldable && last?.run && last.browser === isBrowser(item)) {
       last.run.push(...thoughts, item);
       last.calls += 1;
       thoughts = [];
       continue;
     }
     releaseThoughts();
-    out.push(foldable ? { id: item.id, run: [item], calls: 1 } : { id: item.id, item });
+    out.push(foldable ? { id: item.id, run: [item], calls: 1, browser: isBrowser(item) } : { id: item.id, item });
   }
   releaseThoughts();
   return out;
