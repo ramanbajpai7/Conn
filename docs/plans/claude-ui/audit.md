@@ -3,8 +3,9 @@
 Date: 2026-12-13.
 
 **Status:** done. Batch 1 (tokens) #239, batch 2 (chat stream) #241, batch 3 (composer) #242, batch 4
-sidebar and header #244, and V1, V2, G1 in `ui/e-panel-settings`. V1 also moved Session details out of
-the side panel into a panel floating over the chat's top right, like the chat overview.
+sidebar and header #244, and V1, V2, G1 in `ui/e-panel-settings`. V1 also replaced both the side panel's
+Session tab and the floating chat overview with one Session panel floating over the chat's top right
+(Environment, Plan, Running, Connectors, Outputs, Pull requests, Open in this chat, Usage).
 
 ## Sources and limits
 

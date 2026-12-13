@@ -1,8 +1,8 @@
 'use strict';
-/* The chat overview floats in the gutter right of the chat column: the folder
-   and branch, the panes to open, the PRs the chat opened, the files it changed
-   and the work still running in the background. It folds to one button when it
-   would not fit or the right column is open, and can be folded by choice. Needs
+/* Session details float over the chat's top right from the header's toggle or
+   the chat's ... menu: where it runs, its plan, running work, connectors, the
+   files it wrote, the PRs it opened, the panes to open and its usage. Escape or
+   a click outside closes it. Needs
    a built renderer: `npx vite build` first. Screenshots go to OVERVIEW_SHOTS
    (default the temp dir), named with OVERVIEW_TAG. */
 const fs = require('fs');
@@ -43,37 +43,39 @@ async function main() {
     };
     const resize = (w, h) => evaluate(s, `electron.BrowserWindow.getAllWindows()[0].setContentSize(${w}, ${h})`, { main: true });
     const state = () => js(`(() => {
-      const box = (el) => el && (({ left, right, top, bottom, width }) => ({ left, right, top, bottom, width }))(el.getBoundingClientRect());
-      const panel = document.querySelector('[data-slot="overview-panel"]');
-      const button = document.querySelector('[data-slot="overview-button"]');
-      const pop = document.querySelector('[data-slot="popover-content"] [data-slot="overview-content"]');
-      const content = pop || panel;
-      const right = document.querySelector('section#right');
+      const panel = document.querySelector('[data-slot="session-float"]');
+      const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+      const all = (sel, f) => [...(panel?.querySelectorAll(sel) ?? [])].map(f);
       return {
         panel: box(panel),
-        button: box(button),
-        popover: !!pop,
-        column: box(document.querySelector('[data-chat-column]')),
-        text: content?.innerText ?? '',
-        places: [...(content?.querySelectorAll('[data-overview-place]') ?? [])].map((b) => ({ kind: b.dataset.overviewPlace, current: b.getAttribute('aria-current'), tag: b.tagName })),
-        prs: [...(content?.querySelectorAll('[data-overview-pr]') ?? [])].map((a) => ({ id: a.dataset.overviewPr, href: a.getAttribute('href'), text: a.innerText, tag: a.tagName })),
-        files: [...(content?.querySelectorAll('[data-overview-file]') ?? [])].map((b) => ({ path: b.dataset.overviewFile, text: b.innerText, tag: b.tagName })),
-        tasks: [...(content?.querySelectorAll('[data-overview-task]') ?? [])].map((b) => ({ id: b.dataset.overviewTask, text: b.innerText, tag: b.tagName })),
-        rightShown: !!right && right.getBoundingClientRect().width > 1 && right.getBoundingClientRect().left < innerWidth,
-        rightText: right?.innerText ?? '',
-        tab: right?.querySelector('[role="tab"][data-state="active"]')?.innerText.trim() ?? null,
-        stored: localStorage.getItem('conn.overview.collapsed'),
+        toggle: !!document.querySelector('[data-slot="session-toggle"]'),
+        pressed: document.querySelector('[data-slot="session-toggle"]')?.getAttribute('aria-pressed'),
+        sections: all('[data-session-section]', (e) => e.dataset.sessionSection),
+        text: panel?.innerText || '',
+        places: all('[data-overview-place]', (b) => ({ kind: b.dataset.overviewPlace, current: b.getAttribute('aria-current'), text: b.innerText })),
+        prs: all('[data-overview-pr]', (a) => ({ id: a.dataset.overviewPr, href: a.getAttribute('href'), tag: a.tagName, text: a.innerText })),
+        files: all('[data-session-file]', (b) => ({ path: b.dataset.sessionFile, text: b.innerText, tag: b.tagName })),
+        tasks: all('[data-overview-task]', (b) => ({ id: b.dataset.overviewTask, text: b.innerText, tag: b.tagName })),
+        plan: all('[data-plan-status]', (e) => e.dataset.planStatus),
+        rightShown: !!document.querySelector('#right') && getComputedStyle(document.querySelector('#right')).display !== 'none' && document.querySelector('#right').getBoundingClientRect().width > 0,
       };
     })()`);
+    const open = async () => { if (!(await state()).panel) await tap('css=[data-slot="session-toggle"]'); return until(async () => { const x = await state(); return x.panel && x; }); };
 
     await click(s, 'Later').catch(() => {});
     const blank = await state();
-    check('empty-chat-has-no-overview', !blank.panel && !blank.button, J(blank));
+    check('empty-chat-has-no-session-toggle', !blank.panel && !blank.toggle, J(blank));
 
     fs.writeFileSync(path.join(s.project, 'index.html'), fs.readFileSync(path.join(s.project, 'index.html'), 'utf8').replace('Your cart', 'Your basket'));
     fs.writeFileSync(path.join(s.project, 'notes.txt'), 'first line\nsecond line\n');
 
     await say(s, 'Renaming the heading.', { open: true });
+    await emit(call('toolu_todo', 'TodoWrite', { todos: [
+      { content: 'Rename the heading', status: 'completed', activeForm: 'Renaming the heading' },
+      { content: 'Write notes', status: 'in_progress', activeForm: 'Writing notes' },
+      { content: 'Open a PR', status: 'pending', activeForm: 'Opening a PR' },
+    ] }));
+    await emit(back('toolu_todo', 'ok'));
     await emit(call('toolu_edit', 'Edit', { file_path: path.join(s.project, 'index.html'), old_string: '<h1>Your cart</h1>', new_string: '<h1>Your basket</h1>' }));
     await emit(back('toolu_edit', 'The file has been updated.'));
     await emit(call('toolu_write', 'Write', { file_path: path.join(s.project, 'notes.txt'), content: 'first line\nsecond line\n' }));
@@ -85,81 +87,48 @@ async function main() {
     await emit(call('toolu_dev', 'Bash', { command: 'npm run dev', run_in_background: true }));
     await emit({ type: 'system', subtype: 'task_started', task_id: 'bg1', tool_use_id: 'toolu_dev', is_backgrounded: true });
     await emit(back('toolu_dev', 'Command running in background with ID: bg1'));
-    await say(s, 'Opened [fix(cart): coupon rounding](https://github.com/o/r/pull/14), after https://github.com/o/r/pull/12. The issue was https://github.com/o/r/issues/3.');
+    await say(s, 'Opened [fix(cart): coupon rounding](https://github.com/o/r/pull/14), after https://github.com/o/r/pull/12.');
 
-    const full = await until(async () => { const st = await state(); return st.panel && st.files.length === 2 && st.tasks.length && st; });
-    const st = full || await state();
-    check('panel-floats-at-1440-with-the-rail-open', !!st.panel && !st.button, J({ panel: st.panel, button: st.button }));
-    check('panel-sits-beside-the-column-without-overlap', !!st.panel && !!st.column && st.panel.left >= st.column.right, J({ panel: st.panel, column: st.column }));
-    check('header-names-folder-and-branch', /shop/.test(st.text) && /main/.test(st.text), J(st.text));
-    check('places-are-changes-browser-terminal-files', J(st.places.map((p) => p.kind)) === J(['changes', 'browser', 'terminal', 'files']), J(st.places));
-    check('prs-opened-by-the-chat-newest-first-with-title', J(st.prs.map((p) => p.id)) === J(['o/r#14', 'o/r#12']) && /coupon rounding/.test(st.prs[0]?.text) && /#14/.test(st.prs[0]?.text), J(st.prs));
+    check('closed-until-asked', !(await state()).panel, 'open on its own');
+    const st = await open() || await state();
+    check('toggle-opens-the-panel', !!st.panel && st.pressed === 'true', J({ panel: st.panel, pressed: st.pressed }));
+    check('sections-in-order', J(st.sections) === J(['environment', 'plan', 'running', 'connectors', 'outputs', 'prs', 'places', 'usage']), J(st.sections));
+    check('environment-names-folder-and-branch', /shop/.test(st.text) && /main/.test(st.text), J(st.text));
+    check('plan-lists-the-todos', J(st.plan) === J(['completed', 'in_progress', 'pending']) && /Writing notes/.test(st.text), J(st.plan));
+    check('places-are-changes-browser-terminal-files-worktrees', J(st.places.map((p) => p.kind)) === J(['changes', 'browser', 'terminal', 'files', 'worktrees']), J(st.places));
+    check('prs-newest-first-with-title', J(st.prs.map((p) => p.id)) === J(['o/r#14', 'o/r#12']) && /coupon rounding/.test(st.prs[0]?.text), J(st.prs));
     check('a-shell-variable-title-is-not-shown', !/\$title/.test(st.text), J(st.text));
     check('prs-are-real-links', st.prs.length > 0 && st.prs.every((p) => p.tag === 'A' && p.href?.startsWith('https://github.com/')), J(st.prs));
-    check('files-with-counts', st.files.some((f) => f.path.endsWith('index.html') && /\+1/.test(f.text) && /-1/.test(f.text)) && st.files.some((f) => f.path.endsWith('notes.txt') && /\+2/.test(f.text)), J(st.files));
+    check('outputs-with-counts', st.files.some((f) => f.path.endsWith('index.html') && /\+1/.test(f.text) && /-1/.test(f.text)) && st.files.some((f) => f.path.endsWith('notes.txt') && /\+2/.test(f.text)), J(st.files));
     check('background-shell-listed', st.tasks.length === 1 && /npm run dev/.test(st.tasks[0].text), J(st.tasks));
-    const entries = [...st.places, ...st.files, ...st.tasks];
-    check('entries-are-buttons', entries.length >= 7 && entries.every((b) => b.tag === 'BUTTON'), J(entries));
-    await shot(s, SHOT('1440-panel-beside-the-chat'));
+    await shot(s, SHOT('1440-session-panel'));
 
-    const fixed = await js(`(() => {
-      const panel = document.querySelector('[data-slot="overview-panel"]');
-      return !!panel && !panel.closest('[role="log"]') && getComputedStyle(panel).position;
-    })()`);
-    check('panel-is-outside-the-scrolling-transcript', fixed === 'absolute', J(fixed));
-
-    await tap('css=[data-slot="overview-panel"] [data-overview-place="changes"]');
-    const opened = await until(async () => { const x = await state(); return x.rightShown && x.rightText.includes('index.html') && x; }, 10000);
-    check('clicking-changes-opens-the-changes-pane', !!opened, J(await state()));
-    const folded = await until(async () => { const x = await state(); return x.button && !x.panel && x; });
-    check('right-column-open-folds-the-panel-to-a-button', !!folded, J(await state()));
-    await shot(s, SHOT('changes-pane-open-panel-folded'));
-    await tap('css=[data-slot="overview-button"]');
-    const pop = await until(async () => { const x = await state(); return x.popover && x; });
-    check('button-opens-the-same-content-as-a-popover', !!pop && pop.prs.length === 2 && pop.files.length === 2, J(pop));
-    check('open-pane-is-marked-current', !!pop && pop.places.find((p) => p.kind === 'changes')?.current === 'true'
-      && pop.places.filter((p) => p.current === 'true').length === 1, J(pop?.places));
-    check('changes-carries-the-uncommitted-count', !!pop && /Changes\s*2/.test(pop.text), J(pop?.text));
-    await shot(s, SHOT('right-column-open-popover'));
     await key(s, 'Escape');
-    await key(s, 'Ctrl+Shift+G');
-    const back2 = await until(async () => { const x = await state(); return x.panel && !x.rightShown && x; });
-    check('closing-the-right-column-brings-the-panel-back', !!back2, J(await state()));
+    check('escape-closes', !!(await until(async () => !(await state()).panel)), 'still open');
+    await open();
+    await click(s, 'xy=200,500').catch(() => {});
+    check('click-outside-closes', !!(await until(async () => !(await state()).panel)), 'still open');
+    await tap('More for this chat');
+    await tap('Session details');
+    check('chat-menu-opens-it', !!(await until(async () => (await state()).panel)), 'not open');
+    await tap('More for this chat');
+    await tap('Hide session details');
+    check('chat-menu-closes-it', !!(await until(async () => !(await state()).panel)), 'still open');
 
-    await tap('css=[data-slot="overview-panel"] [data-overview-file$="index.html"]');
-    const file = await until(async () => { const x = await state(); return x.rightShown && x.tab === 'Files' && x.rightText.includes('Your basket') && x; }, 10000);
-    check('clicking-a-file-opens-it-in-files', !!file, J((await state()).rightText.slice(0, 300)));
-    await key(s, 'Ctrl+Shift+D');
-    await until(async () => !(await state()).rightShown);
-
-    await tap('css=[aria-label="Collapse overview"]');
-    const chosen = await until(async () => { const x = await state(); return x.button && !x.panel && x; });
-    check('collapse-control-folds-to-the-button', !!chosen, J(await state()));
-    check('collapse-choice-is-remembered', chosen?.stored === '1', J(chosen?.stored));
-    await tap('css=[data-slot="overview-button"]');
-    await until(async () => (await state()).popover);
-    await tap('css=[aria-label="Show as panel"]');
-    const unfolded = await until(async () => { const x = await state(); return x.panel && x.stored !== '1' && x; });
-    check('show-as-panel-undoes-the-choice', !!unfolded, J(await state()));
+    await open();
+    await tap('css=[data-slot="session-float"] [data-overview-place="changes"]');
+    const opened = await until(async () => { const x = await state(); return x.rightShown && !x.panel && x; }, 10000);
+    check('a-place-opens-its-pane-and-closes-the-panel', !!opened, J(await state()));
 
     await resize(1000, 760);
-    const narrow = await until(async () => { const x = await state(); return x.button && !x.panel && x; });
-    check('narrow-window-folds-to-the-button', !!narrow, J(await state()));
-    check('narrow-button-does-not-cover-the-column', !!narrow?.button && !!narrow.column && narrow.button.left >= narrow.column.right, J(narrow));
-    await tap('css=[data-slot="overview-button"]');
-    const narrowPop = await until(async () => { const x = await state(); return x.popover && x; });
-    check('narrow-popover-shows-the-overview', !!narrowPop && narrowPop.prs.length === 2, J(narrowPop));
-    await shot(s, SHOT('narrow-1000-popover'));
+    const narrow = await open();
+    check('narrow-window-still-opens-the-panel', !!narrow, J(await state()));
+    await shot(s, SHOT('narrow-1000-session-panel'));
     await key(s, 'Escape');
     await resize(1440, 900);
-    await until(async () => (await state()).panel);
 
-    await tap("css=button[title^='Following the system']").catch(() => {});
-    await sleep(400);
-    check('light-theme-applies', await js(`!document.documentElement.classList.contains('dark')`), 'still dark');
-    await shot(s, SHOT('1440-light-theme'));
-
-    await tap('css=[data-slot="overview-panel"] [data-overview-pr="o/r#14"]');
+    await open();
+    await tap('css=[data-slot="session-float"] [data-overview-pr="o/r#14"]');
     const browsed = await until(() => js(`(() => { const u = document.querySelector('#url'); return u && u.value.includes('github.com/o/r/pull/14') && u.value; })()`), 8000);
     check('clicking-a-pr-opens-it-in-the-browser-pane', !!browsed, J(browsed));
   } finally {

@@ -1,5 +1,8 @@
-/* The Session tab: one chat at a glance. Where it runs, what it has spent
-   against the plan and on its own, and the files it made or changed.
+/* Session details: one chat at a glance, floating over the chat's top right.
+   Where it runs, its plan and running work, the MCP servers it has, the files
+   it made or changed, its pull requests and open places, and what it has
+   spent against the plan and on its own. It took over from the chat overview
+   panel, whose sections (chat-overview.jsx) live on here.
 
    Nothing here is new data. The chat publishes its useAgent value to the
    agents store, the plan windows are the rail's meters, the tokens are the
@@ -10,10 +13,12 @@
    ChangesView gives: the preview is a native view over this document. */
 import { Component, useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  BookOpenIcon, BrainIcon, ChevronRightIcon, FileIcon, FilePenIcon, FolderIcon, GitBranchIcon, GitForkIcon, LaptopIcon, MonitorIcon, XIcon,
+  BookOpenIcon, BrainIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, ChevronRightIcon, FileIcon, FilePenIcon, FolderIcon, GitBranchIcon, GitForkIcon, LaptopIcon, MonitorIcon, XIcon,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { Background, Places, Prs, useOverview } from '@/components/chat-overview';
+import { useCatalog } from '../useCatalog';
 import { changedFiles } from '@/lib/overview';
 import { compact, money } from '@/lib/usage';
 import { useTick } from '@/lib/clock';
@@ -35,9 +40,9 @@ const ROW = 'flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md px-2 py
 const LINK = 'transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/60';
 const ICON = 'size-4 shrink-0 text-fg-3';
 
-function Section({ title, action, children }) {
+function Section({ title, action, children, slot }) {
   return (
-    <section className="flex flex-col gap-0.5 border-line border-b px-2 py-3 last:border-b-0">
+    <section data-session-section={slot} className="flex flex-col gap-0.5 border-line border-b px-2 py-3 last:border-b-0">
       <div className="flex h-7 items-center px-2 font-medium text-[13px] text-foreground">
         <span className="flex-1">{title}</span>
         {action}
@@ -100,7 +105,7 @@ function Environment({ agent, info, mine }) {
   const here = (fn) => (mine ? fn : undefined);
 
   return (
-    <Section title="Environment">
+    <Section title="Environment" slot="environment">
       <Row icon={WhereIcon} label="Runs" value={where} />
       <Row
         icon={FolderIcon}
@@ -192,6 +197,7 @@ function Usage({ agent }) {
   return (
     <Section
       title="Usage"
+      slot="usage"
       action={(
         <button
           type="button"
@@ -213,12 +219,71 @@ function Usage({ agent }) {
   );
 }
 
+// -------------------------------------------------------------- plan, mcp
+
+// The main thread's latest TodoWrite, as useAgent keeps it among the items.
+function Plan({ agent }) {
+  const plan = agent.items?.findLast((it) => it.kind === 'plan' && !it.parent);
+  if (!plan?.entries?.length) return null;
+  const done = plan.entries.filter((e) => e.status === 'completed').length;
+  return (
+    <Section title="Plan" slot="plan" action={<span className="text-[13px] font-normal tabular-nums text-fg-3">{done}/{plan.entries.length}</span>}>
+      {plan.entries.map((e, i) => {
+        const Icon = e.status === 'completed' ? CircleCheckIcon : e.status === 'in_progress' ? CircleDotIcon : CircleIcon;
+        return (
+          // eslint-disable-next-line react/no-array-index-key
+          <div key={i} data-plan-status={e.status} className={cn(ROW, 'items-start')}>
+            <Icon className={cn(ICON, 'mt-0.5', e.status === 'in_progress' && 'text-working', e.status === 'completed' && 'text-fg-3')} />
+            <span className={cn('min-w-0 flex-1', e.status === 'completed' ? 'text-fg-3 line-through' : 'text-foreground')}>
+              {e.status === 'in_progress' && e.activeForm ? e.activeForm : e.content}
+            </span>
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
+const MCP_STATE = {
+  connected: ['bg-working', 'Connected'],
+  failed: ['bg-failed', 'Failed'],
+  'needs-auth': ['bg-needs', 'Needs sign-in'],
+  pending: ['bg-working/50', 'Connecting'],
+  disabled: ['bg-fg-3/50', 'Off'],
+  configured: ['bg-fg-3/50', 'Configured'],
+  absent: ['bg-fg-3/50', 'Not in this chat'],
+};
+
+// The MCP servers this folder gives a chat, with what the session says of each.
+function Connectors({ onAct }) {
+  const catalog = useCatalog();
+  const manage = () => { window.connChat?.customize?.('mcp'); onAct(); };
+  return (
+    <Section
+      title="Connectors"
+      slot="connectors"
+      action={<button type="button" className="rounded px-1 font-normal text-[13px] text-fg-2 transition-colors hover:text-foreground" onClick={manage}>Manage</button>}>
+      {!catalog.mcp.length && <div className={cn(ROW, 'text-fg-2')}>No MCP servers</div>}
+      {catalog.mcp.map((m) => {
+        const [dot, word] = MCP_STATE[m.status] || MCP_STATE.configured;
+        return (
+          <button key={`${m.scope}:${m.name}`} type="button" data-connector={m.name} data-state={m.status} className={cn(ROW, LINK)} onClick={manage} title={m.error || word}>
+            <span className={cn('mx-1 size-2 shrink-0 rounded-full', dot)} />
+            <span className="min-w-0 flex-1 truncate">{m.name}</span>
+            <span className="shrink-0 text-[13px] text-fg-2">{word}</span>
+          </button>
+        );
+      })}
+    </Section>
+  );
+}
+
 // ----------------------------------------------------------------- outputs
 
 function Outputs({ agent, mine }) {
   const files = agent.project ? changedFiles(agent.items, agent.project) : [];
   return (
-    <Section title="Outputs">
+    <Section title="Outputs" slot="outputs">
       {!files.length && <div className={cn(ROW, 'text-fg-2')}>Nothing written yet</div>}
       {files.map((f) => {
         const Icon = f.added && !f.removed ? FileIcon : FilePenIcon;
@@ -261,14 +326,14 @@ class Contained extends Component {
 // overview is, so it undoes that zoom.
 const UNSCALED = { zoom: 'calc(1 / var(--chat-scale, 1))' };
 // The overview panel's corner: below the chat header, short of the composer.
-const FLOAT = 'conn-rise absolute top-[52px] right-4 z-20 flex max-h-[calc(100%-52px-9rem)] w-80 flex-col overflow-hidden rounded-xl border bg-card shadow-xs';
+const FLOAT = 'conn-rise absolute top-[52px] right-4 z-20 flex max-h-[calc(100%-52px-9rem)] w-[360px] flex-col overflow-hidden rounded-xl border border-line bg-card shadow-pop';
 // Clicks on these open or close the panel themselves, so they are not "outside".
 const OWN = '[data-slot=session-float],[data-slot=session-toggle],[data-slot=chat-menu],[data-slot=dropdown-menu-content]';
 
 /* Session details float over the chat's right corner, the way the chat
    overview does, rather than taking a side panel tab. Escape or a click
    outside puts them away. */
-export default function SessionFloat() {
+export default function SessionFloat({ agent }) {
   const open = useSyncExternalStore(subscribeSessionFloat, sessionFloatOpen, sessionFloatOpen);
   usePaneCover(open);
   useEffect(() => {
@@ -296,22 +361,45 @@ export default function SessionFloat() {
           <XIcon className="size-4" />
         </button>
       </div>
-      <Contained><SessionBody /></Contained>
+      <Contained><SessionBody agent={agent} /></Contained>
     </div>
   );
 }
 
-function SessionBody() {
+function SessionBody({ agent: given }) {
   useSyncExternalStore(subscribeAgents, getAgentsVersion, getAgentsVersion);
   const info = useProject();
-  const { agent } = agentsState();
+  const agent = given || agentsState().agent;
   if (!agent) return <div id="session-view" className="p-4 text-[13px] text-fg-2">No chat open</div>;
+  return <SessionSections agent={agent} info={info} />;
+}
+
+function SessionSections({ agent, info }) {
   const mine = !!agent.project && agent.project === (focus.focused || focus.dir);
+  const overview = useOverview(agent);
+  const close = () => setSessionFloat(false);
   return (
     <div id="session-view" data-slot="session-view" className="min-h-0 flex-1 overflow-y-auto">
       <Environment agent={agent} info={info} mine={mine} />
-      <Usage agent={agent} />
+      <Plan agent={agent} />
+      {overview.background && (
+        <Section title="Running" slot="running" action={<span className="text-[13px] font-normal tabular-nums text-fg-3">{overview.background.tasks.length}</span>}>
+          <Background {...overview.background} onAct={close} />
+        </Section>
+      )}
+      <Connectors onAct={close} />
       <Outputs agent={agent} mine={mine} />
+      {overview.prs && (
+        <Section title="Pull requests" slot="prs">
+          <Prs {...overview.prs} onAct={close} />
+        </Section>
+      )}
+      {overview.places && (
+        <Section title="Open in this chat" slot="places">
+          <Places {...overview.places} onAct={close} />
+        </Section>
+      )}
+      <Usage agent={agent} />
     </div>
   );
 }
