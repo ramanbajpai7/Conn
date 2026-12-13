@@ -95,6 +95,9 @@ const SETTLE_MS = 1000;
 const QUIET_MS = 150;
 // How long an agent's hold keeps a hidden tab unthrottled after its last call.
 const HOLD_GRACE_MS = 15000;
+// How long a tab sits unseen and undriven before its page is let go (see
+// #touch). CONN_DISCARD_MS shortens it for testing.
+const DISCARD_AFTER_MS = Number(process.env.CONN_DISCARD_MS) > 0 ? Number(process.env.CONN_DISCARD_MS) : 10 * 60 * 1000;
 // How long routine page events wait to share one state message.
 const PUSH_MS = 32;
 // A page's handlers have run by the time an action returns, but what they set
@@ -161,9 +164,24 @@ class BrowserPane extends EventEmitter {
       // draws, and hiding it to nudge it stops the frames.
       nudge: () => { if (!this.visible) { this.view.setVisible(true); this.view.setVisible(false); } },
       ended: (result) => this.emit('recorded', result),
-      changed: () => { if (!this.wc.isDestroyed()) { this.#retune(); this.emit('state', this.state()); } },
+      changed: () => { this.#touch(); if (!this.wc.isDestroyed()) { this.#retune(); this.emit('state', this.state()); } },
     });
 
+    this.downloads = 0;             // counts downloads this tab started, so navigate can tell one apart
+    this.downloading = 0;           // and those still running, which a discard would orphan
+    this.discarded = null;          // what the tab showed when its page was let go, or null
+    this.reviving = null;           // the load that brings it back, while it runs
+    this.idleTimer = null;
+
+    this.#makeView();
+    if (homeUrl) this.navigate(homeUrl).catch(() => {});
+    this.#touch();
+  }
+
+  /* The one place a page is made: at birth, and again when a discarded tab
+     comes back. Everything a page needs from Conn is set up here, so the two
+     cannot drift apart. */
+  #makeView() {
     this.view = new WebContentsView({
       webPreferences: { ...PANE_PREFS, partition: this.partition },
     });
@@ -171,23 +189,27 @@ class BrowserPane extends EventEmitter {
     this.wc = this.view.webContents;
     paneSession.guardSession(this.wc.session);
     paneSession.own(this.wc, this);
-    this.downloads = 0;             // counts downloads this tab started, so navigate can tell one apart
     disguiseGoogleSignInPage(this.wc, () => this.emulation?.userAgent);
+    if (this.emulation?.userAgent) this.wc.setUserAgent(this.emulation.userAgent);
     // Born parked and idle, so throttled like any hidden tab: #retune lifts it
     // while the tab is on screen, driven by an agent, or recording.
+    this.throttled = true;
     this.wc.setBackgroundThrottling(true);
-    win.contentView.addChildView(this.view);
+    this.win.contentView.addChildView(this.view);
     // Parked offscreen at a real size: the renderer refines this once it has
     // measured, but the page always has a viewport to lay out in.
     this.view.setBounds(this.box);
+    this.view.setVisible(this.visible);
 
     this.#wireEvents();
     this.#attachDebugger();
-    if (homeUrl) this.navigate(homeUrl).catch(() => {});
+    this.#retune();
   }
 
   #wireEvents() {
     const wc = this.wc;
+    // The person typing or clicking in the page is using it.
+    wc.on('before-input-event', () => this.#touch());
     // A load fires start, navigate, title, favicon, dom-ready and finish within
     // a few ms, and an SPA fires in-page navigations in bursts. Each was a full
     // state over IPC and a re-render of the bar, so they share one send a frame
@@ -203,8 +225,8 @@ class BrowserPane extends EventEmitter {
     wc.on('did-start-loading', push);
     wc.on('did-stop-loading', push);
     wc.on('page-title-updated', push);
-    wc.on('did-navigate', () => { this.favicon = ''; push(); });
-    wc.on('did-navigate-in-page', push);
+    wc.on('did-navigate', () => { this.favicon = ''; this.#touch(); push(); });
+    wc.on('did-navigate-in-page', () => { this.#touch(); push(); });
     wc.on('did-finish-load', () => { this.#inject(); push(); });
     wc.on('dom-ready', () => this.#inject());
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -213,7 +235,7 @@ class BrowserPane extends EventEmitter {
     });
     // DevTools takes the debugger when it opens; take it back when it closes,
     // whoever closed it, or the pane is left without one.
-    wc.on('devtools-closed', () => { if (!this.debuggerAttached) this.#attachDebugger(); });
+    wc.on('devtools-closed', () => { if (!this.debuggerAttached) this.#attachDebugger(); this.#touch(); });
     wc.debugger.on('message', (_e, method, params) => this.#onCdp(method, params));
     wc.debugger.on('detach', () => {
       this.debuggerAttached = false;
@@ -276,7 +298,7 @@ class BrowserPane extends EventEmitter {
       // A sign-in window belongs to its pane and goes when the pane does.
       this.popups.add(child);
       paneSession.own(child.webContents, this);
-      child.once('closed', () => this.popups.delete(child));
+      child.once('closed', () => { this.popups.delete(child); this.#touch(); });
       disguiseGoogleSignInPage(child.webContents);
       child.webContents.on('will-navigate', (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
       this.#guardOpens(child.webContents);
@@ -351,8 +373,14 @@ class BrowserPane extends EventEmitter {
 
   downloadStarted({ url, file }) {
     this.downloads++;
+    this.downloading++;
     this.lastDownload = { url, file };
     this.note('info', `Downloading ${url} to ${file}`);
+  }
+
+  downloadEnded() {
+    this.downloading = Math.max(0, this.downloading - 1);
+    this.#touch();
   }
 
   async allowCertificate(url) {
@@ -386,7 +414,7 @@ class BrowserPane extends EventEmitter {
       x: Math.round(b.x), y: Math.round(b.y),
       width: Math.max(0, Math.round(b.width)), height: Math.max(0, Math.round(b.height)),
     };
-    if (this.borrowed) return;
+    if (this.borrowed || this.discarded) return;
     this.view.setBounds(this.box);
     if (this.viewport) this.#emulate().catch(() => {});
   }
@@ -398,10 +426,14 @@ class BrowserPane extends EventEmitter {
     return super.emit(event, ...args);
   }
 
+  // A discarded tab put in the box is made again at once, so the box is never
+  // empty; its page follows when the load lands.
   setVisible(v) {
     this.visible = v;
-    if (!this.borrowed) this.view.setVisible(v);
+    if (v && this.discarded) this.revive().catch(() => {});
+    if (!this.borrowed && !this.discarded) this.view.setVisible(v);
     this.#retune();
+    this.#touch();
   }
 
   /* A hidden tab is throttled like a background tab in any browser: timers
@@ -413,12 +445,87 @@ class BrowserPane extends EventEmitter {
   hold() {
     this.holds += 1;
     this.#retune();
+    this.#touch();
   }
 
   release() {
     this.holds = Math.max(0, this.holds - 1);
     this.heldUntil = Date.now() + HOLD_GRACE_MS;
     this.#retune();
+    this.#touch();
+  }
+
+  /* A tab nobody has looked at or driven for DISCARD_AFTER_MS gives its page
+     back, the way a browser discards a background tab: the renderer process
+     is what a parked tab costs, and a folder of old tabs adds up. The tab
+     itself stays, with its id, its place in the strip and its agent, and comes
+     back on the url it was on the next time anything needs the page. One
+     timer per tab, pushed back by any use, and checked again when it fires. */
+  #touch() {
+    if (this.disposed) return;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.#idle(), DISCARD_AFTER_MS);
+    this.idleTimer.unref?.();
+  }
+
+  #idle() {
+    this.idleTimer = null;
+    if (this.#discardable()) this.#discard();
+    else this.#touch();
+  }
+
+  // Anything in doubt keeps the page: a page let go by mistake loses its
+  // form, its scroll and its history, and one kept costs a process.
+  #discardable() {
+    if (this.disposed || this.discarded || this.reviving || this.wc.isDestroyed()) return false;
+    if (this.visible || this.borrowed || this.holds > 0 || this.heldUntil > Date.now()) return false;
+    if (this.recorder.recording || this.popups.size || this.downloading) return false;
+    try {
+      if (this.wc.isLoading() || this.wc.isDevToolsOpened() || this.wc.isCurrentlyAudible()) return false;
+    } catch { return false; }
+    return true;
+  }
+
+  #discard() {
+    const was = this.state();
+    // Back and forward go: Electron 33 has no way to hand a new page an old
+    // one's history. The url it was on is enough to come back to.
+    this.discarded = { ...was, loading: false, canGoBack: false, canGoForward: false, recording: false, discarded: true };
+    this.#dropView();
+    this.emit('state', this.state());
+  }
+
+  /* The page again, on the url it was on. Its refs keep counting from where
+     they were, so a ref from before the discard reads as stale rather than
+     landing on whatever took its number. Console and network start empty:
+     what they held was the old page's. Callers that need the page await this;
+     two at once share the one load. */
+  revive() {
+    if (this.reviving) return this.reviving;
+    if (!this.discarded || this.disposed) return Promise.resolve();
+    const { url } = this.discarded;
+    this.discarded = null;
+    this.console.length = 0;
+    this.network.length = 0;
+    this.reqs.clear();
+    this.pending.clear();
+    this.#makeView();
+    this.reviving = (url && isAllowedUrl(url) ? this.navigate(url) : Promise.resolve())
+      .catch(() => {})
+      .then(() => { this.reviving = null; this.#touch(); });
+    return this.reviving;
+  }
+
+  // The view and its page go; the tab object stays. Shared by discard and
+  // dispose so a page is let go one way.
+  #dropView() {
+    clearTimeout(this.retuneTimer);
+    clearTimeout(this.pushTimer);
+    this.pushTimer = null;
+    try { if (this.debuggerAttached) this.wc.debugger.detach(); } catch {}
+    this.debuggerAttached = false;
+    try { this.win.contentView.removeChildView(this.view); } catch {}
+    try { this.wc.close(); } catch {}
   }
 
   #retune() {
@@ -438,13 +545,10 @@ class BrowserPane extends EventEmitter {
   // window keeps a renderer process alive and holds the debugger open, and
   // neither of those has anything left to show, so both go.
   dispose() {
-    clearTimeout(this.retuneTimer);
-    clearTimeout(this.pushTimer);
+    this.disposed = true;
+    clearTimeout(this.idleTimer);
     this.recorder.end('closed');
-    try { if (this.debuggerAttached) this.wc.debugger.detach(); } catch {}
-    this.debuggerAttached = false;
-    try { this.win.contentView.removeChildView(this.view); } catch {}
-    try { this.wc.close(); } catch {}
+    this.#dropView();
     for (const w of this.popups) { try { if (!w.isDestroyed()) w.destroy(); } catch {} }
     this.popups.clear();
     this.removeAllListeners();
@@ -454,6 +558,7 @@ class BrowserPane extends EventEmitter {
   // real view is hidden. Nothing lands on disk: this is thrown away seconds
   // later, and screenshot() is the one that keeps a file.
   async still() {
+    if (this.discarded) return null;
     try {
       // Cropped to the view: under an emulated viewport the capture comes back
       // at the emulated size, with the scaled page in its corner.
@@ -465,7 +570,11 @@ class BrowserPane extends EventEmitter {
     }
   }
 
+  // A read: a discarded tab answers from what it remembered, and stays let go.
   state() {
+    if (this.discarded) {
+      return { ...this.discarded, viewport: this.viewport ? `${this.viewport.width}x${this.viewport.height}` : '', emulation: emulation.summary(this.emulation) };
+    }
     return {
       url: this.wc.getURL(),
       title: this.wc.getTitle(),
@@ -1050,7 +1159,7 @@ class BrowserPane extends EventEmitter {
   // tick. The devtools-closed handler takes the debugger back first, and
   // opening gives it up again.
   redockDevTools(detached) {
-    if (!this.wc.isDevToolsOpened()) return;
+    if (this.wc.isDestroyed() || !this.wc.isDevToolsOpened()) return;
     this.wc.once('devtools-closed', () => setTimeout(() => {
       if (!this.wc.isDestroyed()) this.#openDevTools(detached);
     }, 0));
@@ -1066,9 +1175,10 @@ class BrowserPane extends EventEmitter {
   // keeps its tab, its history and its debugger; only the parent changes.
   moveTo(win) {
     if (win === this.win) return;
-    try { this.win.contentView.removeChildView(this.view); } catch {}
+    if (!this.discarded) { try { this.win.contentView.removeChildView(this.view); } catch {} }
     this.win = win;
-    win.contentView.addChildView(this.view);
+    // A discarded page is made in whichever window it is in when it comes back.
+    if (!this.discarded) win.contentView.addChildView(this.view);
     // Open sign-in windows follow the pane, or they sit behind the window it
     // moved to.
     for (const w of this.popups) { try { if (!w.isDestroyed()) w.setParentWindow(win); } catch {} }
