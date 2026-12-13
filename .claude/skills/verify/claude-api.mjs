@@ -87,8 +87,13 @@ function requestNote(body) {
   const all = texts.join('\n');
   const reminders = [...all.matchAll(/<system-reminder>([\s\S]*?)<\/system-reminder>/g)].map((m) => m[1].trim());
   const said = all.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  // The CLI defers some built-in tools behind ToolSearch and names them in a
+  // reminder of the first user message, not in `tools`.
+  const deferred = /deferred tools are now available[^\n]*\n([\s\S]*?)(?:<\/system-reminder>|\n\n)/.exec(JSON.stringify(msgs).replace(/\\n/g, '\n'))?.[1]
+    .split('\n').map((l) => l.trim()).filter(Boolean) || [];
   return [
     `tools: ${(body?.tools || []).map((t) => t.name).filter(Boolean).join(', ')}`,
+    `deferred: ${deferred.join(', ')}`,
     `user: ${said.slice(0, 500)}`,
     ...reminders.map((r) => `reminder: ${r}`),
   ].join('\n');

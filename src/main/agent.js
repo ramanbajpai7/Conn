@@ -34,6 +34,17 @@ const OWNER_WAIT = 400;
 // What Conn asks for when it compacts a Claude chat (section 8.4).
 const { COMPACT_PROMPT } = require('../shared/context-policy');
 const LIGHT_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'AskUserQuestion'];
+// The CLI's default tool set (as of 2.1.346), plus TodoWrite. The CLI offers its
+// plan tools by default only on older models, and no setting or environment
+// variable turns them on for the rest: naming the tool in `tools` is the only
+// way, and `tools` replaces the default set rather than adding to it. Conn's
+// plan list is drawn from TodoWrite calls, so every model gets it.
+const FULL_TOOLS = [
+  'Agent', 'AskUserQuestion', 'Bash', 'CronCreate', 'CronDelete', 'CronList', 'Edit', 'EnterPlanMode',
+  'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'ListAgents', 'Monitor', 'NotebookEdit', 'Read', 'ReportFindings',
+  'ScheduleWakeup', 'SendMessage', 'Skill', 'TaskStop', 'TodoWrite', 'ToolSearch', 'WebFetch', 'WebSearch', 'Workflow',
+  'Write',
+];
 
 class AgentSession extends EventEmitter {
   constructor({ cwd, invoke, resume, model, mode, effort, settings, mcpOff, shared, cliVersion, instructions, computer, pane, guard, team, routines, hire, memory, recall, skills, plugins, actions, work, github, gmail, light }) {
@@ -176,11 +187,13 @@ class AgentSession extends EventEmitter {
         // Claude's built-in tools are about 17k tokens of every prompt; a light
         // teammate keeps the ones for reading and asking. Conn's own tools
         // come through its MCP server either way.
-        ...(this.light && { tools: LIGHT_TOOLS }),
+        tools: this.light ? LIGHT_TOOLS : FULL_TOOLS,
         // Launched from a desktop launcher the app has a bare environment: every
         // MCP server configured as a plain command name fails to start, and a
         // key exported in an rc file is nowhere to be found. See shell-env.js.
-        env: shellEnv.env(),
+        // CLAUDE_CODE_ENABLE_TASKS=0 makes the plan tool TodoWrite rather than
+        // TaskCreate and the rest, since TodoWrite is what Conn's plan list reads.
+        env: { ...shellEnv.env(), CLAUDE_CODE_ENABLE_TASKS: '0' },
         mcpServers: this.#servers(),
         mcpServersDelivery: mcpServersDelivery(this.cliVersion),
         systemPrompt: { type: 'preset', preset: 'claude_code', ...(this.#appended() ? { append: this.#appended() } : {}) },

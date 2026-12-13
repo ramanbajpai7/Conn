@@ -18,7 +18,10 @@ const NEEDS = {
 };
 
 const loaders = {
-  math: () => import('@streamdown/math').then((m) => m.math),
+  // KaTeX draws each formula twice, as MathML for screen readers and as HTML,
+  // and only its stylesheet hides the MathML copy. Without it every formula
+  // has a plain-text duplicate under it.
+  math: () => Promise.all([import('@streamdown/math'), import('katex/dist/katex.min.css')]).then(([m]) => m.math),
   mermaid: () => import('@streamdown/mermaid').then((m) => m.mermaid),
 };
 
@@ -34,6 +37,19 @@ function request(name, onReady) {
     .catch(() => { /* leave it unloaded; the fence renders as plain code */ });
   inflight[name].then(onReady);
   return false;
+}
+
+// The math plugin reads `$$…$$` only: with single-dollar math on, "costs $5
+// and $10" turns into a formula. So `$…$` that reads as math the way pandoc
+// tells (no space just inside either dollar, no digit right after the closing
+// one) is rewritten to `$$…$$`, which the plugin draws inline. Code spans and
+// fences are left alone.
+const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
+const SINGLE = /(^|[^\\$])\$(?=[^\s$])([^$\n]*?[^\s\\$])\$(?![\d$])/g;
+
+export function inlineMath(text) {
+  if (typeof text !== 'string' || !text.includes('$')) return text;
+  return text.split(CODE).map((part, i) => (i % 2 ? part : part.replace(SINGLE, '$1$$$$$2$$$$'))).join('');
 }
 
 export function usePlugins(text) {
