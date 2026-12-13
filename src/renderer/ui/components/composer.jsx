@@ -291,7 +291,7 @@ function prettyModelId(id) {
   return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${minor ? `${major}.${minor}` : major}`;
 }
 
-function ModelPicker({ agent, settings }) {
+function ModelPicker({ agent, settings, meta = false }) {
   const current = useMemo(() => listedValue(agent.models, agent.model || (agent.provider === 'claude' ? 'default' : '')), [agent.models, agent.model, agent.provider]);
   const groups = useMemo(
     () => byProvider(agent.models, agent.providers, settings, current),
@@ -320,7 +320,10 @@ function ModelPicker({ agent, settings }) {
         <Pill
           title={label}
           aria-label={label}
-          className="ml-auto shrink rounded-full px-2.5 text-fg-2 text-xs hover:bg-hover hover:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg">
+          className={cn(
+            'shrink text-fg-2 hover:bg-hover hover:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg',
+            meta ? 'h-6 rounded-md px-1.5 text-[11px]' : 'ml-auto rounded-full px-2.5 text-xs',
+          )}>
           <ProviderLogo id={row?.provider || agent.provider} />
           <span data-fold="3" className="min-w-0 truncate">{label}</span>
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" />
@@ -450,7 +453,7 @@ function ModeIcon({ mode, className }) {
   return Icon ? <Icon className={className} /> : null;
 }
 
-function ModeMenu({ agent }) {
+function ModeMenu({ agent, meta = false }) {
   const label = MODE_LABEL[agent.mode] || agent.mode;
   const chord = currentKey('cycleMode');
   const name = chord ? `${label} mode (${formatChord(chord)})` : `${label} mode`;
@@ -462,7 +465,11 @@ function ModeMenu({ agent }) {
           type="button"
           variant="ghost"
           size="xs"
-          className={cn('h-7 min-w-0 shrink gap-1.5 rounded-full px-2.5 font-normal shadow-none hover:bg-hover', MODE_TONE[agent.mode])}
+          className={cn(
+            'min-w-0 shrink gap-1.5 font-normal shadow-none hover:bg-hover',
+            meta ? 'h-6 rounded-md px-1.5 text-[11px]' : 'h-7 rounded-full px-2.5',
+            MODE_TONE[agent.mode],
+          )}
           aria-label={name}
           title={note ? `${name}. ${note}` : name}>
           <ModeIcon mode={agent.mode} className="size-3.5 shrink-0" />
@@ -502,6 +509,7 @@ const isCut = (bar) => bar.scrollWidth > bar.clientWidth
 function useFold(ref, iconsOnly) {
   useLayoutEffect(() => {
     const bar = ref.current;
+    if (!bar) return undefined;
     const fit = () => {
       const words = [...bar.querySelectorAll('[data-fold]')].sort((a, b) => a.dataset.fold - b.dataset.fold);
       for (const el of words) el.hidden = iconsOnly;
@@ -1158,6 +1166,9 @@ export function Composer({
   const [rows, setRows] = useState([]);
   const box = useRef(null);
   const toolbar = useRef(null);
+  // The mode and the model sit under the box, in the meta row, except floating
+  // over a page, where there is no meta row and they stay in the box.
+  const meta = useRef(null);
   // A draft that no longer fits one line takes the box's full width, with the
   // buttons on a row under it. It stays that way until the draft is cleared,
   // so the box does not jump back and forth as the text gets wider.
@@ -1169,6 +1180,8 @@ export function Composer({
     if (!stacked && el && (text.includes('\n') || el.scrollHeight > el.clientHeight + 2 || el.scrollHeight > (float ? 46 : 52))) setStacked(true);
   }, [text, stacked, float]);
   useFold(toolbar, float);
+  useFold(meta, false);
+  const ready = !!text.trim() || attachments.length > 0;
 
   // Dropping onto the composer is the gesture people try first, so the whole
   // box is the target and it says so while something is over it.
@@ -1397,6 +1410,32 @@ export function Composer({
     </DropdownMenu>
   );
 
+  const modeAndModel = (
+    <>
+      <ModeMenu agent={agent} meta={!float} />
+
+      {agent.models.length === 0 && agent.driver?.message && (
+        // Not installed is the one worth clicking: the Agent tab names
+        // what to run, and there is no chat at all until it is there.
+        <button
+          type="button"
+          className="px-1 text-muted-foreground text-xs underline-offset-2 hover:underline"
+          title={agent.driver.message}
+          onClick={() => window.connChat?.settings('agent')}>
+          {agent.driver.installed
+            ? 'no models listed'
+            : `no ${(agent.providers || []).filter((p) => !p.installed).map((p) => p.id).join(' or ')
+              || agent.provider} on your PATH`}
+        </button>
+      )}
+
+      {/* The picker is always here. An endpoint that will not list its
+          models still needs a way to name one, and with no CLI at all
+          the menu is the thing that says which ones to install. */}
+      <ModelPicker agent={agent} settings={settings} meta={!float} />
+    </>
+  );
+
   return (
     // The teammate's colour is set again here because floating over a page the
     // box is in another document, out from under #agent-root.
@@ -1458,7 +1497,7 @@ export function Composer({
             note={MENU_NOTE[kind]} />
         )}
         {dropping && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[26px] border-2 border-primary/60 border-dashed bg-background/80 text-sm">
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[16px] border-2 border-primary/60 border-dashed bg-background/80 text-sm">
             Drop to attach
           </div>
         )}
@@ -1471,7 +1510,9 @@ export function Composer({
             // opaque, lifted off whatever is under it. Attachments wrap onto a
             // line of their own above the row.
             '[&_[data-slot=input-group]]:flex-row! [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end',
-            '[&_[data-slot=input-group]]:rounded-[24px] [&_[data-slot=input-group]]:border-line [&_[data-slot=input-group]]:bg-raised!',
+            // A rounded rectangle on the sheet's own fill, set off by its ring
+            // and a small shadow rather than a raised grey.
+            '[&_[data-slot=input-group]]:rounded-[14px] [&_[data-slot=input-group]]:border-line [&_[data-slot=input-group]]:bg-sheet!',
             '[&_[data-slot=input-group]]:transition-[border-color]',
             // Floating, the view around the box leaves a few pixels for its
             // shadow, and a wider one would be cut off square.
@@ -1534,34 +1575,22 @@ export function Composer({
           <PromptInputFooter className={cn('w-auto min-w-0 shrink py-0 pl-0', float ? 'h-[42px] pr-1.5' : 'h-[48px] pr-2', stacked && 'order-3 flex-1')}>
             <PromptInputTools ref={toolbar} className="min-w-0 flex-1 gap-1">
 
-              <ModeMenu agent={agent} />
-
-              {agent.models.length === 0 && agent.driver?.message && (
-                // Not installed is the one worth clicking: the Agent tab names
-                // what to run, and there is no chat at all until it is there.
-                <button
-                  type="button"
-                  className="px-1 text-muted-foreground text-xs underline-offset-2 hover:underline"
-                  title={agent.driver.message}
-                  onClick={() => window.connChat?.settings('agent')}>
-                  {agent.driver.installed
-                    ? 'no models listed'
-                    : `no ${(agent.providers || []).filter((p) => !p.installed).map((p) => p.id).join(' or ')
-                      || agent.provider} on your PATH`}
-                </button>
-              )}
-
-              {/* The picker is always here. An endpoint that will not list its
-                  models still needs a way to name one, and with no CLI at all
-                  the menu is the thing that says which ones to install. */}
-              <ModelPicker agent={agent} settings={settings} />
+              {float && modeAndModel}
             </PromptInputTools>
 
             <MicButton dictation={dictation} />
 
             <PromptInputSubmit
-              className={cn(float ? 'size-8' : 'size-9', 'shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40')}
-              disabled={!agent.busy && !text.trim() && !attachments.length}
+              // A plain arrow until there is something to send, then the brand
+              // (or the teammate's colour) fills it. Stop is always filled.
+              className={cn(
+                float ? 'size-8' : 'size-9',
+                'shrink-0 rounded-full transition-colors duration-(--dur-snap) disabled:opacity-100',
+                agent.busy || ready
+                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  : 'bg-transparent text-fg-3 shadow-none hover:bg-transparent',
+              )}
+              disabled={!agent.busy && !ready}
               status={agent.busy ? 'streaming' : undefined}
               title={agent.busy ? (stopChord ? `Stop (${stopChord})` : 'Stop') : undefined}
               onClick={agent.busy ? (e) => { e.preventDefault(); agent.interrupt(); } : undefined}>
@@ -1571,86 +1600,97 @@ export function Composer({
         </PromptInput>
       </div>
 
-      {/* Folder, branch, skills and usage belong to the chat, which is where
-          the way back from the floating box leads. */}
-      {!float && !messenger && <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 px-1 text-[11px] text-muted-foreground">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Pill className="h-6 max-w-full px-1.5 text-[11px]">
-              {agent.folderless ? <MessageSquareIcon className="size-3 shrink-0" /> : <FolderIcon className="size-3 shrink-0" />}
-              <span className="truncate">{project.name || 'no folder'}</span>
-              <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
-            </Pill>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-w-[380px]">
-            <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">
-              {agent.folderless ? 'This chat has no project folder' : shortPath(project.dir, window_.home)}
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => window.conn.project.open({})}>Open folder…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => window.conn.project.open({ newWindow: true })}>
-              Open folder in new window…
-            </DropdownMenuItem>
-            {/* The folders already open here. The label on this menu names the
-                folder the chat runs in, so picking one has to move the chat and
-                not only the window: it used to move the window alone, which left
-                the label naming the folder you had just picked your way out of
-                and the next message running in it. Nothing starts and nothing
-                stops, which is what separates this from opening a folder. */}
-            <DropdownMenuSeparator />
-            {window_.chats && (
-              <DropdownMenuItem onSelect={() => agent.setProject?.(window_.chats)}>
-                <MessageSquareIcon className="size-3.5 text-muted-foreground" />
-                <span className="truncate">No folder</span>
-                {agent.folderless && <CheckIcon className="ml-auto size-3.5 opacity-60" />}
+      {/* The meta row under the box: folder, branch and skills on the left,
+          the mode, the model and usage on the right. They belong to the chat,
+          which is where the way back from the floating box leads, so floating
+          has none. A teammate in the messenger keeps only the mode and model. */}
+      {!float && <div className="mt-1.5 flex min-w-0 items-center gap-x-1 px-1 text-[11px] text-muted-foreground">
+        {!messenger && <div className="flex min-w-0 shrink items-center gap-x-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Pill className="h-6 max-w-full px-1.5 text-[11px]">
+                {agent.folderless ? <MessageSquareIcon className="size-3 shrink-0" /> : <FolderIcon className="size-3 shrink-0" />}
+                <span className="truncate">{project.name || 'no folder'}</span>
+                <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
+              </Pill>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-w-[380px]">
+              <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">
+                {agent.folderless ? 'This chat has no project folder' : shortPath(project.dir, window_.home)}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => window.conn.project.open({})}>Open folder…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => window.conn.project.open({ newWindow: true })}>
+                Open folder in new window…
               </DropdownMenuItem>
+              {/* The folders already open here. The label on this menu names the
+                  folder the chat runs in, so picking one has to move the chat and
+                  not only the window: it used to move the window alone, which left
+                  the label naming the folder you had just picked your way out of
+                  and the next message running in it. Nothing starts and nothing
+                  stops, which is what separates this from opening a folder. */}
+              <DropdownMenuSeparator />
+              {window_.chats && (
+                <DropdownMenuItem onSelect={() => agent.setProject?.(window_.chats)}>
+                  <MessageSquareIcon className="size-3.5 text-muted-foreground" />
+                  <span className="truncate">No folder</span>
+                  {agent.folderless && <CheckIcon className="ml-auto size-3.5 opacity-60" />}
+                </DropdownMenuItem>
+              )}
+              {window_.projects?.map((p) => (
+                <DropdownMenuItem
+                  key={p.dir}
+                  onSelect={() => { window.conn.project.focus(p.dir); agent.setProject?.(p.dir); }}>
+                  <FolderIcon className="size-3.5 text-muted-foreground" />
+                  <span className="truncate">{p.name}</span>
+                  {p.dir === project.dir && <CheckIcon className="ml-auto size-3.5 opacity-60" />}
+                </DropdownMenuItem>
+              ))}
+              {window_.recents.length > 0 && <DropdownMenuSeparator />}
+              {window_.recents.slice(0, 6).map((r) => (
+                <DropdownMenuItem key={r.path} onSelect={() => window.conn.project.open({ dir: r.path })}>
+                  <FolderIcon className="size-3.5 text-muted-foreground" />
+                  <span className="truncate">{r.name}</span>
+                  <span className="ml-auto truncate text-muted-foreground text-xs" dir="rtl">
+                    {shortPath(r.path, window_.home)}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {project.branch && <BranchPicker dir={project.dir} branch={project.branch} />}
+
+          <Pill
+            className="h-6 px-1.5 text-[11px]"
+            // A teammate's chat uses Conn's skills, a project chat the CLI's own,
+            // so the button opens the tab this chat actually uses.
+            onClick={() => openSkills({ tab: agent.teammate ? 'conn' : 'cli' })}
+            // The counts are reference, not something to read every message, so
+            // they live in the tooltip and the icon is the way in.
+            title={`${catalog.skills.length} skills${catalog.mcp.length ? ` · ${catalog.mcp.length} MCP servers` : ''}. Click to manage them.`}
+            aria-label="Skills and MCP servers">
+            <PlugZapIcon className="size-3 shrink-0" />
+            {catalog.skills.length + catalog.mcp.length > 0 && (
+              <span className="tabular-nums">{catalog.skills.length + catalog.mcp.length}</span>
             )}
-            {window_.projects?.map((p) => (
-              <DropdownMenuItem
-                key={p.dir}
-                onSelect={() => { window.conn.project.focus(p.dir); agent.setProject?.(p.dir); }}>
-                <FolderIcon className="size-3.5 text-muted-foreground" />
-                <span className="truncate">{p.name}</span>
-                {p.dir === project.dir && <CheckIcon className="ml-auto size-3.5 opacity-60" />}
-              </DropdownMenuItem>
-            ))}
-            {window_.recents.length > 0 && <DropdownMenuSeparator />}
-            {window_.recents.slice(0, 6).map((r) => (
-              <DropdownMenuItem key={r.path} onSelect={() => window.conn.project.open({ dir: r.path })}>
-                <FolderIcon className="size-3.5 text-muted-foreground" />
-                <span className="truncate">{r.name}</span>
-                <span className="ml-auto truncate text-muted-foreground text-xs" dir="rtl">
-                  {shortPath(r.path, window_.home)}
-                </span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+          </Pill>
 
-        {project.branch && <BranchPicker dir={project.dir} branch={project.branch} />}
+        </div>}
 
-        <Pill
-          className="h-6 px-1.5 text-[11px]"
-          // A teammate's chat uses Conn's skills, a project chat the CLI's own,
-          // so the button opens the tab this chat actually uses.
-          onClick={() => openSkills({ tab: agent.teammate ? 'conn' : 'cli' })}
-          // The counts are reference, not something to read every message, so
-          // they live in the tooltip and the icon is the way in.
-          title={`${catalog.skills.length} skills${catalog.mcp.length ? ` · ${catalog.mcp.length} MCP servers` : ''}. Click to manage them.`}
-          aria-label="Skills and MCP servers">
-          <PlugZapIcon className="size-3 shrink-0" />
-          {catalog.skills.length + catalog.mcp.length > 0 && (
-            <span className="tabular-nums">{catalog.skills.length + catalog.mcp.length}</span>
+        {/* Words fold here, not in the box: the spacer gives up its room
+            first, then the hint, the mode's name and the model's. */}
+        <div ref={meta} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          <span className="min-w-0 flex-1" />
+          {modeAndModel}
+          {/* A teammate in the messenger keeps its session size off the box
+              (phase 6c); the developer view and project chats keep it. */}
+          {!messenger && (
+            <span className="flex-none">
+              <UsageMeter usage={agent.usage} chat={agent.activeKey} />
+            </span>
           )}
-        </Pill>
-
-        {/* A teammate in the messenger keeps its session size off the box
-            (phase 6c); the developer view and project chats keep it. */}
-        {!messenger && (
-          <span className="ml-auto">
-            <UsageMeter usage={agent.usage} chat={agent.activeKey} />
-          </span>
-        )}
+        </div>
       </div>}
 
     </div>
