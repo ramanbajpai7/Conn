@@ -332,7 +332,8 @@ function syncOverlays() {
   // Keys the person types should not reach a page they cannot click either.
   // A page that is theirs keeps its keys.
   for (const o of Object.values(overlays)) {
-    if (o.tab && o.mode === 'agent' && panes.get(o.tab)?.pane.wc.isFocused()) o.focus();
+    const wc = o.tab && panes.get(o.tab)?.pane.wc;
+    if (o.mode === 'agent' && wc && !wc.isDestroyed() && wc.isFocused()) o.focus();
   }
   // The person can still talk to the agent while it has the page.
   composerFloat.raise();
@@ -836,6 +837,10 @@ function attachBrowser() {
   if (!w.isDestroyed()) w.close();
   return { ok: true, detached: false };
 }
+
+// browser:action calls that answer without the page, so a discarded tab stays
+// let go when the shell only asks about it. Detach brings it back by showing it.
+const PANE_READS = new Set(['state', 'console', 'network', 'still', 'bounds', 'normalize', 'detach', 'attach', 'openExternal']);
 
 // The preview one tab is showing, made on first use. Everything that can reach
 // a page goes through here, so a tool call from a chat in one folder can never
@@ -1887,6 +1892,9 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
     // The pane is the one leased above, resolved once. Resolving again after
     // the wait could land on a tab this call never leased.
     const since = Date.now();
+    // A tab whose page was discarded while idle loads it again first, so the
+    // tool finds the page it left rather than a blank one.
+    await panes.get(tab)?.pane.revive();
     // Each pane this call touches stays unthrottled while the call runs (and a
     // grace after), so waits and timers on a hidden tab run at full speed.
     const result = await runTool(tool, args, {
@@ -3531,7 +3539,8 @@ function registerIpc() {
     if (!tab) return;
     leaseFor(tab).seize();
     // Straight onto the page, so the scroll that follows the click lands.
-    panes.get(tab)?.pane.wc.focus();
+    const wc = panes.get(tab)?.pane.wc;
+    if (wc && !wc.isDestroyed()) wc.focus();
   });
   ipcMain.on('overlay:handBack', (e) => {
     const tab = Object.values(overlays).find((o) => o.owns(e.sender))?.tab;
@@ -4911,6 +4920,8 @@ function registerIpc() {
       ? paneOf(tab, { project: owner(project, tab) })
       : (paneOf(shownTab, { create: false }) || previewOf(focused).pane);
     if (!pane) return { error: 'no pane' };
+    // Reads answer from a discarded tab's memory; anything else needs the page.
+    if (!PANE_READS.has(action)) await pane.revive();
     switch (action) {
       case 'navigate': return pane.navigate(arg);
       case 'back': return pane.back();
@@ -4938,7 +4949,7 @@ function registerIpc() {
       // Where the pane actually sits. capturePage() photographs the window's
       // own web contents and leaves the pane out of the picture entirely, so
       // this is the only way to tell a parked pane from a visible one.
-      case 'bounds': return pane.view.getBounds();
+      case 'bounds': return pane.discarded ? { x: 0, y: 0, width: 0, height: 0, discarded: true } : pane.view.getBounds();
       case 'normalize':
         try { return normalizeUrl(arg, { engine: settings.get('browser').searchEngine }); }
         catch (e) { return { error: e.message }; }

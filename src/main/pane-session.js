@@ -143,6 +143,7 @@ function guardSession(ses) {
     item.once('done', (_ev, state) => {
       reserved.delete(file);
       if (!pane) return;
+      pane.downloadEnded();
       if (state === 'completed') pane.note('info', `Downloaded ${path.basename(file)} to ${file}`);
       else pane.note('error', `Download of ${path.basename(file)} ${state === 'cancelled' ? 'was cancelled' : 'failed'} (${item.getURL()})`);
     });
