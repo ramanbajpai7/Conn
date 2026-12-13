@@ -268,7 +268,12 @@ const RAIL_SLOT = {
   current: {
     getBoundingClientRect() {
       const r = document.querySelector('#sheet')?.getBoundingClientRect();
-      return r ? new DOMRect(r.left, r.top, 0, r.height) : new DOMRect(0, 0, 0, innerHeight);
+      if (!r) return new DOMRect(0, 0, 0, innerHeight);
+      // Below the header row, so the peek never covers the button that
+      // docks it: a click there must always reach the button.
+      const b = document.querySelector('[data-rail-button]')?.getBoundingClientRect();
+      const top = b ? Math.max(r.top, b.bottom + 4) : r.top;
+      return new DOMRect(r.left, top, 0, r.bottom - top);
     },
   },
 };
@@ -351,7 +356,8 @@ export function SidebarButton() {
         size="icon-xs"
         className={ICON_BUTTON}
         title={chord ? `Sessions (${chord})` : 'Sessions'}
-        onClick={() => runCommand('rail')}
+        data-rail-button
+        onClick={() => { cancel(); setPeek(false); runCommand('rail'); }}
         onPointerEnter={open}
         // Off the timer, not in the focus event: a peek mounted inside it
         // hears that same focus as one outside it, and closes.
