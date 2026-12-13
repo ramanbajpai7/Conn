@@ -1768,7 +1768,7 @@ function ChatPill({ teammate, agent, where, presence = null }) {
       {teammate
         ? <TeammateAvatar teammate={teammate} size={20} state={agent.busy ? 'working' : 'idle'} />
         : <ProviderTile provider={agent.provider} />}
-      <span className="truncate font-medium">{teammate ? teammate.name : agent.title}</span>
+      <span title={teammate ? teammate.name : agent.title} className="max-w-[24ch] min-w-0 truncate font-medium">{teammate ? teammate.name : agent.title}</span>
       {where && <span className="shrink-0 text-fg-3">· {where}</span>}
       {/* A teammate in the messenger shows typing… or working…, no clock. */}
       {presence !== null
