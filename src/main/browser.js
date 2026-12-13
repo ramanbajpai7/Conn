@@ -255,9 +255,10 @@ class BrowserPane extends EventEmitter {
         this.emit('state', { ...this.state(), error: `${desc} (${code})`, failedUrl: url });
       }
     });
-    wc.on('console-message', (_e, level, message, line, sourceId) => {
-      const levels = ['debug', 'info', 'warning', 'error'];
-      this.emit('console', this.#log(this.console, { level: levels[level] || String(level), message, source: `${sourceId}:${line}` }));
+    // Electron 35+ hands one event with a string level ('debug', 'info',
+    // 'warning', 'error') in place of the old positional arguments.
+    wc.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+      this.emit('console', this.#log(this.console, { level: String(level), message, source: `${sourceId}:${lineNumber}` }));
     });
     // Refused unless it is a loopback https the person let through.
     wc.on('certificate-error', (e, url, error, _cert, callback) => {
@@ -481,7 +482,7 @@ class BrowserPane extends EventEmitter {
   }
 
   // Anything in doubt keeps the page: a page let go by mistake loses its
-  // form, its scroll and its history, and one kept costs a process.
+  // form and its live state, and one kept costs a process.
   #discardable() {
     if (this.disposed || this.discarded || this.reviving || this.wc.isDestroyed()) return false;
     if (this.visible || this.borrowed || this.holds > 0 || this.heldUntil > Date.now()) return false;
@@ -494,9 +495,15 @@ class BrowserPane extends EventEmitter {
 
   #discard() {
     const was = this.state();
-    // Back and forward go: Electron 33 has no way to hand a new page an old
-    // one's history. The url it was on is enough to come back to.
-    this.discarded = { ...was, loading: false, canGoBack: false, canGoForward: false, recording: false, discarded: true };
+    // Back and forward come back with the page: the entries and where in them
+    // it stood are handed to the new page on revive.
+    let history = null;
+    try {
+      const nav = this.wc.navigationHistory;
+      history = { entries: nav.getAllEntries(), index: nav.getActiveIndex() };
+    } catch {}
+    this.discarded = { ...was, loading: false, recording: false, discarded: true };
+    this.discardedHistory = history;
     this.#dropView();
     this.emit('state', this.state());
   }
@@ -510,13 +517,15 @@ class BrowserPane extends EventEmitter {
     if (this.reviving) return this.reviving;
     if (!this.discarded || this.disposed) return Promise.resolve();
     const { url } = this.discarded;
+    const history = this.discardedHistory;
     this.discarded = null;
+    this.discardedHistory = null;
     this.console.length = 0;
     this.network.length = 0;
     this.reqs.clear();
     this.pending.clear();
     this.#makeView();
-    this.reviving = (url && isAllowedUrl(url) ? this.navigate(url) : Promise.resolve())
+    this.reviving = this.#restore(history, url)
       .catch(() => {})
       .then(() => { this.reviving = null; this.#touch(); });
     return this.reviving;
@@ -549,6 +558,20 @@ class BrowserPane extends EventEmitter {
       try { await this.wc.session.cookies.set(c); ok++; } catch { failed.push(c.name); }
     }
     return { ok: true, imported: ok, failed: failed.length };
+  }
+
+  // The old history if every entry is still one the pane may open, else just
+  // the url it was on.
+  #restore(history, url) {
+    const ok = history?.entries?.length && history.entries.every((e) => isAllowedUrl(e.url))
+      && history.index >= 0 && history.index < history.entries.length;
+    if (ok) {
+      const settled = settle(this.wc);
+      return this.wc.navigationHistory.restore({ entries: history.entries, index: history.index })
+        .then(() => settled)
+        .catch(() => (url && isAllowedUrl(url) ? this.navigate(url) : undefined));
+    }
+    return url && isAllowedUrl(url) ? this.navigate(url) : Promise.resolve();
   }
 
   // The view and its page go; the tab object stays. Shared by discard and
@@ -705,7 +728,7 @@ class BrowserPane extends EventEmitter {
     if (kind === 'cache') await ses.clearCache();
     else if (kind === 'cookies') await ses.clearStorageData({ storages: ['cookies'] });
     else if (kind === 'history') {
-      try { this.wc.navigationHistory.clear(); } catch { /* older electron */ }
+      this.wc.navigationHistory.clear();
     }
     return { ok: true };
   }
