@@ -669,6 +669,16 @@ function PaneMenu({ tab }) {
 
 // ------------------------------------------------------------------- stage
 
+// A dev server on this machine with a self-signed certificate. Only these get
+// a way past the error, and only for this run.
+function selfSignedLocal(error) {
+  if (!/ERR_CERT_|\(-2\d\d\)/.test(error.message || '')) return false;
+  try {
+    const u = new URL(error.url);
+    return u.protocol === 'https:' && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(u.hostname);
+  } catch { return false; }
+}
+
 function PageError({ tab, error }) {
   const [details, setDetails] = useState(false);
   const host = (() => {
@@ -713,6 +723,12 @@ function PageError({ tab, error }) {
             Network
           </Button>
           <span className="flex-1" />
+          {selfSignedLocal(error) && (
+            <Button type="button" variant="destructive" size="sm"
+              onClick={() => window.conn.browser.action('allowCertificate', error.url, tab)}>
+              Proceed to {host} (unsafe)
+            </Button>
+          )}
           <Button type="button" variant="outline" size="sm" onClick={() => go('reload', tab)}>
             Reload
           </Button>

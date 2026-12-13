@@ -4919,6 +4919,9 @@ function registerIpc() {
       case 'hardReload': return pane.hardReload();
       case 'clearData': return pane.clearData(arg);
       case 'stop': return pane.stop();
+      case 'allowCertificate':
+        try { return await pane.allowCertificate(arg); }
+        catch (e) { return { error: e.message }; }
       case 'devtools': return pane.toggleDevTools(settings.get('browser').devtoolsDetached);
       case 'detach': return detachBrowser([...panes].find(([, r]) => r.pane === pane)?.[0]);
       case 'attach': return attachBrowser();
