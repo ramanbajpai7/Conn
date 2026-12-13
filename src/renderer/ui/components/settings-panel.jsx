@@ -88,7 +88,7 @@ const HANDOFF = {
 
 function Row({ label, hint, children }) {
   return (
-    <Field orientation="horizontal" className="gap-6 py-3.5">
+    <Field orientation="horizontal" className="min-h-10 gap-6 py-2.5">
       <FieldContent className="min-w-0 gap-0.5">
         <FieldLabel className="font-medium text-[14px]">{label}</FieldLabel>
         {hint && <FieldDescription className="text-[13px] text-fg-2">{hint}</FieldDescription>}
@@ -1404,7 +1404,7 @@ function ComputerPrefs({ settings, set }) {
   return (
     <>
       <Section title="Teammates' computers" note="Teammates can have a Linux desktop of their own, run in Docker on this machine, that you can watch and take over.">
-        <Field className="gap-3 py-3.5">
+        <Field className="gap-3 py-2.5">
           <FieldContent>
             <FieldLabel className="font-medium text-[14px]">Computers</FieldLabel>
             <FieldDescription className="text-[13px] text-fg-2">Switching puts the computers that are up to sleep. No home is deleted.</FieldDescription>
@@ -1414,7 +1414,7 @@ function ComputerPrefs({ settings, set }) {
               <Label
                 key={value}
                 htmlFor={`computer-mode-${value}`}
-                className={cn('flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 font-normal transition-colors hover:bg-accent/40', mode === value && 'border-primary/50 bg-primary/5')}>
+                className={cn('flex cursor-pointer items-start gap-3 rounded-[10px] border border-line px-3 py-2.5 font-normal transition-colors hover:bg-hover', mode === value && 'border-primary/50 bg-primary/5')}>
                 <RadioGroupItem id={`computer-mode-${value}`} value={value} className="mt-0.5" />
                 <span className="flex flex-col gap-0.5">
                   <span className="text-[13px] font-medium">{label}</span>
@@ -1437,7 +1437,7 @@ function ComputerPrefs({ settings, set }) {
             className="w-20 text-right tabular-nums" />
           <span className="text-muted-foreground text-sm">minutes</span>
         </Row>
-        <Field className="gap-2 py-3.5">
+        <Field className="gap-2 py-2.5">
           <div className="flex items-center gap-6">
             <FieldContent className="min-w-0">
               <FieldLabel className="font-medium text-[14px]">Update computer</FieldLabel>
@@ -1472,9 +1472,9 @@ function ComputerPrefs({ settings, set }) {
       <Section
         title="Disk used"
         note={inv?.image?.size ? `The desktop image takes ${bytesLabel(inv.image.size)}, shared by every computer.` : 'Each computer keeps a home: its browser profile, downloads and settings.'}>
-        {inv?.error && <p className="py-3.5 text-[13px] text-fg-2">{inv.error}</p>}
-        {!inv && <p className="py-3.5 text-[13px] text-fg-2">Asking Docker…</p>}
-        {inv && !inv.error && !computers.length && <p className="py-3.5 text-[13px] text-fg-2">No computers yet. One is made the first time a teammate needs it.</p>}
+        {inv?.error && <p className="py-2.5 text-[13px] text-fg-2">{inv.error}</p>}
+        {!inv && <p className="py-2.5 text-[13px] text-fg-2">Asking Docker…</p>}
+        {inv && !inv.error && !computers.length && <p className="py-2.5 text-[13px] text-fg-2">No computers yet. One is made the first time a teammate needs it.</p>}
         {computers.map((row) => (
           <Field key={row.computer} orientation="horizontal" data-slot="computer-row" data-key={row.computer} className="gap-4 py-3">
             <FieldContent className="min-w-0">
@@ -1526,7 +1526,7 @@ function ComputerPrefs({ settings, set }) {
               It stops and its container goes. A teammate that needs it again gets a fresh one.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex items-start gap-2.5 rounded-md border px-3 py-2.5">
+          <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2.5">
             <Checkbox id="drop-home" checked={dropHome} onCheckedChange={(v) => setDropHome(v === true)} className="mt-0.5" />
             <Label htmlFor="drop-home" className="flex flex-col items-start gap-0.5 font-normal">
               <span className="text-[13px]">Also delete its home{removing?.size != null ? ` (${bytesLabel(removing.size)})` : ''}</span>

@@ -3,6 +3,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { layout, onRelayout, registerActions, setLayout } from './ui/shell/layout-store.js';
 import { toast } from './ui/shell/toast.jsx';
+import { setSessionFloat } from './ui/shell/session-float.js';
 import { bridge, copyMcpCommand, loadBridge } from './ui/shell/bridge.js';
 import { pickElement, toggleDrawer, guestWanted, previewOf, parseViewport, frameBox } from './ui/shell/browser-store.js';
 import { isPaneCovered } from './ui/shell/pane-cover.js';
@@ -820,7 +821,6 @@ const toggleChanges = () => toggleRight('changes');
 const toggleAgents = () => toggleRight('agents');
 const toggleCanvas = () => toggleRight('canvas');
 const toggleWorktrees = () => toggleRight('worktrees');
-const toggleSession = () => toggleRight('session');
 const toggleScreen = () => toggleRight('computer');
 const toggleTeammate = () => toggleRight('teammate');
 
@@ -938,9 +938,8 @@ export function runCommand(name, arg) {
       if (arg === false) return hideRight();
       return toggleWorktrees();
     case 'session':
-      if (arg === true) return showRight('session');
-      if (arg === false) return hideRight();
-      return toggleSession();
+      // Session details float over the chat rather than taking a tab.
+      return setSessionFloat(typeof arg === 'boolean' ? arg : undefined);
     case 'screen':
       if (arg === true) return showRight('computer');
       if (arg === false) return hideRight();

@@ -823,15 +823,17 @@ function PageError({ tab, error }) {
   );
 }
 
+// A ghost row: the same hairline and radius as the lists above it, so the
+// launcher reads as one quiet page rather than a grid of boxes.
 function Tile({ icon: Icon, label, hint, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex h-24 w-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border bg-card text-card-foreground transition-colors hover:border-ring hover:bg-accent">
-      <Icon className="size-5 text-muted-foreground" />
-      <span className="font-medium text-xs">{label}</span>
-      {hint && <span className="text-[10px] text-muted-foreground">{hint}</span>}
+      className="flex h-10 min-w-0 cursor-pointer items-center gap-2.5 rounded-[10px] border border-line px-3 text-left text-[13px] text-foreground transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+      <Icon className="size-4 shrink-0 text-fg-3" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {hint && <kbd className="shrink-0 font-sans text-[11px] text-fg-3">{hint}</kbd>}
     </button>
   );
 }
@@ -848,17 +850,17 @@ function RecentRow({ entry, onOpen, onRemove }) {
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full items-center gap-3 px-3 py-2.5 pr-10 text-left hover:bg-accent/40">
-        <GlobeIcon className="size-4 shrink-0 text-muted-foreground" />
+        className="flex w-full items-center gap-3 px-3 py-2 pr-10 text-left transition-colors hover:bg-hover">
+        <GlobeIcon className="size-4 shrink-0 text-fg-3" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium text-sm">{entry.title || label}</span>
-          {entry.title && <span className="block truncate text-muted-foreground text-xs">{label}</span>}
+          <span className="block truncate text-[13px]">{entry.title || label}</span>
+          {entry.title && <span className="block truncate text-[12px] text-fg-3">{label}</span>}
         </span>
       </button>
       <button
         type="button"
         aria-label={`Remove ${label}`}
-        className="absolute right-2 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
+        className="absolute right-2 rounded-md p-1 text-fg-3 opacity-0 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
         onClick={onRemove}>
         <XIcon className="size-3.5" />
       </button>
@@ -915,8 +917,8 @@ function DevServerRow({ config, dir, tab }) {
         onClick={() => navigateTab(config.url, tab)}>
         <span className={`size-2 shrink-0 rounded-full ${running ? 'bg-emerald-500' : starting ? 'animate-pulse bg-amber-500' : 'bg-muted-foreground/40'}`} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium text-sm">{config.name}</span>
-          <span className={`block truncate text-xs ${config.error ? 'text-destructive' : 'text-muted-foreground'}`}>{detail}</span>
+          <span className="block truncate text-[13px]">{config.name}</span>
+          <span className={`block truncate text-xs ${config.error ? 'text-destructive' : 'text-fg-3'}`}>{detail}</span>
         </span>
       </button>
       {!config.error && (running && config.ours ? (
@@ -939,17 +941,17 @@ function DevServers({ launch, dir, tab }) {
     <div className="flex flex-col gap-2">
       {(configs.length > 0 || launch.error) && (
         <>
-          <div className="flex items-center gap-2 text-muted-foreground text-sm">
+          <div className="flex items-center gap-2 px-0.5 text-[13px] text-fg-2">
             <ServerIcon className="size-4 shrink-0" />
-            <h2 className="font-medium">Dev servers</h2>
+            <h2 className="font-medium text-foreground">Dev servers</h2>
           </div>
-          <div className="overflow-hidden rounded-lg border">
+          <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line">
             {launch.error && <p className="px-3 py-2.5 text-destructive text-xs">{launch.error}</p>}
             {configs.map((c) => <DevServerRow key={c.name} config={c} dir={dir} tab={tab} />)}
           </div>
         </>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[12px] text-fg-3">
         Run a server to preview your app, or enter a URL. Edit this list in{' '}
         <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => editLaunch(dir)}>
           .claude/launch.json
@@ -988,13 +990,13 @@ function Placeholder({ tab }) {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid w-full max-w-sm grid-cols-2 gap-2">
               <Tile icon={GlobeIcon} label="Open an address" hint="^⇧L" onClick={address} />
               <Tile icon={TerminalIcon} label="Terminal" hint="^`" onClick={() => runCommand('terminal')} />
               <Tile icon={FolderTreeIcon} label="Project files" hint="^⇧D" onClick={() => runCommand('files')} />
               <Tile icon={GitCompareIcon} label="Changes" hint="^⇧G" onClick={() => runCommand('changes')} />
             </div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[12px] text-fg-3">
               <code>conn go 3000</code> from the shell or the agent
             </p>
             <DevServers launch={launch} dir={dir} tab={tab} />
@@ -1004,11 +1006,11 @@ function Placeholder({ tab }) {
         <div className="mx-auto flex w-full max-w-xl flex-col gap-6 px-5 py-8">
           {recents.length > 0 && (
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-muted-foreground text-sm">
+              <div className="flex items-center gap-2 px-0.5 text-[13px] text-fg-2">
                 <HistoryIcon className="size-4 shrink-0" />
-                <h2 className="font-medium">Recently used</h2>
+                <h2 className="font-medium text-foreground">Recently used</h2>
               </div>
-              <div className="overflow-hidden rounded-lg border">
+              <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line">
                 {recents.map((entry) => (
                   <RecentRow
                     key={entry.url}
@@ -1024,26 +1026,26 @@ function Placeholder({ tab }) {
 
           {servers.length > 0 && (
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-muted-foreground text-sm">
+              <div className="flex items-center gap-2 px-0.5 text-[13px] text-fg-2">
                 <RadioTowerIcon className="size-4 shrink-0" />
-                <h2 className="font-medium">Local servers</h2>
+                <h2 className="font-medium text-foreground">Local servers</h2>
               </div>
-              <div className="overflow-hidden rounded-lg border">
+              <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line">
                 {servers.map((server) => (
                   <button
                     key={server.url}
                     type="button"
-                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-accent/40"
+                    className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-hover"
                     onClick={() => navigateTab(server.url, tab)}>
-                    <RadioTowerIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium text-sm">{server.url}</span>
+                    <RadioTowerIcon className="size-4 shrink-0 text-fg-3" />
+                    <span className="min-w-0 flex-1 truncate text-[13px]">{server.url}</span>
                   </button>
                 ))}
               </div>
             </div>
           )}
 
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <Tile icon={GlobeIcon} label="Address" hint="^⇧L" onClick={address} />
             <Tile icon={TerminalIcon} label="Terminal" hint="^`" onClick={() => runCommand('terminal')} />
             <Tile icon={FolderTreeIcon} label="Files" hint="^⇧D" onClick={() => runCommand('files')} />

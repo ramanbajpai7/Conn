@@ -51,7 +51,7 @@ import {
 import { getVersion, layout, subscribe } from './layout-store';
 import { warmPane, syncPaneCover } from './pane-cover';
 import Rail from './Rail';
-import { activeKind, getTabsVersion, subscribeTabs } from './tabs-store';
+import { sessionFloatOpen, subscribeSessionFloat } from './session-float';
 import { formatChord, keyOf } from '@/lib/keys';
 import { useSettings } from '../useSettings';
 
@@ -292,7 +292,7 @@ export function ChatMenu({ empty = false, busy = false, exporting = false, onExp
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => runCommand('session')}>
           <GaugeIcon />
-          Session details
+          {sessionFloatOpen() ? 'Hide session details' : 'Session details'}
         </DropdownMenuItem>
         {editorsHere && pick && (
           <DropdownMenuItem title={pick.bin} onSelect={() => openEditor(pick.id)}>
@@ -546,13 +546,9 @@ export function PanelToggle() {
   );
 }
 
-/* Opens the Session tab beside the chat, or puts the column away when that
-   tab is the one showing, as the other column buttons do. */
+/* Floats Session details over the chat's right corner, or puts them away. */
 export function SessionToggle() {
-  const { rightOpen } = useLayout();
-  useSyncExternalStore(subscribeTabs, getTabsVersion, getTabsVersion);
-  useSyncExternalStore(onProject, () => project.focused, () => project.focused);
-  const on = rightOpen && activeKind(project.focused || project.dir) === 'session';
+  const on = useSyncExternalStore(subscribeSessionFloat, sessionFloatOpen, sessionFloatOpen);
   const title = on ? 'Hide session details' : 'Session details';
   return (
     <Button

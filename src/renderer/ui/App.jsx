@@ -18,6 +18,7 @@ import { CARRY_ON, HandBackStrip } from '@/components/hand-back-strip';
 import { SubagentSheet } from '@/components/subagent-sheet';
 import { ChatFloor } from '@/components/working-panel';
 import { ChatOverview } from '@/components/chat-overview';
+import SessionFloat from './shell/SessionView';
 import { ChatOutline, SHOW_TURN } from '@/components/chat-outline';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Composer } from '@/components/composer';
@@ -993,6 +994,8 @@ export default function App() {
       {!peeking && transcript}
 
       {!empty && <ChatOverview agent={agent} />}
+
+      <SessionFloat />
 
       {!peeking && fleet}
 
