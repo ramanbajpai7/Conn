@@ -1,6 +1,10 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, shell, dialog, webContents, Tray, nativeImage, Menu, Notification, nativeTheme, powerMonitor, safeStorage } = require('electron');
 const path = require('path');
+
+// Electron 38+ picks native Wayland on a Wayland session. CONN_X11=1 keeps
+// the old XWayland path for a compositor where native misbehaves.
+if (process.platform === 'linux' && process.env.CONN_X11 === '1') app.commandLine.appendSwitch('ozone-platform', 'x11');
 const { pathToFileURL } = require('url');
 const { randomBytes } = require('crypto');
 const { spawn } = require('child_process');

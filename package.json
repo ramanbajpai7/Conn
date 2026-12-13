@@ -68,10 +68,10 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@electron/rebuild": "^3.7.0",
+    "@electron/rebuild": "^4.0.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.0",
-    "electron": "^33.0.0",
+    "electron": "^45.7.0",
     "electron-builder": "^26.15.3",
     "tailwindcss": "^4.3.3",
     "vite": "^8.2.2"
