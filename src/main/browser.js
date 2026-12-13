@@ -7,6 +7,7 @@ const path = require('path');
 const { normalizeUrl, isAllowedUrl, engineOf } = require('./url');
 const { screenshotFilePath } = require('./screenshot-path');
 const { ensurePrivateDir } = require('./private-dir');
+const paneSession = require('./pane-session');
 const { Recorder } = require('./recorder');
 const { modelFit, cut } = require('../shared/browser-tools');
 const emulation = require('../shared/browser-emulation');
@@ -164,6 +165,9 @@ class BrowserPane extends EventEmitter {
     });
     this.view.setBorderRadius(10); // matches #paneslot's corners
     this.wc = this.view.webContents;
+    paneSession.guardSession(this.wc.session);
+    paneSession.own(this.wc, this);
+    this.downloads = 0;             // counts downloads this tab started, so navigate can tell one apart
     disguiseGoogleSignInPage(this.wc, () => this.emulation?.userAgent);
     // Born parked and idle, so throttled like any hidden tab: #retune lifts it
     // while the tab is on screen, driven by an agent, or recording.
@@ -223,6 +227,15 @@ class BrowserPane extends EventEmitter {
       const levels = ['debug', 'info', 'warning', 'error'];
       this.emit('console', this.#log(this.console, { level: levels[level] || String(level), message, source: `${sourceId}:${line}` }));
     });
+    // Refused unless it is a loopback https the person let through.
+    wc.on('certificate-error', (e, url, error, _cert, callback) => {
+      if (paneSession.certificateAllowed(wc.session, url)) {
+        e.preventDefault();
+        return callback(true);
+      }
+      this.note('error', `Certificate error (${error}) for ${url}`);
+      callback(false);
+    });
     this.#guardOpens(wc);
     wc.on('will-navigate', (e, url) => {
       if (!isAllowedUrl(url)) e.preventDefault();
@@ -258,6 +271,7 @@ class BrowserPane extends EventEmitter {
       if (isGoogleSignIn(url)) child.webContents.setUserAgent(firefoxUserAgent());
       // A sign-in window belongs to its pane and goes when the pane does.
       this.popups.add(child);
+      paneSession.own(child.webContents, this);
       child.once('closed', () => this.popups.delete(child));
       disguiseGoogleSignInPage(child.webContents);
       child.webContents.on('will-navigate', (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
@@ -322,6 +336,24 @@ class BrowserPane extends EventEmitter {
     list.push(entry);
     if (list.length > RING) list.shift();
     return entry;
+  }
+
+  // A line from Conn itself in the page's console, so the drawer shows it and
+  // browser_console tells the agent why something it tried did not happen.
+  note(level, message) {
+    if (this.wc.isDestroyed()) return;
+    this.emit('console', this.#log(this.console, { level, message, source: 'conn' }));
+  }
+
+  downloadStarted({ url, file }) {
+    this.downloads++;
+    this.lastDownload = { url, file };
+    this.note('info', `Downloading ${url} to ${file}`);
+  }
+
+  async allowCertificate(url) {
+    paneSession.allowCertificate(this.wc.session, url);
+    return this.navigate(url);
   }
 
   async #inject() {
@@ -473,6 +505,7 @@ class BrowserPane extends EventEmitter {
     this.pending.clear();
     let loadError = null;
     let superseded = false;
+    const downloads = this.downloads;
     await this.wc.loadURL(target).catch((e) => {
       // Another navigation started before this one finished, so this load was
       // dropped for it. That is not a page failing to load, and reporting it as
@@ -480,6 +513,15 @@ class BrowserPane extends EventEmitter {
       if (e.errno === ERR_ABORTED || e.code === 'ERR_ABORTED') superseded = true;
       else loadError = e.message;
     });
+    // A link to a file is dropped as a page load the moment it turns out to
+    // be a download, which reads as aborted or failed, and the session's
+    // will-download can land a moment after loadURL has already rejected.
+    if (loadError || superseded) {
+      for (let i = 0; i < 10 && this.downloads === downloads; i++) await sleep(100);
+    }
+    if (this.downloads !== downloads) {
+      return { ...this.state(), requested: target, download: this.lastDownload, note: `downloaded to ${this.lastDownload.file}, the page did not change` };
+    }
     if (superseded) return { ...this.state(), requested: target, warning: 'superseded by another navigation' };
     const r = await done;
     await this.#inject();
