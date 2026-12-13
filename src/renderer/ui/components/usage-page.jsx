@@ -48,7 +48,7 @@ const spanOf = (byDay, n) => merge(...lastDays(n).map((d) => byDay?.[d]));
 // The series of the stacked bar, in order. Brand first, as the prototype's
 // "You" is; Other is always the quiet one.
 const SERIES = ['hsl(var(--brand))', 'hsl(var(--info))', '#9d7cf4', 'hsl(var(--working))', 'hsl(var(--needs))'];
-const OTHER = 'hsl(var(--fg-3) / 0.6)';
+const OTHER = 'color-mix(in srgb, hsl(var(--fg-3)) 60%, transparent)';
 const MOST = 4;
 
 // The span's parts, biggest first, cut to a few and the rest as Other. Shares

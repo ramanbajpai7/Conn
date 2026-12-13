@@ -30,7 +30,7 @@ export function CopyButton({ text, label, className }) {
       }}
       className={cn('select-none text-muted-foreground', className)}>
       {copied
-        ? <CheckIcon className="size-3.5 animate-in fade-in-0 zoom-in-50 duration-200" />
+        ? <CheckIcon className="size-3.5 animate-in fade-in-0 zoom-in-50 duration-(--dur-base)" />
         : <CopyIcon className="size-3.5" />}
     </Button>
   );

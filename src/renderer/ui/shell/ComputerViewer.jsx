@@ -199,7 +199,7 @@ export default function ComputerViewer() {
       role="region"
       aria-label={`${mate.name}'s computer`}
       style={tintStyle(mate)}
-      className="fixed inset-0 z-40 bg-ground text-fg animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+      className="fixed inset-0 z-40 bg-ground text-fg animate-in fade-in-0 duration-(--dur-snap) motion-reduce:animate-none">
       <header data-drag className="flex h-[52px] items-center gap-2.5 pr-3 pl-5">
         <TeammateAvatar teammate={mate} size={24} />
         <span className="truncate font-medium text-[13px]">{mate.name}'s computer</span>

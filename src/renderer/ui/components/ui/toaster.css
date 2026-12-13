@@ -11,7 +11,7 @@
 }
 
 [data-sonner-toast][data-styled='true'] [data-title] {
-  font-weight: 600;
+  font-weight: 550;
   font-size: 13px;
   line-height: 1.3;
 }

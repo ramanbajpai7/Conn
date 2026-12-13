@@ -87,7 +87,7 @@ export function Activity() {
       variant="secondary"
       data-live={text ? '' : undefined}
       title="What the agent last did in the preview"
-      className="max-w-[38ch] -translate-y-0.5 truncate rounded-full font-mono text-[11px] font-normal opacity-0 transition-[opacity,transform] duration-200 data-[live]:translate-y-0 data-[live]:opacity-100">
+      className="max-w-[38ch] -translate-y-0.5 truncate rounded-full font-mono text-[11px] font-normal opacity-0 transition-[opacity,transform] duration-(--dur-base) data-[live]:translate-y-0 data-[live]:opacity-100">
       {text}
     </Badge>
   );

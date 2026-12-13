@@ -190,7 +190,7 @@ function Outline({ turns, current, onJump, width }) {
                 aria-hidden="true"
                 style={{ width: widthOf(i, hover, here) }}
                 className={cn(
-                  'h-[3px] shrink-0 rounded-full transition-[width,background-color,opacity] duration-200 ease-[cubic-bezier(.2,.8,.2,1)]',
+                  'h-[3px] shrink-0 rounded-full transition-[width,background-color,opacity] duration-(--dur-base) ease-out',
                   tone ? BAR[tone] : 'bg-foreground',
                   here || open ? 'opacity-100' : tone ? 'opacity-70' : 'opacity-25',
                   tone === 'waiting' && 'animate-pulse',
@@ -198,7 +198,7 @@ function Outline({ turns, current, onJump, width }) {
               {/* The message itself, drawn the way the chat draws it. */}
               <span
                 className={cn(
-                  'pointer-events-none absolute top-1/2 left-10 z-10 max-w-[calc(100%-2.5rem)] -translate-y-1/2 origin-left rounded-xl bg-secondary px-3 py-1.5 text-left text-[12px] text-foreground shadow-sm transition-[opacity,transform] duration-200 ease-[cubic-bezier(.2,.8,.2,1)]',
+                  'pointer-events-none absolute top-1/2 left-10 z-10 max-w-[calc(100%-2.5rem)] -translate-y-1/2 origin-left rounded-xl bg-secondary px-3 py-1.5 text-left text-[12px] text-foreground shadow-sm transition-[opacity,transform] duration-(--dur-base) ease-out',
                   open ? 'translate-x-0 scale-100 opacity-100' : '-translate-x-1 scale-95 opacity-0',
                 )}>
                 <span className="block truncate">{turn.text}</span>
