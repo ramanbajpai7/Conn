@@ -76,7 +76,6 @@ import { runCommand } from '../../app.js';
 import {
   bookmarkBarOn,
   bookmarksOf,
-  clearRecents,
   isBookmarked,
   setBookmarkBar,
   toggleBookmark,
@@ -116,6 +115,14 @@ import { DEFAULT_ENGINE, SEARCH_ENGINES, displayUrl, engineLabel, searchUrl, inl
 import { useLayout, usePaneCover } from './Shell';
 import { Driver } from './HeaderTools';
 import { useSettings } from '../useSettings';
+import { ClearDataDialog, ImportCookiesDialog } from './PaneDialogs';
+import { toast } from './toast.jsx';
+
+const COOKIE_MODES = [
+  { id: 'project', label: 'This project', short: 'Project', hint: 'Each folder keeps its own sign-ins' },
+  { id: 'shared', label: 'Shared', short: 'Shared', hint: 'One set of sign-ins for every folder' },
+  { id: 'none', label: "Don't keep", short: 'Off', hint: 'Forgotten when Conn quits' },
+];
 
 const VIEWPORT_ICON = {
   scan: ScanIcon,
@@ -562,8 +569,27 @@ function PaneMenu({ tab }) {
   const devtoolsDetached = !!settings?.browser?.devtoolsDetached;
   const suggestionsOn = settings?.browser?.searchSuggestions !== false;
   const popped = poppedTab() === tab;
+  const held = VIEWPORTS.find((v) => v.size === s.viewport);
+  const [dialog, setDialog] = useState(null);
+  const cookieMode = settings?.browser?.cookieMode || 'project';
+
+  const openHtml = async () => {
+    const res = await window.conn.browser.action('openHtml', undefined, tab);
+    if (res?.error) toast('Could not open the file', res.error);
+  };
+
+  // New tabs follow the setting at once; tabs already open keep the store
+  // they were made on until the person says to move them.
+  const changeCookieMode = async (mode) => {
+    if (mode === cookieMode) return;
+    await set({ browser: { cookieMode: mode } });
+    toast('New tabs use the new cookie setting', 'Open tabs keep their cookies until they are reloaded into it.', [
+      { label: 'Reload open tabs', run: () => window.conn.browser.action('rehomeAll') },
+    ]);
+  };
 
   return (
+    <>
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tip label="Preview tools">
         <DropdownMenuTrigger asChild>
@@ -578,92 +604,143 @@ function PaneMenu({ tab }) {
       </Tip>
 
       <DropdownMenuContent align="end" className="w-64 p-1.5">
+        <DropdownMenuItem onSelect={() => navigator.clipboard.writeText(fullAddress(s))}>
+          Copy link
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => screenshot(tab)}>
-          Take Screenshot
+          Save screenshot
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => toggleRecording(tab)}>
           {s.recording ? 'Stop recording' : 'Start recording'}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => go('hardReload', tab)}>
-          Hard Reload
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigator.clipboard.writeText(fullAddress(s))}>
-          Copy Current URL
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(e) => { e.preventDefault(); setBookmarkBar(!bookmarkBarOn()); }}>
-          Show Bookmark Bar
-          <Switch
-            className="ml-auto"
-            checked={bookmarkBarOn()}
-            onCheckedChange={setBookmarkBar}
-            onClick={(e) => e.stopPropagation()} />
+        <DropdownMenuItem onSelect={openHtml}>
+          Open HTML file…
         </DropdownMenuItem>
 
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
-            Search Engine
-            <span className="ml-auto text-xs text-muted-foreground">{engineLabel(settings?.browser?.searchEngine)}</span>
+            Viewport
+            <span className="ml-auto text-xs text-muted-foreground">{held ? held.label : s.viewport || 'Fill'}</span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
-            <DropdownMenuRadioGroup
-              value={settings?.browser?.searchEngine || DEFAULT_ENGINE}
-              onValueChange={(id) => set({ browser: { searchEngine: id } })}>
-              {Object.entries(SEARCH_ENGINES).map(([id, { label }]) => (
-                <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
+            <DropdownMenuRadioGroup value={s.viewport || ''} onValueChange={(v) => setViewport(v, tab)}>
+              <DropdownMenuRadioItem value="">Fill the pane</DropdownMenuRadioItem>
+              {VIEWPORTS.map((v) => (
+                <DropdownMenuRadioItem key={v.size} value={v.size}>
+                  {v.label}
+                  <span className="ml-auto text-xs text-muted-foreground">{v.note}</span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            {s.viewport && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => rotateViewport(tab)}>Rotate</DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>More settings</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-64">
+            <DropdownMenuItem
+              onSelect={(e) => { e.preventDefault(); setBookmarkBar(!bookmarkBarOn()); }}>
+              Show Bookmark Bar
+              <Switch
+                className="ml-auto"
+                checked={bookmarkBarOn()}
+                onCheckedChange={setBookmarkBar}
+                onClick={(e) => e.stopPropagation()} />
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                Search Engine
+                <span className="ml-auto text-xs text-muted-foreground">{engineLabel(settings?.browser?.searchEngine)}</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  value={settings?.browser?.searchEngine || DEFAULT_ENGINE}
+                  onValueChange={(id) => set({ browser: { searchEngine: id } })}>
+                  {Object.entries(SEARCH_ENGINES).map(([id, { label }]) => (
+                    <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem
+              onSelect={(e) => { e.preventDefault(); set({ browser: { searchSuggestions: !suggestionsOn } }); }}>
+              Search Suggestions
+              <Switch
+                className="ml-auto"
+                checked={suggestionsOn}
+                onCheckedChange={(on) => set({ browser: { searchSuggestions: on } })}
+                onClick={(e) => e.stopPropagation()} />
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => go('hardReload', tab)}>
+              Hard Reload
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => go('devtools', tab)}>
+              DevTools
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={(e) => { e.preventDefault(); set({ browser: { devtoolsDetached: !devtoolsDetached } }); }}>
+              DevTools in a Window
+              <Switch
+                className="ml-auto"
+                checked={devtoolsDetached}
+                onCheckedChange={(on) => set({ browser: { devtoolsDetached: on } })}
+                onClick={(e) => e.stopPropagation()} />
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => (popped ? attachBrowser() : detachBrowser(tab))}>
+              {popped ? 'Dock the Browser' : 'Browser in a Window'}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => go('openExternal', tab)}>
+              Open in system browser
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => runCommand('previewFull')}>
+              {previewFull ? 'Back to the chat' : 'Preview at full width'}
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => setDialog('import')}>
+          Import cookies…
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            Keep cookies
+            <span className="ml-auto text-xs text-muted-foreground">{COOKIE_MODES.find((m) => m.id === cookieMode)?.short}</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-64">
+            <DropdownMenuRadioGroup value={cookieMode} onValueChange={changeCookieMode}>
+              {COOKIE_MODES.map((m) => (
+                <DropdownMenuRadioItem key={m.id} value={m.id} className="items-start">
+                  <span className="flex flex-col">
+                    {m.label}
+                    <span className="text-xs text-muted-foreground">{m.hint}</span>
+                  </span>
+                </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuItem
-          onSelect={(e) => { e.preventDefault(); set({ browser: { searchSuggestions: !suggestionsOn } }); }}>
-          Search Suggestions
-          <Switch
-            className="ml-auto"
-            checked={suggestionsOn}
-            onCheckedChange={(on) => set({ browser: { searchSuggestions: on } })}
-            onClick={(e) => e.stopPropagation()} />
+        <DropdownMenuItem onSelect={() => setDialog('clear')}>
+          Clear browsing data…
         </DropdownMenuItem>
 
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => { clearRecents(); window.conn.browser.action('clearData', 'history', tab); }}>
-          Clear Browsing History
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => window.conn.browser.action('clearData', 'cookies', tab)}>
-          Clear Cookies
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => window.conn.browser.action('clearData', 'cache', tab)}>
-          Clear Cache
-        </DropdownMenuItem>
-
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => go('devtools', tab)}>
-          DevTools
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(e) => { e.preventDefault(); set({ browser: { devtoolsDetached: !devtoolsDetached } }); }}>
-          DevTools in a Window
-          <Switch
-            className="ml-auto"
-            checked={devtoolsDetached}
-            onCheckedChange={(on) => set({ browser: { devtoolsDetached: on } })}
-            onClick={(e) => e.stopPropagation()} />
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => (popped ? attachBrowser() : detachBrowser(tab))}>
-          {popped ? 'Dock the Browser' : 'Browser in a Window'}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => go('openExternal', tab)}>
-          Open in system browser
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => runCommand('previewFull')}>
-          {previewFull ? 'Back to the chat' : 'Preview at full width'}
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => runCommand('preview', false)}>
           Hide the preview
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <ClearDataDialog tab={tab} open={dialog === 'clear'} onOpenChange={(v) => setDialog(v ? 'clear' : null)} />
+    <ImportCookiesDialog tab={tab} open={dialog === 'import'} onOpenChange={(v) => setDialog(v ? 'import' : null)} />
+    </>
   );
 }
 

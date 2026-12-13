@@ -75,9 +75,15 @@ function disguiseGoogleSignInPage(wc, userAgent = () => '') {
 
 const PANE_PREFS = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
 
-function partitionFor(project) {
+// Where a pane keeps its cookies, by the Keep cookies setting: one store per
+// folder on disk (the default), one on disk every folder shares, or one per
+// folder that lives in memory and is gone when Conn quits.
+const COOKIE_MODES = ['project', 'shared', 'none'];
+
+function partitionFor(project, mode = 'project') {
+  if (mode === 'shared') return 'persist:conn-shared';
   const key = crypto.createHash('sha256').update(String(project || '')).digest('hex').slice(0, 16);
-  return `persist:conn-${key}`;
+  return mode === 'none' ? `conn-temp-${key}` : `persist:conn-${key}`;
 }
 
 const PAGE_SCRIPT = fs.readFileSync(path.join(__dirname, 'page-script.js'), 'utf8');
@@ -126,13 +132,13 @@ const KEY_ALIASES = {
 };
 
 class BrowserPane extends EventEmitter {
-  constructor(win, homeUrl, { project, searchEngine } = {}) {
+  constructor(win, homeUrl, { project, searchEngine, cookieMode } = {}) {
     super();
     this.win = win;
     this.searchEngine = searchEngine || (() => undefined);
     this.popups = new Set();
     this.project = project || '';
-    this.partition = partitionFor(this.project);
+    this.partition = partitionFor(this.project, cookieMode);
     this.console = [];
     this.network = [];
     this.seq = 0;                   // numbers every console and network row
@@ -514,6 +520,35 @@ class BrowserPane extends EventEmitter {
       .catch(() => {})
       .then(() => { this.reviving = null; this.#touch(); });
     return this.reviving;
+  }
+
+  /* The tab on another cookie store, after Keep cookies changed. A session is
+     fixed when a page is made, so the page is let go and made again on the
+     new one, at the url it was on, the way a discarded tab comes back. */
+  rehome(mode) {
+    const partition = partitionFor(this.project, mode);
+    if (partition === this.partition || this.disposed) return Promise.resolve();
+    if (this.discarded) { this.partition = partition; return Promise.resolve(); }
+    const busy = this.reviving || Promise.resolve();
+    return busy.then(() => {
+      if (this.disposed) return;
+      for (const w of this.popups) { try { if (!w.isDestroyed()) w.destroy(); } catch {} }
+      this.popups.clear();
+      this.recorder.end('closed');
+      this.#discard();
+      this.partition = partition;
+      return this.revive();
+    });
+  }
+
+  // Cookies copied in from another browser, onto this tab's own store.
+  async importCookies(cookies) {
+    let ok = 0;
+    const failed = [];
+    for (const c of cookies) {
+      try { await this.wc.session.cookies.set(c); ok++; } catch { failed.push(c.name); }
+    }
+    return { ok: true, imported: ok, failed: failed.length };
   }
 
   // The view and its page go; the tab object stays. Shared by discard and
@@ -1257,4 +1292,4 @@ async function searchSuggestions(query, engine) {
   }
 }
 
-module.exports = { searchSuggestions, BrowserPane, normalizeUrl, isAllowedUrl, partitionFor, wrapEvaluate, chromeUserAgent, firefoxUserAgent, asFirefox, modelCopy };
+module.exports = { searchSuggestions, BrowserPane, normalizeUrl, isAllowedUrl, partitionFor, COOKIE_MODES, wrapEvaluate, chromeUserAgent, firefoxUserAgent, asFirefox, modelCopy };
