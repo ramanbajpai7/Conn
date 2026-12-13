@@ -3560,7 +3560,9 @@ function registerIpc() {
     });
     t.on('data', (data) => send('term:data', { id, data }));
     t.on('exit', (code) => { send('term:exit', { id, code }); terms.delete(id); if (inside) computers.dropHolder(`term:${id}`); });
-    t.on('url', (url) => send('term:url', { id, url, project: home }));
+    // A launch.json server is opened by launchStart once it is up, so its
+    // printed URL offers nothing the window should toast about.
+    t.on('url', (url) => { if (!t.launch) send('term:url', { id, url, project: home }); });
     t.project = home;
     terms.set(id, t);
     if (run) {
