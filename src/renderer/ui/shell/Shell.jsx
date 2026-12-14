@@ -488,12 +488,23 @@ export default function Shell() {
   // A floor change re-registers the groups, and they report layout changes
   // while half registered, so the hold waits for the next frame.
   const holdFrame = useRef(0);
+  const settleFrame = useRef(0);
   const onLayoutChange = () => {
     if (groupsRegistered.current) {
       cancelAnimationFrame(holdFrame.current);
       holdFrame.current = requestAnimationFrame(holdPanelsToStore);
     }
     relayoutNow();
+    // The hold above can put a panel back a frame later: the list dragged
+    // past its floor collapses, and the store, which still says open, expands
+    // it again. The measure just taken saw it collapsed, and the one the
+    // expand asks for runs before its sizes reach the DOM, so the browser's
+    // page stayed where the collapsed list left it, lying over the list.
+    // Measure once more after that frame has painted.
+    cancelAnimationFrame(settleFrame.current);
+    settleFrame.current = requestAnimationFrame(() => {
+      settleFrame.current = requestAnimationFrame(relayoutNow);
+    });
   };
 
   const [paneFloor, setPaneFloor] = useState(() => paneFloorFor(sheetWidth()));
