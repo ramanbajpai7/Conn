@@ -31,7 +31,7 @@ import { computerInstructions } from '../../shared/computer-tools';
 import { dockerAvailable } from './shell/computers-store.js';
 import { lastReply, lastReplyAt, sentTo } from '@/lib/turn-fold';
 import { subscribeTeammates, teammateById, teammatesState } from './shell/teammates-store.js';
-import { refreshRail, teammateChats, teammateLatest } from './shell/rail-store.js';
+import { listedAt, refreshRail, sessionRunning, teammateChats, teammateLatest } from './shell/rail-store.js';
 import { delegatedBy as delegatedByOf } from './shell/work-store.js';
 import { splitTeamMessage, teamInstructions } from '../../shared/team-message';
 import { messengerNote } from '../../shared/action-tool';
@@ -1993,6 +1993,9 @@ export function useAgent() {
       // instructions like the first did.
       ...(s.teammate && teammateById(s.teammate) && { teammate: s.teammate }),
       title: String(s.title || 'Chat').slice(0, TITLE_MAX),
+      // When the rail said it was last written, so a turn added from somewhere
+      // else (the ChatGPT desktop app on a codex thread) can be told apart.
+      seenAt: s.at || 0,
     };
     // A teammate's chat reopened (after a window reload, or from the rail)
     // runs on the teammate's own choices again, as it did when it was
@@ -2062,6 +2065,38 @@ export function useAgent() {
       edit(key, (c) => ({ ...c, stored: c.stored && { ...c.stored, loading: false } }));
       toast(`Could not load earlier messages: ${e.message}`);
     }
+  }, [edit]);
+
+  /* Coming back to the window. The rail is listed again, since a chat may
+     have been started or carried on in another app meanwhile: the ChatGPT
+     desktop app writes the same codex threads Conn reads. A codex chat open
+     here that has been written to since it was read is read again, but only
+     while nothing of Conn's is on it: not mid-turn, no agent running on it
+     in main (which holds its own copy of the thread), no handoff waiting and
+     no switch of agent. The composer's unsent text is not part of the chat's
+     items and stays as it is. A burst of focus events, as clicking between
+     the window's own views can make, reads once. */
+  useEffect(() => {
+    let last = 0;
+    const onFocus = async () => {
+      if (Date.now() - last < 2000) return;
+      last = Date.now();
+      await refreshRail();
+      for (const c of chatsRef.current) {
+        if (c.provider !== 'codex' || !c.session || !c.seenAt || c.busy || c.handoff || c.segments?.length) continue;
+        const at = listedAt(c.session);
+        if (at <= c.seenAt || sessionRunning(c.session)) continue;
+        const t = await conn().agent.transcript(c.session, c.project).catch(() => null);
+        if (!t) continue;
+        const span = storedWindow(t);
+        const items = replayStored(t, span.from);
+        edit(c.key, (cur) => (cur.busy || cur.session !== c.session || cur.handoff || cur.segments?.length
+          ? cur
+          : { ...cur, items, stored: storedOf(c.session, span, items.length), seenAt: at }));
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [edit]);
 
   /* Changing how hard the model thinks. The CLI takes this when a session

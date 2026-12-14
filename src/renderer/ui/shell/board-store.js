@@ -305,6 +305,14 @@ export async function stopOutside(card) {
   return res;
 }
 
+// Takes a background session off claude's list; its conversation stays.
+export async function removeOutside(card) {
+  const res = await conn().board.remove(card.short).catch((e) => ({ error: e.message }));
+  stops += 1;
+  await Promise.all([askCli(), refreshBoard()]);
+  return res;
+}
+
 // A background session's recent terminal output.
 export const logsOf = (card) => conn().board.logs(card.short).catch((e) => ({ error: e.message }));
 

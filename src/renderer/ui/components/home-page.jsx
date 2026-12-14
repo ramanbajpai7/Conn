@@ -129,6 +129,14 @@ function NeedCard({ need: n }) {
     const res = await answerCard(card.id, { labels: [label] }, 'home');
     if (res?.error) setBusy(false);
   };
+  // A card whose question was settled in words, or sits too far back in the
+  // chat to find, is cleared from here.
+  const dismiss = async () => {
+    if (busy) return;
+    setBusy(true);
+    const res = await answerCard(card.id, { dismissed: true }, 'home');
+    if (res?.error) setBusy(false);
+  };
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -186,6 +194,11 @@ function NeedCard({ need: n }) {
           onClick={() => openNeed(n)}>
           {n.kind === 'skill' ? 'Review' : 'Open'}
         </Button>
+        {card && (
+          <Button size="xs" variant="ghost" className="rounded-full px-3 text-fg-2" disabled={busy} data-home-dismiss={card.id} onClick={dismiss}>
+            Dismiss
+          </Button>
+        )}
       </div>
     </div>
   );

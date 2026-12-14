@@ -85,15 +85,27 @@ function dockerEnv(extra = {}) {
 
 /* What is wrong, in plain words, and the one thing to do about it. Read off
    the CLI's own error: a missing binary, a daemon that is not up, a socket the
-   person may not open. */
-const DAEMON_DOWN = /cannot connect to the docker daemon|is the docker daemon running|error during connect|no such file or directory.*docker\.sock|connection refused/i;
+   person may not open. Docker 28 and later say "failed to connect to the
+   docker API" where older ones said "cannot connect to the Docker daemon", so
+   both mean not running; without that, the CLI's whole line, socket path and
+   all, was what the person read.
+
+   `url` is where to get Docker on this system, for the Get Docker button the
+   window shows when Docker is missing. */
+const DAEMON_DOWN = /cannot connect to the docker daemon|is the docker daemon running|failed to connect to the docker api|error during connect|no such file or directory.*docker\.sock|connection refused/i;
 const SOCKET_DENIED = /permission denied while trying to connect|permission denied.*docker\.sock/i;
+const GET_DOCKER = {
+  linux: 'https://docs.docker.com/engine/install/',
+  darwin: 'https://docs.docker.com/desktop/setup/install/mac-install/',
+  win32: 'https://docs.docker.com/desktop/setup/install/windows-install/',
+};
 function unavailableReason(err, platform = process.platform) {
   const text = `${err?.stderr || ''}\n${err?.message || ''}`;
+  const url = GET_DOCKER[platform] || 'https://docs.docker.com/get-started/get-docker/';
   if (err?.code === 'ENOENT') {
     return platform === 'linux'
-      ? { reason: 'Docker is not installed.', fix: 'Install Docker Engine, then reopen Conn.' }
-      : { reason: 'Docker Desktop is needed.', fix: 'Install Docker Desktop and start it.' };
+      ? { reason: 'Docker is not installed.', fix: 'Install Docker Engine, then reopen Conn.', url }
+      : { reason: 'Docker Desktop is needed.', fix: 'Install Docker Desktop and start it.', url };
   }
   if (SOCKET_DENIED.test(text) || /permission denied/i.test(text)) {
     return { reason: 'Conn may not talk to Docker.', fix: 'Add your user to the docker group, then sign out and back in.' };
@@ -103,9 +115,18 @@ function unavailableReason(err, platform = process.platform) {
       ? { reason: 'Docker is not running.', fix: 'Start Docker (sudo systemctl start docker).' }
       : { reason: 'Docker is not running.', fix: 'Start Docker Desktop.' };
   }
-  const line = text.split('\n').map((l) => l.trim()).find(Boolean) || 'Docker did not answer.';
-  return { reason: line.slice(0, 200), fix: 'Run docker version in a terminal to see what is wrong.' };
+  // Anything else: a plain sentence on top, and Docker's own line kept apart
+  // for whoever wants it, since it names sockets and API versions.
+  const line = text.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return {
+    reason: 'Docker did not answer.',
+    fix: 'Check that Docker is installed and open, then try again. Running docker version in a terminal shows what is wrong.',
+    url,
+    ...(line && { detail: line.slice(0, 300) }),
+  };
 }
+// What a computer's status carries of the above, for the window to show.
+const unavailableFields = (a) => ({ reason: a.reason, fix: a.fix, ...(a.url && { url: a.url }), ...(a.detail && { detail: a.detail }) });
 // Docker as a whole out of reach, as opposed to one call going wrong.
 const daemonGone = (err) => err?.code === 'ENOENT' || DAEMON_DOWN.test(`${err?.stderr || ''}\n${err?.message || ''}`)
   || SOCKET_DENIED.test(err?.stderr || '');
@@ -399,7 +420,7 @@ class Computers extends EventEmitter {
   #statusOf(key) {
     const s = this.states.get(key);
     const base = s || { state: this.available && !this.available.ok ? 'unavailable' : 'absent',
-      ...(this.available && !this.available.ok ? { reason: this.available.reason, fix: this.available.fix } : {}) };
+      ...(this.available && !this.available.ok ? unavailableFields(this.available) : {}) };
     const lock = this.locks.get(key);
     const busy = lock && lock.until > this.now() ? lock.holder : null;
     return { ...base, computer: key, mode: this.modeNow(), control: this.control.has(key), busy };
@@ -434,7 +455,7 @@ class Computers extends EventEmitter {
   #lost(e) {
     this.available = { ok: false, ...unavailableReason(e, this.platform), at: this.now() };
     for (const key of [...this.states.keys()]) {
-      if (this.states.get(key).state !== 'unavailable') this.#set(key, 'unavailable', { reason: this.available.reason, fix: this.available.fix });
+      if (this.states.get(key).state !== 'unavailable') this.#set(key, 'unavailable', unavailableFields(this.available));
     }
     return `${this.available.reason} ${this.available.fix}`;
   }
@@ -460,7 +481,7 @@ class Computers extends EventEmitter {
     const key = this.keyOf(id);
     if (this.ops.has(key)) return this.status(id);
     const avail = await this.availability();
-    if (!avail.ok) { this.#set(key, 'unavailable', { reason: avail.reason, fix: avail.fix }); return this.status(id); }
+    if (!avail.ok) { this.#set(key, 'unavailable', unavailableFields(avail)); return this.status(id); }
     const known = this.states.get(key);
     if (known?.state === 'running' && this.secrets.has(key)) {
       if (await this.#running(key)) return this.status(id);
@@ -628,6 +649,10 @@ class Computers extends EventEmitter {
      next starts, which the caller offers as a restart. */
   async update() {
     if (this.closing) return null;
+    // Asked first, so a machine without Docker hears why in plain words
+    // rather than "spawn docker ENOENT" or a build that failed.
+    const avail = await this.availability({ fresh: true });
+    if (!avail.ok) throw new Error(`${avail.reason} ${avail.fix}`);
     return this.ensureImage(null, { fresh: true });
   }
 
@@ -675,7 +700,7 @@ class Computers extends EventEmitter {
     this.halted.delete(key);
     if (this.closing) return this.#statusOf(key);
     const avail = await this.availability({ fresh: true });
-    if (!avail.ok) return this.#set(key, 'unavailable', { reason: avail.reason, fix: avail.fix });
+    if (!avail.ok) return this.#set(key, 'unavailable', unavailableFields(avail));
     if (this.states.get(key)?.state === 'running' && this.secrets.has(key) && await this.#running(key)) return this.#statusOf(key);
     // Asked after every wait: Conn may be quitting, or the computer switched
     // off, and then nothing more is made and what was made goes.

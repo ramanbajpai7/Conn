@@ -49,7 +49,7 @@ import { cn } from '@/lib/utils';
 import { runCommand, toast } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import { useLayout, usePaneCover } from './Shell';
-import { DOT, FixText, buildLine } from './computer-screen.jsx';
+import { DOT, DockerHelp, buildLine } from './computer-screen.jsx';
 import {
   closeRoutineEditor, editRoutine, getRoutinesVersion, loadRoutines, openRoutineDialog, routineById, routinesState, setRoutineOn, startRoutines, subscribeRoutines, teammateRoutines,
 } from './routines-store.js';
@@ -298,13 +298,7 @@ function ComputerCard({ mate, st, polling }) {
       {st.state === 'unavailable' && (
         <div className="flex gap-2.5 border-t border-line px-3 py-2.5">
           <MonitorOffIcon className="mt-0.5 size-4 shrink-0 text-fg-3" />
-          <div className="flex min-w-0 flex-col items-start gap-2 text-[13px]">
-            <div>
-              <p className="font-medium">{st.reason || 'Docker is not available.'}</p>
-              {st.fix && <p className="mt-0.5 text-fg-3"><FixText>{st.fix}</FixText></p>}
-            </div>
-            <Button size="sm" variant="outline" onClick={() => checkDocker().then(() => loadComputer(mate.id))}>Check again</Button>
-          </div>
+          <DockerHelp st={st} align="start" className="min-w-0" onCheck={() => checkDocker().then(() => loadComputer(mate.id))} />
         </div>
       )}
       {st.state === 'error' && (
@@ -327,8 +321,16 @@ function ComputerCard({ mate, st, polling }) {
 }
 
 /* No computer: the same card as one that has one, so the Profile reads the
-   same either way, with the state word "Off" and a way to turn it on. */
+   same either way, with the state word "Off" and a way to turn it on. Where
+   Docker cannot run one, Turn on says so here, with a way to get Docker,
+   instead of opening the editor on a switch that will not move. */
 function NoComputer({ mate }) {
+  const [docker, setDocker] = useState(null);
+  const turnOn = () => checkDocker().then((a) => {
+    if (a && !a.ok) return setDocker(a);
+    setDocker(null);
+    openEditor(mate);
+  });
   return (
     <section data-slot="computer-card" data-state="off" className="overflow-hidden rounded-[10px] border border-line">
       <div className="flex w-full items-center gap-3.5 p-3">
@@ -345,7 +347,7 @@ function NoComputer({ mate }) {
               data-slot="computer-turn-on"
               title="A Linux desktop of its own, with a browser, a terminal and your folder"
               className="cursor-pointer rounded-sm text-fg-2 underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              onClick={() => openEditor(mate)}>
+              onClick={turnOn}>
               Turn on
             </button>
           </span>
@@ -357,6 +359,12 @@ function NoComputer({ mate }) {
           </span>
         </span>
       </div>
+      {docker && (
+        <div className="flex gap-2.5 border-t border-line px-3 py-2.5">
+          <MonitorOffIcon className="mt-0.5 size-4 shrink-0 text-fg-3" />
+          <DockerHelp st={docker} align="start" className="min-w-0" onCheck={turnOn} />
+        </div>
+      )}
     </section>
   );
 }

@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { runCommand } from '../../app.js';
 import { onProject, project } from '../../project.js';
 import { useLayout } from './Shell';
-import { DOT, FixText, STATUS, Screen, buildLine } from './computer-screen.jsx';
+import { DOT, DockerHelp, STATUS, Screen, buildLine } from './computer-screen.jsx';
 import { activeKind, subscribeTabs } from './tabs-store';
 import {
   getTeammatesVersion, openEditor, subscribeTeammates, teammateById, teammatesState,
@@ -125,9 +125,10 @@ function Body({ mate, st }) {
       return (
         // The tab is open because the person wants the computer, so once
         // Docker answers it goes straight on to starting it.
-        <Notice icon={MonitorOffIcon} title={st.reason || 'Docker is not available.'} action={<Button size="sm" variant="outline" onClick={() => checkDocker().then((a) => (a?.ok ? wake(mate.id) : loadComputer(mate.id)))}>Check again</Button>}>
-          <FixText>{st.fix}</FixText>
-        </Notice>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
+          <MonitorOffIcon className="size-6 text-muted-foreground" />
+          <DockerHelp st={st} onCheck={() => checkDocker().then((a) => (a?.ok ? wake(mate.id) : loadComputer(mate.id)))} />
+        </div>
       );
     case 'building': {
       const { line, step, total, pct } = buildLine(st.progress);

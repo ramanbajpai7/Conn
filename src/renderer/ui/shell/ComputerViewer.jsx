@@ -25,7 +25,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { TeammateAvatar, tintStyle } from '@/components/teammate-avatar';
 import { cn } from '@/lib/utils';
 import { parkPreview } from '../../app.js';
-import { DOT, FixText, SCREEN_SIZE, Screen, buildLine } from './computer-screen.jsx';
+import { DOT, DockerHelp, SCREEN_SIZE, Screen, buildLine } from './computer-screen.jsx';
 import {
   getTeammatesVersion, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
@@ -101,9 +101,7 @@ function Waiting({ mate, st }) {
       body = (
         <>
           <MonitorOffIcon className="size-6 text-muted-foreground" />
-          <p className="font-medium text-sm">{st.reason || 'Docker is not available.'}</p>
-          {st.fix && <p className="max-w-sm text-center text-muted-foreground text-xs"><FixText>{st.fix}</FixText></p>}
-          <Button size="sm" variant="outline" onClick={() => checkDocker().then((a) => (a?.ok ? wake(mate.id) : loadComputer(mate.id)))}>Check again</Button>
+          <DockerHelp st={st} onCheck={() => checkDocker().then((a) => (a?.ok ? wake(mate.id) : loadComputer(mate.id)))} />
         </>
       );
       break;

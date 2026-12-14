@@ -69,6 +69,8 @@ const DEFAULTS = {
   },
   notifications: {
     enabled: true,
+    // Off, a notification arrives without the system's sound.
+    sound: true,
   },
   browser: {
     // DevTools opens in a window of its own rather than docked under the page.
@@ -212,8 +214,11 @@ const DEFAULTS = {
   opencode: {
     binary: '',
     // Which models the picker lists. Null until someone chooses, which means
-    // the free ones.
+    // the ones that run as things are: free, or paid for by an account here.
     shown: null,
+    // Every model there was when they chose. One OpenCode adds after that is
+    // not on it, and shows by the same rule as before anyone chose.
+    seen: null,
   },
   // Optional replacement for Conn's own speech model. Empty uses that model.
   // A command reads a 16 kHz mono WAV at {file} and prints what was said.
@@ -312,6 +317,8 @@ function normalize(raw) {
   out.appearance.zoomBase = ZOOM_BASE;
   const shown = out.opencode.shown;
   out.opencode.shown = Array.isArray(shown) ? shown.filter((v) => typeof v === 'string' && v) : null;
+  const seen = out.opencode.seen;
+  out.opencode.seen = out.opencode.shown && Array.isArray(seen) ? seen.filter((v) => typeof v === 'string' && v) : null;
   return out;
 }
 

@@ -6,11 +6,12 @@
 import { cn } from '@/lib/utils';
 
 /* One column for every page, so Home and the Board put their titles and
-   actions on the same lines: 32px in from the page's left edge and
-   left-aligned, not centred, which put each page's title at its own x (its
-   own max width centred in its own room). Settings is narrower, rows of text
-   and a control, but starts at the same gutter. */
-export const PAGE_COLUMN = 'w-full max-w-[1280px] px-8';
+   actions on the same lines. It is centred in the sheet and both pages share
+   the one max width, so a title sits at the same x on each. Left-aligned, a
+   sheet wider than the column (the conversation list put away, a large
+   window) left an empty band down the right. Settings is narrower, rows of
+   text and a control, and starts at its own gutter. */
+export const PAGE_COLUMN = 'mx-auto w-full max-w-[1440px] px-8';
 export const SETTINGS_COLUMN = 'w-full max-w-[760px] px-8';
 
 // The window buttons float over the sheet's top right, so a page starts below

@@ -35,6 +35,8 @@ const state = {
   // teammate id -> its newest chat as main has it written down, folder open or
   // not: { id, at, reply, title, dir }.
   teammateLatest: {},
+  // Session ids with an agent running in main right now, as of the last refresh.
+  running: [],
 };
 
 const listeners = new Set();
@@ -239,7 +241,7 @@ function rows(dir, sessions) {
 /* Every folder worth a section, whether or not claude has written anything in
    it yet: open a folder, type once, and it has a live chat and no history. */
 function folders() {
-  const out = state.projects.map((p) => ({ dir: p.dir, name: p.name, folderless: !!p.folderless, sessions: p.sessions || [] }));
+  const out = state.projects.map((p) => ({ dir: p.dir, name: p.name, folderless: !!p.folderless, own: !!p.own, sessions: p.sessions || [] }));
   const byDir = new Map(out.map((p) => [p.dir, p]));
 
   for (const c of state.live) {
@@ -304,6 +306,9 @@ export function grouped(filter = '', { teammates = true } = {}) {
       dir: folder.dir,
       name: folder.name,
       folderless: folder.folderless,
+      // A teammate's own folder: its chats are here for the Board, the
+      // palette and the pipelines, but the rail does not draw it as a project.
+      own: folder.own,
       rows: open,
       done,
       at: newest(list),
@@ -512,12 +517,25 @@ export async function refreshRail() {
     state.pinned = { ...localPins(), ...(data.pinned || {}) };
     state.pinnedProjects = data.pinnedProjects || {};
     state.teammateLatest = data.teammateLatest || {};
+    state.running = data.running || [];
     adoptPins();
   } catch {
     state.projects = [];
   }
   changed();
 }
+
+/* When the last refresh says a saved session was written, and whether an agent
+   is running on it in main, for a chat open here that may have been carried
+   on elsewhere (useAgent's focus check). */
+export function listedAt(id) {
+  for (const p of state.projects) {
+    const row = p.sessions?.find((r) => r.id === id);
+    if (row) return row.at || 0;
+  }
+  return 0;
+}
+export const sessionRunning = (id) => state.running.includes(id);
 
 window.connRail = {
   refresh: refreshRail,

@@ -53,6 +53,7 @@ function idle(note) {
     follow() {},
     pushTeam() {},
     card() { return off; },
+    renew() { return off; },
   };
 }
 
@@ -305,7 +306,7 @@ async function startMobileGate({
   }
 
   const host = process.env.CONN_MOBILE_HOST || '0.0.0.0';
-  const token = process.env.CONN_MOBILE_TOKEN || crypto.randomBytes(24).toString('hex');
+  let token = process.env.CONN_MOBILE_TOKEN || crypto.randomBytes(24).toString('hex');
   const nonces = new Map();
   let client = null;
   const authed = new WeakSet();
@@ -754,6 +755,8 @@ async function startMobileGate({
   function present(ticket) {
     return {
       status: 'ready',
+      // A phone is on the link right now.
+      paired: linked(),
       ticket: encodeTicket(ticket),
       lines: [
         { label: 'Address', value: ticket.url },
@@ -772,7 +775,7 @@ async function startMobileGate({
     if (typeof project !== 'string' || project.trim() === '') {
       return { status: 'off', note: 'Open a folder to put it on the phone link.' };
     }
-    return { ...present({ url: `ws://${dialHost}:${bound}`, token, project }), linked: linked() };
+    return present({ url: `ws://${dialHost}:${bound}`, token, project });
   }
 
   const linked = () => !!client && authed.has(client) && client.readyState === WebSocket.OPEN;
@@ -811,6 +814,15 @@ async function startMobileGate({
     follow,
     card,
     pushTeam,
+    /* Unpair: a new token, and the phone on the old one is dropped. It has
+       to scan again to come back. */
+    renew() {
+      if (stopped) return card();
+      token = crypto.randomBytes(24).toString('hex');
+      if (client) client.close(4001, 'unpaired');
+      client = null;
+      return card();
+    },
   };
   return opened;
 }

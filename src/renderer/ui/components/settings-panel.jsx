@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  BellIcon, CheckIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
+  BellIcon, CheckIcon, ChevronRightIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
   InfoIcon, KeyboardIcon, LockKeyholeIcon, MessageSquareIcon, MonitorIcon, MonitorCogIcon, MoonIcon, PaletteIcon, PowerIcon,
   RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, SparklesIcon, SquareTerminalIcon, SunIcon, UsersIcon,
 } from 'lucide-react';
@@ -38,9 +38,9 @@ import { VaultSettings } from '@/components/vault-settings';
 import { CHAT_SIZES, runCommand, toast, ZOOM_STEPS } from '../../app.js';
 import { resetTours } from '../tours/tour-store.js';
 import {
-  buildNow, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
+  buildNow, checkDocker, dockerAvailable, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
 } from '../shell/computers-store.js';
-import { buildLine } from '../shell/computer-screen.jsx';
+import { DockerHelp, buildLine } from '../shell/computer-screen.jsx';
 import {
   bytesLabel as recallBytes, download as recallDownload, getRecallVersion, loadStatus as loadRecallStatus, pauseIndexing as recallPause, recallState,
   startRecall, subscribeRecall,
@@ -63,7 +63,7 @@ const THIS_COMPUTER = [
   ['phone', 'Phone', SmartphoneIcon],
 ];
 const AGENTS = [
-  ['agent', 'Agent', SparklesIcon],
+  ['agent', 'New chats', SparklesIcon],
   ['permissions', 'Permissions', ShieldCheckIcon],
   ['team', 'Teammates', UsersIcon],
 ];
@@ -333,7 +333,9 @@ export const AGENT_SECTIONS = Object.entries(PROVIDERS)
 export const SETTINGS_GROUPS = [
   ['You', YOU],
   ['This computer', THIS_COMPUTER],
-  ['Agents', [...AGENTS, ...AGENT_SECTIONS]],
+  // The CLIs share one entry, drawn by the page: their sections are the tabs
+  // on it.
+  ['Agents', AGENTS],
 ];
 export const SETTINGS_SECTIONS = [...YOU, ...THIS_COMPUTER, ...AGENTS, ...AGENT_SECTIONS, ABOUT];
 
@@ -348,7 +350,7 @@ const shellQuote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : `'${String(v).replac
 function Agent({ settings, set, agent }) {
   const provider = PROVIDERS[agent.provider] ? agent.provider : 'claude';
   return (
-    <Section title="New chats" note="What a chat starts on. Changing it here changes the chats already open too. Each CLI has its own page under Agents.">
+    <Section title="Starts on" note="What a chat starts on. Changing it here changes the chats already open too. Models, sign-in and updates for each CLI are under Agent CLIs.">
       <Row
         label="Agent"
         hint="Which CLI the panel drives. Chats already open keep the one they started on; the next message starts a new one.">
@@ -389,13 +391,19 @@ function AgentPage({ provider, settings, set, agent, updates }) {
   const installed = state ? state.installed : !!cli.running;
   const version = state?.version || cli.running?.version || null;
   const path = state?.path || cli.path || null;
-  const inUse = agent.provider === provider;
+  // 'ready' means the CLI answered, not that Conn knows who is signed in:
+  // most CLIs keep that to themselves.
   const account = state?.account
     || (state?.status === 'error'
       ? 'Sign-in needs attention'
       : state?.status === 'ready'
-        ? 'CLI ready; account identity not exposed'
-        : state ? (installed ? 'Sign-in status unavailable' : 'Not installed') : 'Checking…');
+        ? 'Ready'
+        : state ? (installed ? 'Could not check' : 'Not installed') : 'Checking…');
+  const accountHint = state?.account
+    ? `Signed in with ${p.cli}. Credentials stay with that CLI.`
+    : state?.status === 'ready'
+      ? `The ${p.cli} CLI answers. It does not tell Conn which account it is on; credentials stay with that CLI.`
+      : `Conn uses the account stored by ${p.cli}. Credentials stay with that CLI.`;
   const saved = settings[provider]?.binary || '';
   const [draft, setDraft] = useState(saved);
   // Two things move this box: a settings reset, and a path saved elsewhere.
@@ -417,70 +425,158 @@ function AgentPage({ provider, settings, set, agent, updates }) {
         ? `Conn has no latest version to compare with. Update runs ${p.update}, which checks for itself.`
         : `Newer releases are at ${p.site}.`;
 
+  const [more, setMore] = useState(false);
+  const update = installed && (
+    <Row label={cli.behind ? `${cli.latest} is out` : 'Updates'} hint={updateHint}>
+      {p.update && (cli.behind || !cli.latest) && (
+        <Button variant="outline" onClick={() => inTerminal(p.update)}>
+          <SquareTerminalIcon className="size-4" /> Update
+        </Button>
+      )}
+      {!p.update && cli.behind && <Button variant="outline" onClick={() => copy(p.site)}>Copy link</Button>}
+    </Row>
+  );
+
   return (
     <>
-      <Section
-        title={`The ${p.cli} CLI`}
-        note={`Conn runs the ${p.cli} you installed, with the login you already have. A chat already running keeps the one it started with.`}>
-        <Row
-          label="Re-check"
-          hint="Re-reads your shell's PATH and re-probes every CLI, so one installed or updated while Conn was open shows up here and in the model picker without a restart.">
-          <Button variant="outline" disabled={agent.checking} onClick={() => agent.recheck(true)}>
-            <RefreshCwIcon className={cn('size-4', agent.checking && 'animate-spin')} />
-            {agent.checking ? 'Checking…' : 'Re-check'}
-          </Button>
-        </Row>
-        <Row label={installed ? 'Installed' : 'Not installed'} hint={installed ? path : p.missing}>
-          {installed
-            ? <Mono>{version || '—'}</Mono>
-            : <Button variant="outline" onClick={() => copy(p.install || p.site)}>{p.install ? 'Copy install command' : 'Copy link'}</Button>}
-        </Row>
-        <Row
-          label="New chats"
-          hint={inUse
-            ? `New chats start on ${p.label}.`
-            : `New chats start on ${PROVIDERS[agent.provider]?.label || 'another CLI'}. Chats already open keep theirs.`}>
-          {inUse
-            ? <Mono>In use</Mono>
-            : <Button variant="outline" disabled={!installed} onClick={() => agent.changeProvider(provider)}>Use {p.label}</Button>}
-        </Row>
-        <Row
-          label="Account"
-          hint={`Conn uses the account stored by ${p.cli}. Credentials stay with that CLI.`}>
-          <Mono>{account}</Mono>
-        </Row>
+      {/* What needs doing comes first: installing it, signing in, an update
+          that is out. The rest of the plumbing is folded away below. */}
+      <Section title="Status">
+        {!installed && (
+          <Row label="Not installed" hint={p.missing}>
+            <Button variant="outline" onClick={() => copy(p.install || p.site)}>{p.install ? 'Copy install command' : 'Copy link'}</Button>
+          </Row>
+        )}
         {installed && (
-          <Row label="Sign in" hint={`Runs ${p.cli} ${p.login.join(' ')} in a terminal, for a first login or one that has expired.`}>
-            <Button variant="outline" onClick={() => inTerminal([path || p.cli, ...p.login].map(shellQuote).join(' '))}>
+          <Row label="Account" hint={accountHint}>
+            <Mono>{account}</Mono>
+            <Button variant="outline" title={`Runs ${p.cli} ${p.login.join(' ')} in a terminal`} onClick={() => inTerminal([path || p.cli, ...p.login].map(shellQuote).join(' '))}>
               <SquareTerminalIcon className="size-4" /> Sign in
             </Button>
           </Row>
         )}
-        {installed && (
-          <Row label={cli.behind ? `${cli.latest} is out` : 'Updates'} hint={updateHint}>
-            {p.update && (cli.behind || !cli.latest) && (
-              <Button variant="outline" onClick={() => inTerminal(p.update)}>
-                <SquareTerminalIcon className="size-4" /> Update
-              </Button>
+        {cli.behind && update}
+      </Section>
+
+      {provider === 'opencode' && <OpenRouter installed={installed} install={p.install} />}
+      <ModelList provider={provider} settings={settings} set={set} agent={agent} installed={installed} />
+
+      <section className="mb-7" data-slot="cli-install">
+        <button
+          type="button"
+          aria-expanded={more}
+          onClick={() => setMore((v) => !v)}
+          className="mb-2 flex items-center gap-1 rounded px-0.5 font-medium text-[12px] text-fg-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+          <ChevronRightIcon className={cn('size-3.5 transition-transform', more && 'rotate-90')} />
+          Installation
+        </button>
+        {more && (
+          <FieldGroup className="gap-0 divide-y divide-line rounded-[10px] border border-line bg-sheet px-4">
+            {installed && (
+              <Row label="Installed" hint={path}>
+                <Mono>{version || '—'}</Mono>
+              </Row>
             )}
-            {!p.update && cli.behind && <Button variant="outline" onClick={() => copy(p.site)}>Copy link</Button>}
-          </Row>
+            {!cli.behind && update}
+            <Row
+              label="Re-check"
+              hint="Re-reads your shell's PATH and re-probes every CLI, so one installed or updated while Conn was open shows up here and in the model picker without a restart.">
+              <Button variant="outline" disabled={agent.checking} onClick={() => agent.recheck(true)}>
+                <RefreshCwIcon className={cn('size-4', agent.checking && 'animate-spin')} />
+                {agent.checking ? 'Checking…' : 'Re-check'}
+              </Button>
+            </Row>
+            <Row
+              label="Somewhere else"
+              hint={`Leave this empty unless ${p.cli} lives where PATH cannot reach it. A full path to the binary.`}>
+              <Input
+                className="w-72 font-mono text-xs"
+                value={draft}
+                placeholder={p.where}
+                spellCheck={false}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => set({ [provider]: { binary: draft.trim() } })}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+            </Row>
+          </FieldGroup>
         )}
-        <Row
-          label="Somewhere else"
-          hint={`Leave this empty unless ${p.cli} lives where PATH cannot reach it. A full path to the binary.`}>
-          <Input
-            className="w-72 font-mono text-xs"
-            value={draft}
-            placeholder={p.where}
-            spellCheck={false}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => set({ [provider]: { binary: draft.trim() } })}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      </section>
+    </>
+  );
+}
+
+/* OpenRouter has no CLI of its own here: OpenCode runs its models once it
+   has the key, so the key is asked for on OpenCode's page. Saving or
+   removing waits for OpenCode to list its models again, which takes a few
+   seconds, so the list below is already right when the button comes back. */
+function OpenRouter({ installed, install }) {
+  const [state, setState] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => { window.conn.openrouter.status().then(setState).catch(() => setState({ error: 'Could not open the vault.' })); }, []);
+
+  const act = async (work) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await work();
+      if (next?.error) setError(next.error);
+      else { setState(next); setDraft(''); }
+    } finally { setBusy(false); }
+  };
+  const save = () => act(() => window.conn.openrouter.save(draft));
+  const remove = () => act(() => window.conn.openrouter.remove());
+  const getKey = () => window.conn.links.openExternal('https://openrouter.ai/keys');
+
+  const note = 'OpenRouter gives you one key for hundreds of models from many companies, and some of them are free to use. Conn runs them through OpenCode.';
+  if (!installed) {
+    return (
+      <Section title="OpenRouter" note={note}>
+        <Row label="Install OpenCode first" hint="OpenRouter's models run through OpenCode, which is free and needs no account. Install it, press Re-check above, then add your key here.">
+          <Button variant="outline" onClick={() => copy(install)}>Copy install command</Button>
         </Row>
       </Section>
-      <ModelList provider={provider} settings={settings} set={set} agent={agent} installed={installed} />
-    </>
+    );
+  }
+
+  const locked = state && !state.error && !state.available;
+  const hint = state?.saved
+    ? 'Saved in your Vault, encrypted on this computer. OpenRouter\'s free models are in the list below and in the model picker.'
+    : 'Make a free account at OpenRouter, create a key, and paste it here. It is kept in your Vault, encrypted on this computer.';
+  return (
+    <Section title="OpenRouter" note={note}>
+      <Row label={state?.saved ? 'Key saved' : 'API key'} hint={hint}>
+        <Button variant="outline" onClick={getKey}>
+          <ExternalLinkIcon className="size-4" /> Get a key
+        </Button>
+        {state?.saved && <Button variant="outline" disabled={busy} onClick={remove}>Remove</Button>}
+      </Row>
+      <Row
+        label={state?.saved ? 'Replace the key' : 'Paste your key'}
+        hint={busy ? 'Saving, and asking OpenCode for its models again…' : 'OpenRouter keys start with sk-or-.'}>
+        <Input
+          type="password"
+          aria-label="OpenRouter API key"
+          className="w-64 font-mono text-xs"
+          value={draft}
+          placeholder="sk-or-…"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={busy || locked || !state}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && draft.trim()) save(); }} />
+        <Button disabled={busy || locked || !draft.trim()} onClick={save}>
+          {busy && <RefreshCwIcon className="size-4 animate-spin" />}
+          Save
+        </Button>
+      </Row>
+      {(error || locked || state?.error) && (
+        <p data-slot="openrouter-error" className="py-3 text-[13px] text-destructive">
+          {error || state?.error || 'Secure storage is unavailable. Unlock or enable your system keyring and reopen Conn to save a key.'}
+        </p>
+      )}
+    </Section>
   );
 }
 
@@ -496,13 +592,18 @@ function ModelList({ provider, settings, set, agent, installed }) {
       if (m.provider !== provider) continue;
       const id = vis.id(m);
       if (byId.has(id) && m.value !== id) continue;
-      byId.set(id, { id, label: m.displayName || id, free: !!m.free });
+      byId.set(id, { id, label: m.displayName || id, free: !!m.free, open: m.open, from: id.includes('/') ? id.split('/')[0] : '' });
     }
     return [...byId.values()];
   }, [agent.models, provider, vis]);
 
   const q = query.trim().toLowerCase();
   const matching = q ? rows.filter((r) => r.label.toLowerCase().includes(q) || r.id.includes(q)) : rows;
+  const groups = useMemo(() => {
+    const by = new Map();
+    for (const r of matching) by.set(r.from, [...(by.get(r.from) || []), r]);
+    return [...by.entries()];
+  }, [matching]);
   const show = (some, on) => set(vis.setShown(some, on, settings, rows));
   const shownCount = rows.filter((r) => vis.isShown(r, settings)).length;
 
@@ -523,17 +624,28 @@ function ModelList({ provider, settings, set, agent, installed }) {
       <div className="flex items-center gap-2 py-4">
         <Input
           value={query}
-          placeholder="Filter, e.g. claude or gpt"
+          placeholder={provider === 'opencode' ? 'Filter, e.g. free or openrouter' : 'Filter, e.g. claude or gpt'}
           onChange={(e) => setQuery(e.target.value)}
           className="w-64" />
         <Button variant="outline" className="ml-auto" onClick={() => show(matching, true)}>Show all</Button>
         <Button variant="outline" onClick={() => show(matching, false)}>Hide all</Button>
         {vis.reset && <Button variant="outline" onClick={() => set(vis.reset.patch)}>{vis.reset.label}</Button>}
       </div>
-      {matching.map((r) => (
-        <Row key={r.id} label={r.label} hint={r.free ? 'Free' : undefined}>
-          <Switch checked={vis.isShown(r, settings)} onCheckedChange={(on) => show([r], on)} />
-        </Row>
+      {groups.map(([from, list]) => (
+        <div key={from || 'all'} data-model-group={from || undefined}>
+          {/* A CLI that carries several providers' models names each one. */}
+          {groups.length > 1 && (
+            <div className="flex items-center gap-2 pt-3 pb-1">
+              <span className="font-medium text-[12px] text-fg-3">{from || 'Other'}</span>
+              <span className="text-[12px] text-fg-3 tabular-nums">{list.filter((r) => vis.isShown(r, settings)).length} of {list.length}</span>
+            </div>
+          )}
+          {list.map((r) => (
+            <Row key={r.id} label={groups.length > 1 && from && r.label.startsWith(`${from}/`) ? r.label.slice(from.length + 1) : r.label} hint={r.free ? 'Free' : undefined}>
+              <Switch checked={vis.isShown(r, settings)} onCheckedChange={(on) => show([r], on)} />
+            </Row>
+          ))}
+        </div>
       ))}
       {!matching.length && <p className="py-4 text-[13px] text-muted-foreground">Nothing matches.</p>}
     </Section>
@@ -983,16 +1095,36 @@ function RecallPrefs({ settings, set }) {
 }
 
 function Notifications({ settings, set }) {
+  const n = settings.notifications;
+  const r = settings.routines || {};
   return (
-    <Section title="While Conn is in the background">
-      <Row
-        label="Notify when a chat finishes or needs you"
-        hint="A turn that ran longer than 5 seconds, or any permission request. Clicking the notification opens the chat.">
-        <Switch
-          checked={settings.notifications.enabled}
-          onCheckedChange={(enabled) => set({ notifications: { enabled } })} />
-      </Row>
-    </Section>
+    <>
+      <Section title="While Conn is in the background" note="Nothing is shown while you are looking at the window.">
+        <Row
+          label="Notify when a chat finishes or needs you"
+          hint="A turn that ran longer than 5 seconds, a permission request, or a teammate's question. Clicking the notification opens the chat. Off, nothing below is shown either.">
+          <Switch
+            checked={n.enabled}
+            onCheckedChange={(enabled) => set({ notifications: { enabled } })} />
+        </Row>
+        <Row label="Sound" hint="Off, notifications arrive silently.">
+          <Switch
+            data-slot="notifications-sound"
+            disabled={!n.enabled}
+            checked={n.sound !== false}
+            onCheckedChange={(sound) => set({ notifications: { sound } })} />
+        </Row>
+      </Section>
+      <Section title="Routines">
+        <Row label="Tell me when a routine finishes" hint="Off, a finished run is only in the Schedule page. A failed run always tells you.">
+          <Switch
+            data-slot="routines-notify-done"
+            disabled={!n.enabled}
+            checked={!!r.notifyDone}
+            onCheckedChange={(notifyDone) => set({ routines: { notifyDone } })} />
+        </Row>
+      </Section>
+    </>
   );
 }
 
@@ -1311,7 +1443,7 @@ function Updates({ settings, set, updates }) {
                   : cli.running?.version
                     ? `${cli.running.version}${cli.latest ? ', the latest' : ''}.`
                     : 'No version reported yet.'}>
-              <Button variant="ghost" onClick={() => window.connChat?.settings(`agent-${id}`)}>Open</Button>
+              <Button variant="ghost" title={`${p.label}'s models, sign-in and updates`} onClick={() => window.connChat?.settings(`agent-${id}`)}>Manage</Button>
             </Row>
           );
         })}
@@ -1357,7 +1489,11 @@ function ComputerPrefs({ settings, set }) {
   const [busyKey, setBusyKey] = useState(null);
   const [idle, setIdle] = useState(String(c.idleMinutes ?? 15));
 
-  useEffect(() => { loadInventory(); }, []);
+  useEffect(() => { loadInventory(); checkDocker(); }, []);
+  // Without Docker the page says so once, at the top, and Update computer
+  // waits for it rather than failing with Docker's own words.
+  const docker = dockerAvailable();
+  const noDocker = docker?.ok === false;
   useEffect(() => { setIdle(String(c.idleMinutes ?? 15)); }, [c.idleMinutes]);
 
   const computers = Array.isArray(inv?.computers) ? inv.computers : [];
@@ -1404,6 +1540,11 @@ function ComputerPrefs({ settings, set }) {
   return (
     <>
       <Section title="Teammates' computers" note="Teammates can have a Linux desktop of their own, run in Docker on this machine, that you can watch and take over.">
+        {noDocker && (
+          <div className="py-3">
+            <DockerHelp st={docker} align="start" className="max-w-none" onCheck={() => checkDocker().then(() => loadInventory())} />
+          </div>
+        )}
         <Field className="gap-3 py-2.5">
           <FieldContent>
             <FieldLabel className="font-medium text-[14px]">Computers</FieldLabel>
@@ -1448,7 +1589,7 @@ function ComputerPrefs({ settings, set }) {
             <Button
               variant="outline"
               className="shrink-0"
-              disabled={!!build}
+              disabled={!!build || noDocker}
               onClick={async () => {
                 const res = await updateImage();
                 if (res?.error) toast('Could not update the computer', res.error);
@@ -1494,7 +1635,7 @@ function ComputerPrefs({ settings, set }) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busyKey === row.computer}
+                disabled={busyKey === row.computer || noDocker}
                 onClick={() => { setDropHome(false); setRemoving(row); }}>
                 Remove computer
               </Button>
@@ -1555,11 +1696,6 @@ function Startup({ settings, set }) {
           checked={s.reopenProject}
           onCheckedChange={(reopenProject) => set({ startup: { reopenProject } })} />
       </Row>
-      <Row label="Check for updates" hint="At launch and every six hours after.">
-        <Switch
-          checked={s.checkUpdates}
-          onCheckedChange={(checkUpdates) => set({ startup: { checkUpdates } })} />
-      </Row>
       <Row label="First-run setup" hint="Walk through the agent, the look and your folders again.">
         <Button variant="outline" size="sm" data-slot="run-setup" onClick={() => runCommand('setup')}>Run setup again</Button>
       </Row>
@@ -1576,7 +1712,7 @@ function Startup({ settings, set }) {
 function RoutinePrefs({ settings, set }) {
   const r = settings.routines || {};
   return (
-    <Section title="Routines" note="Teammates' routines run only while Conn is running. Hide to tray, beside the window buttons, hides the window either way.">
+    <Section title="In the background" note="Teammates' routines run only while Conn is running. Hide to tray, beside the window buttons, hides the window either way.">
       <Row
         label="Keep running in the background"
         hint="Closing the window leaves Conn running, so routines still happen. Quit from the tray or Conn's menu.">
@@ -1593,12 +1729,6 @@ function RoutinePrefs({ settings, set }) {
             onCheckedChange={(openAtLogin) => set({ routines: { openAtLogin } })} />
         </Row>
       )}
-      <Row label="Tell me when a routine finishes" hint="Off, a finished run is only in the Schedule page. A failed run always tells you.">
-        <Switch
-          data-slot="routines-notify-done"
-          checked={!!r.notifyDone}
-          onCheckedChange={(notifyDone) => set({ routines: { notifyDone } })} />
-      </Row>
     </Section>
   );
 }
@@ -1677,13 +1807,17 @@ function PhoneSecret({ label, value, secret = false }) {
 function Phone() {
   const [card, setCard] = useState(null);
   const [manual, setManual] = useState(false);
+  const [asking, setAsking] = useState(false);
   useEffect(() => {
     const api = window.conn?.phone;
     if (!api) return undefined;
     let dead = false;
-    api.card().then((next) => { if (!dead) setCard(next); }).catch(() => {});
+    const read = () => api.card().then((next) => { if (!dead) setCard(next); }).catch(() => {});
+    read();
     const stop = api.onCard((next) => { if (!dead) setCard(next); });
-    return () => { dead = true; stop?.(); };
+    // A phone joining or leaving is not announced: asked for while open.
+    const timer = setInterval(read, 3000);
+    return () => { dead = true; stop?.(); clearInterval(timer); };
   }, []);
 
   if (!card) return null;
@@ -1700,6 +1834,12 @@ function Phone() {
 
   const line = (label) => card.lines.find((l) => l.label === label)?.value || '';
   const folder = line('Folder');
+  const unpair = async () => {
+    setAsking(false);
+    const next = await window.conn.phone.renew().catch(() => null);
+    if (next) setCard(next);
+    toast('Phone unpaired', 'The old code no longer works. Scan the new one to pair again.');
+  };
 
   return (
     <>
@@ -1707,12 +1847,12 @@ function Phone() {
         <div className="flex flex-wrap items-center gap-x-8 gap-y-6">
           <PhoneQr text={card.ticket} />
           <div className="min-w-[240px] flex-1">
-            <PhoneStatus linked={!!card.linked} />
+            <PhoneStatus linked={!!card.paired} />
             <h3 className="mt-3 font-semibold text-[19px] tracking-[-0.01em]">
-              {card.linked ? 'Your phone is connected' : 'Connect your phone'}
+              {card.paired ? 'Your phone is connected' : 'Connect your phone'}
             </h3>
             <p className="mt-1 text-[13px] text-fg-2 leading-relaxed">
-              {card.linked
+              {card.paired
                 ? 'Chats, teammates and anything that needs you show up on it. Scan again to move the link to another phone.'
                 : 'Follow your chats, answer what needs you and start new work from your phone.'}
             </p>
@@ -1745,12 +1885,33 @@ function Phone() {
           <PhoneSecret key={l.label} label={l.label} value={l.value} secret={l.label === 'Token'} />
         ))}
       </Section>
+
+      <Section title="Paired phone">
+        <Row
+          label={card.paired ? 'A phone is connected' : 'No phone connected'}
+          hint="Unpair makes a new code and drops the phone that is on the old one. It has to scan again to come back.">
+          <Button variant="outline" data-slot="phone-unpair" onClick={() => setAsking(true)}>Unpair</Button>
+        </Row>
+      </Section>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Unpair the phone?</DialogTitle>
+            <DialogDescription>The code changes and the phone on the old one is disconnected. Pair again by scanning the new code.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
+            <Button variant="destructive" onClick={unpair}>Unpair</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
 
 function About({ updates, reset }) {
   const [paths, setPaths] = useState(null);
+  const [asking, setAsking] = useState(false);
   useEffect(() => { window.conn.settings.paths().then(setPaths).catch(() => {}); }, []);
 
   return (
@@ -1770,11 +1931,25 @@ function About({ updates, reset }) {
         </Row>
       </Section>
 
-      <Section title="Start over" note="Puts every setting on this page back to its default.">
-        <Row label="Reset settings">
-          <Button variant="destructive" onClick={reset}>Reset</Button>
+      <Section title="Start over">
+        <Row
+          label="Reset settings"
+          hint="Puts everything in Settings back to how Conn ships: the look, shortcuts, agent and model choices, hidden models and custom CLI paths. Chats, teammates, the vault and your folders are not touched.">
+          <Button variant="destructive" data-slot="settings-reset" onClick={() => setAsking(true)}>Reset…</Button>
         </Row>
       </Section>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reset every setting?</DialogTitle>
+            <DialogDescription>Everything in Settings goes back to its default. This cannot be undone. Chats, teammates, the vault and your folders stay as they are.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
+            <Button variant="destructive" data-slot="settings-reset-confirm" onClick={async () => { setAsking(false); await reset(); toast('Settings reset', 'Everything is back to its default.'); }}>Reset</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

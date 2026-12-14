@@ -60,6 +60,7 @@ function apply(info) {
 
 window.conn.project.onChanged((info) => {
   const known = new Set(project.projects.map((p) => p.dir));
+  const ownBefore = project.projects.filter((p) => p.own).map((p) => p.dir).join('\n');
   const before = project.focused;
   const added = (info.projects || []).filter((p) => !known.has(p.dir));
   apply(info);
@@ -69,12 +70,16 @@ window.conn.project.onChanged((info) => {
   // follow focus themselves.
   // The rail is a list of folders now, so it redraws when the set of them moves,
   // whether one arrived or one left.
-  if (added.length || (info.projects || []).length !== known.size) window.connRail?.refresh();
+  // A folder that stops or starts being a teammate's own one moves in or out
+  // of the rail too.
+  const ownNow = (info.projects || []).filter((p) => p.own).map((p) => p.dir).join('\n');
+  if (added.length || (info.projects || []).length !== known.size || ownNow !== ownBefore) window.connRail?.refresh();
 
   // Only the first sight of a folder is worth saying out loud. Focus moves
   // every time you click a chat, and a toast on each one would be noise.
   for (const p of added) {
     if (!before) break; // the window's own opening folder, which nobody asked for
+    if (p.own) continue; // a teammate's chat opening its folder, not the person
     toast('Opened folder', shortPath(p.dir), [{ label: 'ok', primary: true }]);
   }
 });

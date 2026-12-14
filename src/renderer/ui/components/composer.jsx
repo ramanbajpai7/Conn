@@ -1637,7 +1637,7 @@ export function Composer({
                   {agent.folderless && <CheckIcon className="ml-auto size-3.5 opacity-60" />}
                 </DropdownMenuItem>
               )}
-              {window_.projects?.map((p) => (
+              {window_.projects?.filter((p) => !p.own).map((p) => (
                 <DropdownMenuItem
                   key={p.dir}
                   onSelect={() => { window.conn.project.focus(p.dir); agent.setProject?.(p.dir); }}>

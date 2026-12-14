@@ -675,8 +675,12 @@ class AcpSession extends EventEmitter {
      that writes without asking, so a guarded chat starts it as Ask: every
      write then comes to #permission, and permissionOf still answers by the
      bypass mode, so nothing else is asked about. */
+  // spec.env joins the mode's own, so a key saved since this session started
+  // reads as stale and the next turn starts a process that has it.
   #launch() {
-    return this.spec.modes[this.guard.length && this.mode === 'bypass' && this.spec.modes.ask ? 'ask' : this.mode];
+    const mode = this.spec.modes[this.guard.length && this.mode === 'bypass' && this.spec.modes.ask ? 'ask' : this.mode];
+    const extra = this.spec.env?.();
+    return extra && Object.keys(extra).length ? { ...mode, env: { ...(mode?.env || {}), ...extra } } : mode;
   }
 
   #permission(params, respond) {
