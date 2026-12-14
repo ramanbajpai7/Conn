@@ -187,6 +187,27 @@ function routeFor(session: SessionId): Route | null {
   return created;
 }
 
+// A chat started on the phone inside a listed folder rather than the focused
+// one: its first send goes to that folder.
+export function routeNewChat(session: SessionId, project: string): void {
+  const existing = routes.get(session);
+  if (existing && existing.resume !== null) return;
+  routes.set(session, { from: 'phone', project, provider: 'claude', resume: null });
+}
+
+// Where the link points, for the You screen: the computer's address and
+// the folder the pairing code named.
+export function linkInfo(): { readonly host: string; readonly folder: string } | null {
+  if (!binding) return null;
+  let host = binding.url;
+  try {
+    host = new URL(binding.url).hostname;
+  } catch {
+    host = binding.url;
+  }
+  return { host, folder: folderName(binding.project) };
+}
+
 function learnResume(session: SessionId, id: unknown): void {
   if (typeof id !== 'string' || id === '') return;
   const route = routes.get(session);
@@ -659,12 +680,14 @@ function onAck(frame: Record<string, unknown>): void {
     if (job && nonce !== '' && job.nonce !== nonce) return;
     if (typeof frame.error === 'string') {
       inflight.delete(session);
+      emit({ type: 'sent', session, ok: false });
       note(session, frame.error, { error: true });
       return;
     }
     if (frame.ok === true) {
       inflight.delete(session);
       learnResume(session, frame.sessionId);
+      emit({ type: 'sent', session, ok: true });
     }
     return;
   }

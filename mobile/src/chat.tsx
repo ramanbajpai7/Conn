@@ -2,10 +2,9 @@ import { useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { withAnswers, type Question, type Reply } from '../../src/shared/ask-answers.js';
 import { MAX_PHOTOS } from '../../src/shared/phone-wire.js';
-import { attachLive, decidePerm, refreshChats, requestTranscript, sendTurn } from './conn-live';
+import { attachLive, decidePerm, refreshChats, requestTranscript, routeNewChat, sendTurn } from './conn-live';
 import { takePhotos, type Photo, type PhotoSource } from './photos';
 import { MarkdownText } from './markdown-text';
-import { QuestionCard } from './question-card';
 import { Ionicons } from '@expo/vector-icons';
 import { layout, radius, space, type, zinc, themed } from './theme/zinc';
 
@@ -14,7 +13,7 @@ declare const itemBrand: unique symbol;
 
 export type SessionId = string & { readonly [sessionBrand]: typeof sessionBrand };
 
-type ItemId = string & { readonly [itemBrand]: typeof itemBrand };
+export type ItemId = string & { readonly [itemBrand]: typeof itemBrand };
 
 function sessionId(raw: string): SessionId {
   return raw as SessionId;
@@ -35,6 +34,8 @@ type UserItem = ItemBase & {
   readonly kind: 'user';
   readonly text: string;
   readonly photos?: readonly PhotoThumb[];
+  // Sent from this phone and not yet taken by the computer.
+  readonly pending?: true;
 };
 
 type Draft = {
@@ -74,7 +75,7 @@ type ToolItem = ItemBase & {
   readonly end?: number;
 };
 
-type PermVerdict = 'allow' | 'deny' | 'always';
+export type PermVerdict = 'allow' | 'deny' | 'always';
 
 type PermAsk =
   | { readonly kind: 'tool' }
@@ -112,7 +113,7 @@ type NoteItem = ItemBase & {
   readonly ended?: true;
 };
 
-type Item =
+export type Item =
   | UserItem
   | AssistantItem
   | ReasoningItem
@@ -124,7 +125,7 @@ type Item =
 
 type LiveItem = Exclude<Item, { kind: 'user' }>;
 
-type Session = {
+export type Session = {
   readonly id: SessionId;
   readonly title: string;
   readonly at: number;
@@ -137,8 +138,14 @@ type Session = {
   readonly resume: string | null;
 };
 
-type ChatState = {
+export type ChatState = {
   readonly labeledAt: number;
+  // Whether a catalog has come from the computer since this app started.
+  readonly synced: boolean;
+  // Chats with a turn running that this phone saw start.
+  readonly running: Readonly<Record<string, true>>;
+  // Chats whose transcript has been asked for.
+  readonly loaded: Readonly<Record<string, true>>;
   readonly seq: number;
   readonly sessions: readonly Session[];
   readonly folders: readonly { readonly dir: string; readonly name: string }[];
@@ -152,7 +159,7 @@ type ChatState = {
 type ChatEvent =
   | { readonly type: 'open'; readonly id: SessionId }
   | { readonly type: 'back' }
-  | { readonly type: 'new-chat' }
+  | { readonly type: 'new-chat'; readonly dir: string | null; readonly name: string | null }
   | { readonly type: 'query'; readonly text: string }
   | { readonly type: 'toggle-done'; readonly dir: string }
   | { readonly type: 'draft'; readonly text: string }
@@ -190,6 +197,7 @@ export type LiveEvent =
     }
   | { readonly type: 'prompt'; readonly session: SessionId; readonly id: string; readonly text: string }
   | { readonly type: 'catalog'; readonly folders: readonly CatalogFolder[] }
+  | { readonly type: 'sent'; readonly session: SessionId; readonly ok: boolean }
   | { readonly type: 'transcript'; readonly session: SessionId; readonly messages: readonly unknown[] };
 
 export type RowMark = 'working' | 'waiting' | 'pinned' | 'done' | 'idle';
@@ -229,6 +237,9 @@ export type TranscriptRow = {
 
 export type ChatView = {
   readonly name: 'chat';
+  readonly id: SessionId;
+  readonly home: string;
+  readonly running: boolean;
   readonly title: string;
   readonly mark: RowMark;
   readonly line: string;
@@ -268,13 +279,14 @@ function thumbsOf(photos: readonly Photo[]): readonly PhotoThumb[] {
   return photos.map(({ uri, width, height }) => ({ uri, width, height }));
 }
 
-function userItem(id: string, text: string, photos?: readonly PhotoThumb[]): UserItem {
+function userItem(id: string, text: string, photos?: readonly PhotoThumb[], pending?: true): UserItem {
   return {
     id: itemId(id),
     kind: 'user',
     parent: null,
     text,
     ...(photos && photos.length > 0 ? { photos } : {}),
+    ...(pending ? { pending } : {}),
   };
 }
 
@@ -294,6 +306,9 @@ function toolItem(
 
 const INITIAL: ChatState = {
   labeledAt: SEEDED_AT,
+  synced: false,
+  running: {},
+  loaded: {},
   seq: 1,
   activeId: null,
   query: '',
@@ -431,6 +446,9 @@ type Projected =
   | SessionsView
   | {
       readonly name: 'chat';
+      readonly id: SessionId;
+      readonly home: string;
+      readonly running: boolean;
       readonly title: string;
       readonly mark: RowMark;
       readonly line: string;
@@ -455,6 +473,9 @@ function project(state: ChatState): Projected {
   const mark = rowMark(session);
   return {
     name: 'chat',
+    id: session.id,
+    home: session.home,
+    running: state.running[session.id] === true || session.state === 'working',
     title: session.title,
     mark,
     line: rowLine(mark),
@@ -476,21 +497,23 @@ function present(projected: Projected): Screen {
     if (item.kind === 'tool') toolIds.add(item.id);
   }
   const marks = new Map<ItemId, PermMark>();
-  const placed = new Set<ItemId>();
   for (const item of projected.items) {
     if (item.kind !== 'perm' || !item.decided || item.answers || item.ask.kind === 'questions') continue;
     if (!item.forId || !toolIds.has(item.forId) || marks.has(item.forId)) continue;
     marks.set(item.forId, { verdict: item.decided });
-    placed.add(item.id);
   }
   const rows: TranscriptRow[] = [];
+  // A decided card stays in the transcript, saying what was decided; the
+  // tool it was for carries the verdict too.
   for (const item of projected.items) {
-    if (placed.has(item.id)) continue;
     const permMark = item.kind === 'tool' ? marks.get(item.id) : undefined;
     rows.push(permMark ? { id: item.id, item, permMark } : { id: item.id, item });
   }
   return {
     name: 'chat',
+    id: projected.id,
+    home: projected.home,
+    running: projected.running,
     title: projected.title,
     mark: projected.mark,
     line: projected.line,
@@ -516,10 +539,13 @@ function withClock(state: ChatState, now: number): ChatState {
   return { ...state, labeledAt: now };
 }
 
-function startChat(state: ChatState, now: number): ChatState {
+function startChat(state: ChatState, now: number, dir: string | null, name: string | null): ChatState {
+  const home = dir ?? DRAFT_PROJECT;
+  const project = dir === null ? DRAFT_PROJECT : name ?? dir;
   const existing = state.sessions.find(
     (session) =>
-      session.project === DRAFT_PROJECT &&
+      session.home === home &&
+      session.resume === null &&
       session.title === NEW_TITLE &&
       state.itemsBySession[session.id].length === 0 &&
       state.draftBySession[session.id].text === '' &&
@@ -537,7 +563,7 @@ function startChat(state: ChatState, now: number): ChatState {
     activeId: id,
     sessions: [
       ...clocked.sessions,
-      { id, title: NEW_TITLE, at: now, provider: '', project: DRAFT_PROJECT, home: DRAFT_PROJECT, done: false, state: 'idle', pinAt: 0, resume: null },
+      { id, title: NEW_TITLE, at: now, provider: '', project, home, done: false, state: 'idle', pinAt: 0, resume: null },
     ],
     itemsBySession: { ...clocked.itemsBySession, [id]: [] },
     draftBySession: { ...clocked.draftBySession, [id]: EMPTY_DRAFT },
@@ -591,9 +617,10 @@ function sendDraft(state: ChatState, now: number): ChatState {
     sessions: clocked.sessions.map((session) => (session.id === id ? { ...session, at: now } : session)),
     itemsBySession: {
       ...clocked.itemsBySession,
-      [id]: [...clocked.itemsBySession[id], userItem(`u${clocked.seq}`, text, thumbsOf(draft.photos))],
+      [id]: [...clocked.itemsBySession[id], userItem(`u${clocked.seq}`, text, thumbsOf(draft.photos), true)],
     },
     draftBySession: { ...clocked.draftBySession, [id]: EMPTY_DRAFT },
+    running: { ...clocked.running, [id]: true },
   };
 }
 
@@ -604,7 +631,7 @@ function reduce(state: ChatState, event: ChatEvent, now: number): ChatState {
     case 'back':
       return state.activeId === null ? state : { ...state, activeId: null };
     case 'new-chat':
-      return startChat(state, now);
+      return startChat(state, now, event.dir, event.name);
     case 'query':
       return event.text === state.query ? state : { ...state, query: event.text };
     case 'toggle-done':
@@ -643,8 +670,23 @@ function ensureSession(state: ChatState, session: SessionId, now: number): ChatS
   };
 }
 
+function runningAfter(running: ChatState['running'], session: SessionId, item: LiveItem): ChatState['running'] {
+  const on = running[session] === true;
+  if (item.kind === 'note') {
+    if (!item.ended && item.id !== 'closed') return running;
+    if (!on) return running;
+    const next = { ...running };
+    delete next[session];
+    return next;
+  }
+  if (item.kind === 'perm' || item.kind === 'plan') return running;
+  return on ? running : { ...running, [session]: true };
+}
+
 function upsertItem(state: ChatState, session: SessionId, item: LiveItem, now: number): ChatState {
-  const ready = ensureSession(state, session, now);
+  const base = ensureSession(state, session, now);
+  const running = runningAfter(base.running, session, item);
+  const ready = running === base.running ? base : { ...base, running };
   const items = ready.itemsBySession[session];
   const index = items.findIndex((entry) => entry.id === item.id);
   if (index !== -1 && sameItem(items[index], item)) return ready;
@@ -660,7 +702,30 @@ function addPrompt(state: ChatState, session: SessionId, id: string, text: strin
   const ready = ensureSession(state, session, now);
   const items = ready.itemsBySession[session];
   if (items.some((entry) => entry.id === id)) return ready;
-  return { ...ready, itemsBySession: { ...ready.itemsBySession, [session]: [...items, userItem(id, text)] } };
+  return {
+    ...ready,
+    running: { ...ready.running, [session]: true },
+    itemsBySession: { ...ready.itemsBySession, [session]: [...items, userItem(id, text)] },
+  };
+}
+
+// The computer took (or refused) what this phone sent: the bubble stops
+// being dim.
+function markSent(state: ChatState, session: SessionId, ok: boolean): ChatState {
+  const items = state.itemsBySession[session];
+  if (!items || !items.some((item) => item.kind === 'user' && item.pending)) return state;
+  const next = items.map((item) => {
+    if (item.kind !== 'user' || !item.pending) return item;
+    const { pending: _pending, ...rest } = item;
+    return rest;
+  });
+  let running = state.running;
+  if (!ok && running[session]) {
+    const left: Record<string, true> = { ...running };
+    delete left[session];
+    running = left;
+  }
+  return { ...state, running, itemsBySession: { ...state.itemsBySession, [session]: next } };
 }
 
 function markPerm(
@@ -810,13 +875,14 @@ function applyCatalog(state: ChatState, event: Extract<LiveEvent, { type: 'catal
     take(folder.done, true);
   }
   const local = state.sessions.filter((session) => (
-    session.home === DRAFT_PROJECT && session.resume === null && !seen.has(session.id)
+    session.resume === null && !seen.has(session.id)
   ));
   const sessions = [...remote, ...local];
   const kept = new Set(sessions.map((session) => session.id));
   const activeId = state.activeId !== null && kept.has(state.activeId) ? state.activeId : null;
   return {
     ...state,
+    synced: true,
     labeledAt: now,
     activeId,
     folders,
@@ -829,9 +895,16 @@ function applyTranscript(state: ChatState, event: Extract<LiveEvent, { type: 'tr
   if (!state.sessions.some((session) => session.id === event.session)) return state;
   const replayed = itemsFromMessages(event.messages);
   const said = new Set(replayed.filter((item) => item.kind === 'user').map((item) => item.text));
-  const pending = (state.itemsBySession[event.session] ?? []).filter((item) => (
-    item.kind === 'user' && !said.has(item.text)
-  ));
+  // What the link brought before the transcript came: cards (never in a
+  // transcript), and a turn's live items the saved file does not have yet.
+  const replayedIds = new Set<string>(replayed.map((item) => item.id));
+  const wrote = new Set(replayed.filter((item) => item.kind === 'assistant' || item.kind === 'reasoning').map((item) => item.text.trim()));
+  const pending = (state.itemsBySession[event.session] ?? []).filter((item) => {
+    if (item.kind === 'user') return !said.has(item.text);
+    if (replayedIds.has(item.id)) return false;
+    if (item.kind === 'assistant' || item.kind === 'reasoning') return !wrote.has(item.text.trim());
+    return true;
+  });
   return {
     ...state,
     itemsBySession: { ...state.itemsBySession, [event.session]: [...replayed, ...pending] },
@@ -850,6 +923,8 @@ function reduceLive(state: ChatState, event: LiveEvent, now: number): ChatState 
       return applyCatalog(state, event, now);
     case 'transcript':
       return applyTranscript(state, event);
+    case 'sent':
+      return markSent(state, event.session, event.ok);
     default: {
       const _never: never = event;
       return _never;
@@ -885,6 +960,23 @@ export function acceptLive(event: LiveEvent): void {
 
 attachLive(applyLive);
 
+/* Where what this phone does goes: the link to the computer. The dev-only
+   fixtures (src/fixtures.ts) swap it for a pretend computer; nothing else
+   should. */
+export type Wire = {
+  readonly sendTurn: typeof sendTurn;
+  readonly decidePerm: typeof decidePerm;
+  readonly requestTranscript: typeof requestTranscript;
+  readonly refreshChats: typeof refreshChats;
+  readonly routeNewChat: typeof routeNewChat;
+};
+
+let wire: Wire = { sendTurn, decidePerm, requestTranscript, refreshChats, routeNewChat };
+
+export function rewire(next: Partial<Wire>): void {
+  wire = { ...wire, ...next };
+}
+
 function decide(session: SessionId, target: ItemId, verdict: PermVerdict): void {
   applyLive({ type: 'decide', session, itemId: target, verdict });
 }
@@ -911,18 +1003,39 @@ export function peekScreen(): Screen {
   return getSnapshot();
 }
 
+function getState(): ChatState {
+  return state;
+}
+
+// The whole store, for the view-model (src/model.ts) to read from.
+export function useChatState(): ChatState {
+  return useSyncExternalStore(subscribe, getState, getState);
+}
+
+export function peekChatState(): ChatState {
+  return state;
+}
+
 export const chat = {
   back(): void {
     dispatch({ type: 'back' });
-    refreshChats();
+    wire.refreshChats();
   },
   open(id: SessionId): void {
-    const loaded = (state.itemsBySession[id]?.length ?? 0) > 0;
+    const asked = state.loaded[id] === true;
     dispatch({ type: 'open', id });
-    if (!loaded) requestTranscript(id);
+    if (!asked && state.sessions.some((session) => session.id === id && session.resume !== null)) {
+      commit({ ...state, loaded: { ...state.loaded, [id]: true } });
+      wire.requestTranscript(id);
+    }
   },
-  newChat(): void {
-    dispatch({ type: 'new-chat' });
+  // A new chat on the computer's focused folder, or in `dir` when given.
+  newChat(dir?: string, name?: string): void {
+    dispatch({ type: 'new-chat', dir: dir ?? null, name: name ?? null });
+    if (dir && state.activeId !== null) wire.routeNewChat(state.activeId, dir);
+  },
+  refresh(): void {
+    wire.refreshChats();
   },
   setQuery(text: string): void {
     dispatch({ type: 'query', text });
@@ -957,6 +1070,12 @@ export const chat = {
       }
     }, keepDraft);
   },
+  // A photo that is already fitted (one pasted from the clipboard).
+  addPhoto(photo: Photo): void {
+    const session = state.activeId;
+    if (session === null) return;
+    dispatch({ type: 'photos', session, photos: [photo] });
+  },
   dropPhoto(index: number): void {
     dispatch({ type: 'drop-photo', index });
   },
@@ -968,7 +1087,20 @@ export const chat = {
     const text = draft.text.trim();
     const photos = draft.photos;
     dispatch({ type: 'send' });
-    void sendTurn(id, { text, photos });
+    void wire.sendTurn(id, { text, photos });
+  },
+  // Allow, Always or Deny on a permission card, from the chat or from Home.
+  answer(session: SessionId, target: ItemId, verdict: PermVerdict): void {
+    decide(session, target, verdict);
+    void wire.decidePerm(session, target, { kind: 'verdict', verdict });
+  },
+  // The picks on a question card (AskUserQuestion), from the chat or Home.
+  answerQuestions(session: SessionId, target: ItemId, reply: Reply): void {
+    const items = state.itemsBySession[session] ?? [];
+    const item = items.find((entry) => entry.id === target);
+    if (!item || item.kind !== 'perm') return;
+    applyLive({ type: 'decide', session, itemId: target, verdict: 'allow', answers: reply.answers });
+    void wire.decidePerm(session, target, { kind: 'answers', input: withAnswers(item.input, reply) });
   },
 };
 
@@ -1175,49 +1307,6 @@ function ToolRow({ item, permMark }: { item: ToolItem; permMark?: PermMark }) {
   );
 }
 
-function answerPerm(target: ItemId, verdict: PermVerdict): void {
-  if (state.activeId === null) return;
-  const session = state.activeId;
-  decide(session, target, verdict);
-  void decidePerm(session, target, { kind: 'verdict', verdict });
-}
-
-function answerQuestions(item: PermItem, reply: Reply): void {
-  const session = state.activeId;
-  if (session === null) return;
-  applyLive({ type: 'decide', session, itemId: item.id, verdict: 'allow', answers: reply.answers });
-  void decidePerm(session, item.id, { kind: 'answers', input: withAnswers(item.input, reply) });
-}
-
-function ToolPermCard({ item }: { item: PermItem }): ReactElement {
-  return (
-    <View style={styles.permCard}>
-      <Text style={styles.assistant}>{item.title}</Text>
-      {item.reason ? <Text style={styles.permReason}>{item.reason}</Text> : null}
-      {item.askedBy ? <Text style={styles.reasoning}>{item.askedBy}</Text> : null}
-      <View style={styles.permActions}>
-        {(
-          [
-            ['allow', 'Allow', styles.permPrimary, styles.permPrimaryText],
-            ['always', 'Always', null, null],
-            ['deny', 'Deny', null, styles.permDenyText],
-          ] as const
-        ).map(([verdict, label, box, text]) => (
-          <Pressable
-            key={verdict}
-            onPress={() => answerPerm(item.id, verdict)}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            style={({ pressed }) => [styles.permButton, box, pressed && styles.permPressed]}
-          >
-            <Text style={[styles.permAction, text]}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 function PermCard({ item }: { item: PermItem }): ReactElement {
   if (item.answers) {
     return (
@@ -1231,29 +1320,11 @@ function PermCard({ item }: { item: PermItem }): ReactElement {
       </View>
     );
   }
-  if (item.decided) {
-    return (
-      <Text style={styles.reasoning}>
-        {verdictLabel(item.decided)} {item.tool}
-      </Text>
-    );
-  }
-  switch (item.ask.kind) {
-    case 'questions':
-      return (
-        <QuestionCard
-          questions={item.ask.questions}
-          onAnswer={(reply) => answerQuestions(item, reply)}
-          onSkip={() => answerPerm(item.id, 'deny')}
-        />
-      );
-    case 'tool':
-      return <ToolPermCard item={item} />;
-    default: {
-      const _never: never = item.ask;
-      return _never;
-    }
-  }
+  return (
+    <Text style={styles.reasoning}>
+      {item.decided ? `${verdictLabel(item.decided)} ${item.tool}` : item.title}
+    </Text>
+  );
 }
 
 function AgentRow({ item }: { item: AgentItem }) {
@@ -1334,21 +1405,14 @@ export function ChatItemView({ row }: { row: TranscriptRow }): ReactElement {
 const monoFont = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 const styles = themed(() => StyleSheet.create({
+  // The bubble round it is the chat screen's.
   user: {
-    alignSelf: 'flex-end',
-    maxWidth: '85%',
-    backgroundColor: zinc.secondary,
-    borderRadius: radius.lg + 4,
-    borderCurve: 'continuous',
-    paddingHorizontal: layout.bubbleX,
-    paddingVertical: layout.bubbleY,
-    marginTop: 4,
     gap: 6,
   },
   userText: {
     color: zinc.text,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 15.5,
+    lineHeight: 21,
   },
   thumbs: {
     flexDirection: 'row',
