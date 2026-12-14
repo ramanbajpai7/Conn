@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Conn phone · prototype</title>
+<style>
+:root, [data-theme="dark"] {
+  --ground: #0b0b0c; --sheet: #141415; --raised: #1c1c1e; --hover: #232326;
+  --line: #262629; --line-2: #323236; --fg: #ededed; --fg-2: #a1a1a6; --fg-3: #6e6e73;
+  --brand: #ff5a1f; --on-brand: #fff; --working: #4cc38a; --needs: #f6b04a; --failed: #f2555a; --info: #5b9dff;
+  --bar: rgba(28,28,30,.82); --scrim: rgba(0,0,0,.55); --code: #0f0f10;
+  --shadow: 0 12px 32px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.05);
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --ground: #efefed; --sheet: #ffffff; --raised: #f3f3f2; --hover: #ececea;
+  --line: #e6e6e3; --line-2: #d9d9d5; --fg: #18181a; --fg-2: #5f5f64; --fg-3: #8e8e93;
+  --brand: #f04d12; --working: #16a34a; --needs: #d97706; --failed: #dc2626; --info: #2563eb;
+  --bar: rgba(255,255,255,.86); --scrim: rgba(24,24,26,.28); --code: #f7f7f6;
+  --shadow: 0 12px 32px rgba(20,20,20,.12), 0 0 0 1px rgba(0,0,0,.06);
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body { background: #050505; color: var(--fg); font: 15px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; align-items: center; }
+[data-theme="light"] body { background: #dcdcd8; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.mono { font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", monospace; }
+
+/* The page round the phone */
+.stagebar { display: flex; gap: 8px; padding: 14px; flex-wrap: wrap; justify-content: center; }
+.stagebar button { height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--fg-2); font-size: 12.5px; }
+.stagebar button[aria-pressed="true"] { background: var(--fg); color: var(--ground); border-color: transparent; }
+.phone { position: relative; width: 390px; height: 844px; max-height: calc(100vh - 70px); background: var(--ground); border-radius: 44px; overflow: hidden; box-shadow: 0 0 0 10px #1b1b1d, 0 30px 80px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+@media (max-width: 430px) { body { overflow: hidden; } .stagebar { display: none; } .phone { width: 100vw; height: 100vh; max-height: none; border-radius: 0; box-shadow: none; } }
+.status { height: 44px; flex: none; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 28px 6px; font-size: 13px; font-weight: 600; }
+.screen { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 120px; scrollbar-width: none; }
+.screen::-webkit-scrollbar { display: none; }
+.screen[hidden] { display: none; }
+
+/* Type */
+.h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+.sub { color: var(--fg-2); font-size: 13.5px; margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 99px; background: var(--working); flex: none; }
+.dot.needs { background: var(--needs); } .dot.idle { background: var(--fg-3); } .dot.failed { background: var(--failed); }
+.label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--fg-3); margin: 22px 4px 8px; }
+.label .n { font-weight: 500; }
+.label .more { margin-left: auto; font-weight: 500; color: var(--fg-2); }
+.head { display: flex; align-items: flex-start; gap: 10px; padding: 8px 4px 4px; }
+.head .grow { flex: 1; min-width: 0; }
+.round { width: 38px; height: 38px; border-radius: 99px; background: var(--raised); display: grid; place-items: center; flex: none; }
+.round svg { width: 19px; height: 19px; }
+
+/* Cards */
+.card { background: var(--sheet); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+.card + .card { margin-top: 10px; }
+.need { border-color: color-mix(in srgb, var(--needs) 38%, var(--line)); }
+.need.done { border-color: var(--line); opacity: .7; }
+.who { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+.who .when { margin-left: auto; font-weight: 400; color: var(--fg-3); font-size: 12px; }
+.who .kind { color: var(--fg-3); font-weight: 400; }
+.ask { margin: 10px 0 12px; font-size: 15.5px; line-height: 1.35; }
+.cmd { background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; color: var(--fg-2); margin: -2px 0 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { min-height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line-2); font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; transition: transform .12s, background .15s; }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--tm, var(--brand)); border-color: transparent; color: #fff; }
+.btn.quiet { border-color: transparent; color: var(--fg-2); padding: 0 10px; }
+.btn.wide { flex: 1; justify-content: center; }
+.settled { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: 13.5px; min-height: 40px; }
+.settled svg { width: 16px; height: 16px; color: var(--working); }
+
+/* Rows */
+.rows { background: var(--sheet); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; width: 100%; text-align: left; }
+.row + .row { border-top: 1px solid var(--line); }
+.row:active { background: var(--hover); }
+.row .body { flex: 1; min-width: 0; display: block; }
+.row .t > :first-child { min-width: 0; }
+.row .t { display: flex; align-items: baseline; gap: 6px; font-weight: 600; font-size: 15px; }
+.row .t .role { font-weight: 400; font-size: 12px; color: var(--fg-3); }
+.row .t .when { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--fg-3); flex: none; }
+.row .l { display: block; color: var(--fg-2); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.row .l.needs { color: var(--needs); font-weight: 500; } .row .l.working { color: var(--working); }
+.pill { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: color-mix(in srgb, var(--needs) 18%, transparent); color: var(--needs); flex: none; }
+.chips { display: flex; gap: 8px; overflow-x: auto; margin: 14px -16px 4px; padding: 0 16px; scrollbar-width: none; }
+.chip { height: 34px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--fg-2); font-size: 13.5px; font-weight: 500; white-space: nowrap; flex: none; }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--ground); border-color: transparent; }
+.strip { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+.live { flex: none; width: 210px; background: var(--sheet); border: 1px solid var(--line); border-radius: 18px; padding: 12px; text-align: left; }
+.live .step { margin-top: 8px; font-size: 12.5px; color: var(--fg-2); display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; }
+.live .bar { height: 3px; border-radius: 9px; background: var(--raised); margin-top: 10px; overflow: hidden; }
+.live .bar i { display: block; height: 100%; width: 40%; border-radius: 9px; background: var(--tm); animation: slide 1.6s ease-in-out infinite; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+
+/* Bots */
+.bot { flex: none; display: block; }
+.bot.work .ant { animation: pulse 1.2s ease-in-out infinite; transform-origin: 32px 6px; }
+@keyframes pulse { 50% { transform: scale(1.5); opacity: .6; } }
+.bot.wait { animation: hop 2.4s ease-in-out infinite; }
+@keyframes hop { 0%, 80%, 100% { transform: translateY(0); } 88% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .bot, .bot *, .live .bar i, .typing i { animation: none !important; } }
+
+/* Tab bar */
+.tabs { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 2px; padding: 6px; border-radius: 99px; background: var(--bar); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); box-shadow: var(--shadow); z-index: 5; }
+.tab { position: relative; height: 46px; min-width: 76px; padding: 0 14px; border-radius: 99px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--fg-3); font-size: 10.5px; font-weight: 600; }
+.tab svg { width: 21px; height: 21px; }
+.tab[aria-selected="true"] { background: var(--hover); color: var(--fg); }
+.tab .badge { position: absolute; top: 4px; right: 20px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--needs); color: #1a1205; font-size: 10px; line-height: 16px; text-align: center; }
+.tab .badge:empty { display: none; }
+
+/* Chat */
+.chat { position: absolute; inset: 0; background: var(--ground); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); z-index: 10; }
+.chat.open { transform: none; }
+.chead { display: flex; align-items: center; gap: 10px; padding: 50px 12px 10px; border-bottom: 1px solid var(--line); }
+.chead .name { font-weight: 600; font-size: 16px; line-height: 1.2; }
+.chead .st { font-size: 12.5px; color: var(--fg-2); display: flex; align-items: center; gap: 5px; }
+.msgs { flex: 1; overflow-y: auto; padding: 16px 16px 20px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; }
+.me { align-self: flex-end; max-width: 84%; background: var(--raised); border-radius: 20px 20px 6px 20px; padding: 10px 14px; }
+.them { max-width: 100%; line-height: 1.5; }
+.them code { font-family: ui-monospace, monospace; font-size: .88em; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+.steps { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); color: var(--fg-2); font-size: 13px; }
+.steps svg { width: 14px; height: 14px; }
+.steps b { color: var(--fg); font-weight: 600; }
+.typing { display: inline-flex; gap: 4px; align-items: center; height: 20px; }
+.typing i { width: 6px; height: 6px; border-radius: 9px; background: var(--fg-3); animation: blink 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+.qcard { background: var(--sheet); border: 1px solid color-mix(in srgb, var(--tm) 45%, var(--line)); border-radius: 18px; padding: 14px; }
+.qcard .q { font-weight: 600; font-size: 15.5px; margin: 2px 0 4px; }
+.qcard .ctx { color: var(--fg-2); font-size: 13.5px; margin-bottom: 12px; }
+.opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-2); text-align: left; font-weight: 500; margin-top: 8px; }
+.opt .k { width: 22px; height: 22px; border-radius: 7px; background: var(--raised); display: grid; place-items: center; font-size: 12px; color: var(--fg-2); flex: none; }
+.opt.picked { border-color: var(--tm); background: color-mix(in srgb, var(--tm) 14%, transparent); }
+.opt[disabled] { opacity: .5; } .opt.picked[disabled] { opacity: 1; }
+.composer { margin: 0 12px 26px; background: var(--sheet); border: 1px solid var(--line-2); border-radius: 26px; padding: 10px 10px 8px 16px; }
+.composer .field { color: var(--fg-3); padding: 4px 0 10px; font-size: 15.5px; }
+.composer .bar { display: flex; align-items: center; gap: 6px; }
+.cchip { height: 30px; padding: 0 10px; border-radius: 99px; background: var(--raised); color: var(--fg-2); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
+.cchip svg { width: 14px; height: 14px; }
+.send { margin-left: auto; width: 38px; height: 38px; border-radius: 99px; background: var(--fg); color: var(--ground); display: grid; place-items: center; }
+.send.stop { background: var(--failed); color: #fff; }
+.send svg { width: 18px; height: 18px; }
+
+/* Sheet */
+.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
+.scrim.open { opacity: 1; pointer-events: auto; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--sheet); border-radius: 26px 26px 0 0; padding: 10px 16px 34px; transform: translateY(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); z-index: 21; max-height: 78%; overflow-y: auto; }
+.sheet.open { transform: none; }
+.grab { width: 38px; height: 5px; border-radius: 9px; background: var(--line-2); margin: 0 auto 14px; }
+.sheet h3 { font-size: 17px; margin-bottom: 10px; }
+.steprow { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13.5px; align-items: flex-start; }
+.steprow svg { width: 16px; height: 16px; color: var(--working); margin-top: 2px; flex: none; }
+.steprow .n { font-weight: 600; } .steprow .d { color: var(--fg-2); font-size: 12.5px; word-break: break-all; }
+.diff { background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+.diff .a { color: var(--working); } .diff .r { color: var(--failed); }
+.set { display: flex; align-items: center; gap: 12px; padding: 13px 14px; }
+.set + .set { border-top: 1px solid var(--line); }
+.set .v { margin-left: auto; color: var(--fg-2); font-size: 13.5px; }
+.seg { display: inline-flex; background: var(--raised); border-radius: 99px; padding: 3px; }
+.seg button { height: 30px; padding: 0 12px; border-radius: 99px; font-size: 13px; color: var(--fg-2); }
+.seg button[aria-pressed="true"] { background: var(--sheet); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+
+/* Pairing */
+.pair { position: absolute; inset: 0; background: var(--ground); z-index: 30; display: flex; flex-direction: column; align-items: center; padding: 90px 28px 40px; text-align: center; }
+.pair[hidden] { display: none; }
+.finder { width: 230px; height: 230px; border-radius: 34px; margin: 34px 0; position: relative; background: var(--sheet); border: 1px solid var(--line); display: grid; place-items: center; }
+.finder::before, .finder::after { content: ''; position: absolute; inset: 22px; border: 3px solid var(--brand); border-radius: 22px; clip-path: polygon(0 0, 30% 0, 30% 8%, 70% 8%, 70% 0, 100% 0, 100% 30%, 92% 30%, 92% 70%, 100% 70%, 100% 100%, 70% 100%, 70% 92%, 30% 92%, 30% 100%, 0 100%, 0 70%, 8% 70%, 8% 30%, 0 30%); }
+.pair p { color: var(--fg-2); max-width: 280px; }
+.stepper { text-align: left; margin-top: 6px; display: grid; gap: 10px; }
+.stepper div { display: flex; gap: 10px; align-items: center; color: var(--fg-2); font-size: 14px; }
+.stepper b { width: 24px; height: 24px; border-radius: 99px; background: var(--raised); color: var(--fg); display: grid; place-items: center; font-size: 12px; flex: none; }
+</style>
+</head>
+<body>
+<div class="stagebar">
+  <button data-go="home" aria-pressed="true">Home</button>
+  <button data-go="team">Team</button>
+  <button data-go="schedule">Schedule</button>
+  <button data-go="chat">Chat</button>
+  <button data-go="steps">Steps sheet</button>
+  <button data-go="you">You</button>
+  <button data-go="pair">Pairing</button>
+  <button data-theme-flip>Light / dark</button>
+</div>
+
+<div class="phone" id="phone">
+  <div class="status"><span>9:41</span><span>5G ▮▮▮</span></div>
+
+  <!-- HOME -->
+  <div class="screen" id="s-home">
+    <div class="head">
+      <div class="grow">
+        <div class="h1">Home</div>
+        <div class="sub"><span class="dot"></span> Studio Mac · <span id="needcount">3 need you</span></div>
+      </div>
+      <button class="round" data-go="you" aria-label="You"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></button>
+    </div>
+
+    <div class="label">Needs you <span class="n" id="needn">3</span></div>
+    <div id="needs"></div>
+
+    <div class="label">Working now <span class="n">2</span></div>
+    <div class="strip" id="live"></div>
+
+    <div class="label">Recently done <button class="more" data-go="team">All chats</button></div>
+    <div class="rows" id="done"></div>
+  </div>
+
+  <!-- TEAM -->
+  <div class="screen" id="s-team" hidden>
+    <div class="head">
+      <div class="grow"><div class="h1">Team</div><div class="sub">5 teammates · 2 projects</div></div>
+      <button class="round" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      <button class="round" aria-label="New chat" style="background:var(--fg);color:var(--ground)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <div class="chips" id="filters"></div>
+    <div class="label">Teammates</div>
+    <div class="rows" id="mates"></div>
+    <div class="label">Projects</div>
+    <div class="rows" id="projects"></div>
+  </div>
+
+  <!-- SCHEDULE -->
+  <div class="screen" id="s-schedule" hidden>
+    <div class="head"><div class="grow"><div class="h1">Schedule</div><div class="sub">4 routines · next in 22 min</div></div></div>
+    <div class="label">Coming up</div>
+    <div class="rows" id="upcoming"></div>
+    <div class="label">Last runs</div>
+    <div class="rows" id="runs"></div>
+  </div>
+
+  <!-- YOU -->
+  <div class="screen" id="s-you" hidden>
+    <div class="head"><div class="grow"><div class="h1">You</div><div class="sub">This phone and the computer it drives</div></div></div>
+    <div class="label">Computer</div>
+    <div class="rows">
+      <div class="set"><span class="dot"></span><div><b>Studio Mac</b><div style="color:var(--fg-2);font-size:12.5px">Connected on Wi-Fi · Conn 0.29</div></div><button class="btn quiet v" data-go="pair">Pair again</button></div>
+      <div class="set">Folder on the link <span class="v">shop</span></div>
+    </div>
+    <div class="label">Look</div>
+    <div class="rows">
+      <div class="set">Theme <span class="v"><span class="seg"><button data-theme-set="system">System</button><button data-theme-set="light">Light</button><button data-theme-set="dark" aria-pressed="true">Dark</button></span></span></div>
+      <div class="set">Text size <span class="v">Default</span></div>
+    </div>
+    <div class="label">Notifications</div>
+    <div class="rows">
+      <div class="set">When a teammate needs you <span class="v">On</span></div>
+      <div class="set">When a turn finishes <span class="v">Off</span></div>
+      <div class="set">Haptics <span class="v">On</span></div>
+    </div>
+  </div>
+
+  <!-- TAB BAR -->
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab" role="tab" data-go="home" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>Home<span class="badge" id="badge">3</span></button>
+    <button class="tab" role="tab" data-go="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.7-3.5 3-5.5 6.5-5.5s5.800 2 6.500 5.500M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.800c1.700.8 2.700 2.500 3 5.200"/></svg>Team</button>
+    <button class="tab" role="tab" data-go="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.500 10.500h17"/></svg>Schedule</button>
+  </nav>
+
+  <!-- CHAT -->
+  <section class="chat" id="chat" style="--tm:#4f8cff">
+    <div class="chead">
+      <button class="round" id="back" aria-label="Back" style="background:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span id="chatbot"></span>
+      <div class="grow" style="flex:1;min-width:0"><div class="name" id="chatname">Fleetwise</div><div class="st"><span class="dot needs" id="chatdot"></span><span id="chatst">Asked you a question</span></div></div>
+      <button class="round" aria-label="More" style="background:none"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="19" cy="12" r="1.800"/></svg></button>
+    </div>
+    <div class="msgs" id="msgs">
+      <div class="me">Look at last week's fleet tickets and tell me what to build next.</div>
+      <button class="steps" data-go="steps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><b>6 steps</b> · read 41 tickets, searched history <span style="color:var(--fg-3)">›</span></button>
+      <div class="them">Three themes cover most of last week's tickets: dispatchers lose vehicles on the map when the tab sleeps, drivers want to message dispatch without calling, and finance asks for <code>fuel_per_km</code> by route every Monday.</div>
+      <div class="qcard" id="qcard">
+        <div class="who"><span class="kind">Fleetwise asks</span><span class="when">2 min</span></div>
+        <div class="q">Which Fleet feature should we build next?</div>
+        <div class="ctx">I can start a plan for whichever you pick.</div>
+        <button class="opt" data-opt><span class="k">1</span>Live map that survives a sleeping tab</button>
+        <button class="opt" data-opt><span class="k">2</span>Driver chat</button>
+        <button class="opt" data-opt><span class="k">3</span>Fuel reports</button>
+        <button class="opt" data-opt><span class="k">…</span>Something else</button>
+      </div>
+      <div id="after"></div>
+    </div>
+    <div class="composer">
+      <div class="field">Message Fleetwise</div>
+      <div class="bar">
+        <button class="cchip" aria-label="Attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="cchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 11V6a2 2 0 0 1 4 0v5m0-6a2 2 0 0 1 4 0v6m0-4a2 2 0 0 1 4 0v7a7 7 0 0 1-13 3.500L4 14a1.800 1.800 0 0 1 3-2"/></svg>Ask</button>
+        <button class="cchip">Opus 5.5</button>
+        <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEPS SHEET -->
+  <div class="scrim" id="scrim"></div>
+  <div class="sheet" id="sheet">
+    <div class="grab"></div>
+    <h3>6 steps</h3>
+    <div id="steplist"></div>
+  </div>
+
+  <!-- PAIRING -->
+  <section class="pair" id="pair" hidden>
+    <div class="h1">Pair with your computer</div>
+    <div class="finder"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--fg-3)" stroke-width="1.500"><rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M14 14h3v3h-3zM19 19h2v2h-2zM19 14h2M14 19v2"/></svg></div>
+    <div class="stepper">
+      <div><b>1</b>Open Conn on your computer</div>
+      <div><b>2</b>Settings › Phone</div>
+      <div><b>3</b>Point this at the code</div>
+    </div>
+    <div style="flex:1"></div>
+    <button class="btn primary wide" style="width:100%;min-height:50px" data-go="home">Scan the code</button>
+    <button class="btn quiet" style="margin-top:8px" data-go="home">Paste a code instead</button>
+  </section>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+/* A teammate's bot, after the desktop's: a body in its colour, two eyes, an
+   antenna and feet. */
+const BODY = {
+  round: 'M32 9a25 25 0 1 1 0 50a25 25 0 1 1 0-50Z',
+  dome: 'M7 38C7 21 18 9 32 9s25 12 25 29v11c0 7-4 10-11 10H18c-7 0-11-3-11-10Z',
+  tall: 'M14 27c0-12 8-19 18-19s18 7 18 19v13c0 12-8 19-18 19s-18-7-18-19Z',
+  box: 'M9 17c0-5 3-8 8-8h30c5 0 8 3 8 8v32c0 7-4 10-10 10H19c-6 0-10-3-10-10Z',
+  gem: 'M27 9a7 7 0 0 1 10 0l18 18a7 7 0 0 1 0 10L37 55a7 7 0 0 1-10 0L9 37a7 7 0 0 1 0-10Z',
+};
+function bot(t, size = 40, pose = '') {
+  return `<svg class="bot ${pose}" width="${size}" height="${size}" viewBox="0 0 64 68" aria-hidden="true">
+    <path d="M32 9V3" stroke="${t.hex}" stroke-width="3" stroke-linecap="round"/><circle class="ant" cx="32" cy="3.500" r="3" fill="${t.hex}"/>
+    <ellipse cx="24" cy="62" rx="6" ry="3.500" fill="${t.hex}" opacity=".7"/><ellipse cx="40" cy="62" rx="6" ry="3.500" fill="${t.hex}" opacity=".7"/>
+    <path d="${BODY[t.body]}" fill="${t.hex}"/>
+    <circle cx="24" cy="31" r="6" fill="#fff"/><circle cx="40" cy="31" r="6" fill="#fff"/>
+    <circle cx="${pose === 'wait' ? 24 : 25.500}" cy="${pose === 'wait' ? 29 : 32}" r="2.800" fill="#17171a"/><circle cx="${pose === 'wait' ? 40 : 41.500}" cy="${pose === 'wait' ? 29 : 32}" r="2.800" fill="#17171a"/>
+    <path d="M28 43q4 3.500 8 0" stroke="#17171a" stroke-width="2" fill="none" stroke-linecap="round" opacity=".55"/></svg>`;
+}
+
+const TEAM = {
+  fleet: { name: 'Fleetwise', role: 'Fleet planner', hex: '#4f8cff', body: 'gem' },
+  scout: { name: 'Scout', role: 'Researcher', hex: '#9b7bff', body: 'round' },
+  tally: { name: 'Tally', role: 'Reports', hex: '#22b8b0', body: 'dome' },
+  press: { name: 'Press', role: 'Writer', hex: '#f0629c', body: 'tall' },
+  build: { name: 'Builder', role: 'Writes the code', hex: '#34c779', body: 'box' },
+};
+
+const NEEDS = [
+  { id: 'n1', who: 'fleet', kind: 'asks', when: '2 min', ask: 'Which Fleet feature should we build next?', opts: ['Live map', 'Driver chat', 'Fuel reports'], open: true },
+  { id: 'n2', who: 'build', kind: 'wants to run', when: '5 min', ask: 'Run the migration on the staging database?', cmd: 'php spark migrate --env=staging', perm: true },
+  { id: 'n3', who: 'tally', kind: 'routine failed', when: '1 h', ask: 'Monday fuel report could not reach the sheet.', retry: true },
+];
+
+function renderNeeds() {
+  const open = NEEDS.filter((n) => !n.done).length;
+  $('#needn').textContent = open; $('#badge').textContent = open || '';
+  $('#needcount').textContent = open ? `${open} need${open === 1 ? 's' : ''} you` : 'All clear';
+  $('#needs').innerHTML = NEEDS.map((n) => {
+    const t = TEAM[n.who];
+    const acts = n.done
+      ? `<div class="settled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>${n.done}</div>`
+      : n.perm ? `<button class="btn primary wide" data-settle="${n.id}" data-say="Allowed">Allow</button><button class="btn wide" data-settle="${n.id}" data-say="Denied">Deny</button><button class="btn quiet" data-open="${n.who}">Open</button>`
+      : n.retry ? `<button class="btn primary" data-settle="${n.id}" data-say="Running again">Run again</button><button class="btn quiet" data-open="${n.who}">Open</button><button class="btn quiet" data-settle="${n.id}" data-say="Dismissed">Dismiss</button>`
+      : n.opts.map((o, i) => `<button class="btn ${i ? '' : 'primary'}" data-settle="${n.id}" data-say="You chose ${o}">${o}</button>`).join('') + `<button class="btn quiet" data-open="${n.who}">Open</button>`;
+    return `<div class="card need ${n.done ? 'done' : ''}" style="--tm:${t.hex}">
+      <div class="who">${bot(t, 26, n.done ? '' : 'wait')}${t.name} <span class="kind">${n.kind}</span><span class="when">${n.when}</span></div>
+      <div class="ask">${n.ask}</div>${n.cmd ? `<div class="cmd mono">$ ${n.cmd}</div>` : ''}
+      <div class="acts">${acts}</div></div>`;
+  }).join('');
+}
+
+const LIVE = [
+  { who: 'scout', title: 'Competitor pricing', step: 'Reading 3 of 9 pages' },
+  { who: 'press', title: 'Release notes 0.29', step: 'Editing CHANGELOG.md' },
+];
+const DONE = [
+  { who: 'build', line: 'Fixed the divider drag at full width', when: '12 min' },
+  { who: 'scout', line: 'OpenRouter free models: 21 found', when: '1 h' },
+  { who: 'tally', line: 'Weekly cost report sent', when: '3 h' },
+];
+const row = (t, title, line, when, cls = '', extra = '', key = '') => `<button class="row" data-open="${key}">${bot(t, 40, cls === 'working' ? 'work' : cls === 'needs' ? 'wait' : '')}
+  <span class="body"><span class="t">${title}<span class="when">${when}</span></span><span class="l ${cls}">${line}</span></span>${extra}</button>`;
+
+function renderStatic() {
+  $('#live').innerHTML = LIVE.map((l) => { const t = TEAM[l.who]; return `<button class="live" style="--tm:${t.hex}" data-open="${l.who}"><div class="who">${bot(t, 26, 'work')}${t.name}</div><div style="margin-top:8px;font-weight:600;font-size:14.500px">${l.title}</div><div class="step"><span class="dot"></span>${l.step}</div><div class="bar"><i></i></div></button>`; }).join('');
+  $('#done').innerHTML = DONE.map((d) => row(TEAM[d.who], TEAM[d.who].name, d.line, d.when, '', '', d.who)).join('');
+  const F = ['All', 'Needs you · 2', 'Working · 2', 'Idle'];
+  $('#filters').innerHTML = F.map((f, i) => `<button class="chip" aria-pressed="${!i}">${f}</button>`).join('');
+  const M = [['fleet', 'Asks: Which Fleet feature should we build next?', '2 min', 'needs', '<span class="pill">1</span>'], ['build', 'Wants to run a migration', '5 min', 'needs', '<span class="pill">1</span>'], ['scout', 'Reading 3 of 9 pages', 'now', 'working', ''], ['press', 'Editing CHANGELOG.md', 'now', 'working', ''], ['tally', 'Weekly cost report sent', '3 h', '', '']];
+  $('#mates').innerHTML = M.map(([k, line, when, cls, extra]) => row(TEAM[k], `${TEAM[k].name} <span class="role">${TEAM[k].role}</span>`, line, when, cls, extra, k)).join('');
+  const P = [['shop', '4 chats · 1 working'], ['api', '9 chats'], ['site', '2 chats']];
+  $('#projects').innerHTML = P.map(([n, l]) => `<button class="row"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><span class="t">${n}</span><span class="l">${l}</span></span><span style="color:var(--fg-3)">›</span></button>`).join('');
+  const U = [['tally', 'Daily standup digest', 'In 22 min · every weekday 10:00'], ['press', 'Draft the changelog', 'Today 18:00 · every Friday'], ['scout', 'Check agent CLI releases', 'Tomorrow 09:00 · daily']];
+  $('#upcoming').innerHTML = U.map(([k, t, l]) => `<div class="row">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}</span><span class="l">${l}</span></span><button class="btn" style="min-height:34px;padding:0 12px;font-size:13px">Run now</button></div>`).join('');
+  const R = [['tally', 'Monday fuel report', 'Failed · could not reach the sheet', 'failed', '1 h'], ['scout', 'Check agent CLI releases', 'Done · 2 updates found', '', '6 h'], ['tally', 'Daily standup digest', 'Done · sent to you', '', 'Yesterday']];
+  $('#runs').innerHTML = R.map(([k, t, l, c, w]) => `<button class="row" data-open="${k}">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}<span class="when">${w}</span></span><span class="l" style="${c ? 'color:var(--failed)' : ''}">${l}</span></span></button>`).join('');
+  const S = [['Read', 'tickets/2026-12-week-49.csv'], ['Search history', '"tab sleeps" · 7 chats'], ['Read', 'src/map/LiveLayer.tsx'], ['Bash', 'rg -c "fuel_per_km" reports/'], ['Edit', 'notes/fleet-themes.md', true], ['Remember', 'Finance asks for fuel by route on Mondays']];
+  $('#steplist').innerHTML = S.map(([n, d, diff]) => `<div class="steprow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><div style="min-width:0;flex:1"><div class="n">${n}</div><div class="d mono">${d}</div>${diff ? '<div class="diff mono"><div class="r">- Themes: TBD</div><div class="a">+ Themes: live map, driver chat, fuel reports</div></div>' : ''}</div></div>`).join('');
+}
+
+function go(where) {
+  const tabs = ['home', 'team', 'schedule', 'you'];
+  $('#pair').hidden = where !== 'pair';
+  $('#sheet').classList.toggle('open', where === 'steps'); $('#scrim').classList.toggle('open', where === 'steps');
+  if (where === 'steps' || where === 'chat') $('#chat').classList.add('open');
+  else $('#chat').classList.remove('open');
+  if (tabs.includes(where)) {
+    for (const t of tabs) $(`#s-${t}`).hidden = t !== where;
+    $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.go === where));
+  }
+  $('#tabs').style.display = where === 'pair' ? 'none' : '';
+  $$('.stagebar [data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === where));
+}
+
+function openChat(key) {
+  const t = TEAM[key] || TEAM.fleet;
+  $('#chat').style.setProperty('--tm', t.hex);
+  $('#chatbot').innerHTML = bot(t, 36, key === 'fleet' ? 'wait' : '');
+  $('#chatname').textContent = t.name;
+  go('chat');
+}
+
+document.addEventListener('click', (e) => {
+  const settle = e.target.closest('[data-settle]');
+  if (settle) {
+    // One tap settles the card and locks it: the desktop may answer too.
+    const n = NEEDS.find((x) => x.id === settle.dataset.settle);
+    n.done = settle.dataset.say; navigator.vibrate?.(12); renderNeeds(); return;
+  }
+  const open = e.target.closest('[data-open]');
+  if (open) return openChat(open.dataset.open);
+  const opt = e.target.closest('[data-opt]');
+  if (opt && !opt.disabled) {
+    $$('[data-opt]').forEach((o) => { o.disabled = true; }); opt.classList.add('picked'); navigator.vibrate?.(12);
+    $('#chatdot').className = 'dot'; $('#chatst').textContent = 'Working'; $('#send').classList.add('stop');
+    $('#send').innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+    $('#after').innerHTML = '<div class="them"><span class="typing"><i></i><i></i><i></i></span></div>';
+    const n = NEEDS[0]; if (!n.done) { n.done = `You chose ${opt.textContent.slice(1).trim()}`; renderNeeds(); }
+    $('#msgs').scrollTop = 1e6; return;
+  }
+  const chip = e.target.closest('.chip');
+  if (chip) { $$('.chip').forEach((c) => c.setAttribute('aria-pressed', c === chip)); return; }
+  if (e.target.closest('#back')) return go($$('.tab').find((b) => b.getAttribute('aria-selected') === 'true').dataset.go);
+  if (e.target.closest('#scrim')) return go('chat');
+  const set = e.target.closest('[data-theme-set]');
+  if (set) { const v = set.dataset.themeSet; document.documentElement.dataset.theme = v === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : v; $$('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', b === set)); return; }
+  if (e.target.closest('[data-theme-flip]')) { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; return; }
+  const to = e.target.closest('[data-go]');
+  if (to) { if (to.dataset.go === 'chat') openChat('fleet'); else go(to.dataset.go); }
+});
+
+renderNeeds(); renderStatic(); $('#chatbot').innerHTML = bot(TEAM.fleet, 36, 'wait');
+if (location.hash) { const w = location.hash.slice(1); w === 'chat' || w === 'steps' ? (openChat('fleet'), go(w)) : go(w); }
+</script>
+</body>
+</html>
