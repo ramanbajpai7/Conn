@@ -139,6 +139,7 @@ let github = null;
 let gmail = null;
 let mobileGate = {
   card() { return { status: 'off', note: 'Phone link is off.' }; },
+  renew() { return this.card(); },
   follow() {},
   publish() {},
   stop() {},
@@ -2590,7 +2591,7 @@ function notifyMain(title, body, { chat = null, page = null, filter = null } = {
   if (!shown) return;
   if (win.isVisible()) win.flashFrame(true);
   if (!Notification.isSupported()) return;
-  const note = new Notification({ title: String(title), body: String(body || ''), icon: iconPath() });
+  const note = new Notification({ title: String(title), body: String(body || ''), icon: iconPath(), silent: settings.get('notifications').sound === false });
   heldNotes.add(note);
   note.on('close', () => heldNotes.delete(note));
   note.on('click', () => {
@@ -3419,6 +3420,7 @@ function registerIpc() {
     root: ROOT,
   }));
   ipcMain.handle('phone:card', () => mobileGate.card());
+  ipcMain.handle('phone:renew', () => { const card = mobileGate.renew(); send('phone:card', card); return card; });
 
   // --- window frame ---
   ipcMain.handle('win:state', () => windowState());

@@ -237,7 +237,7 @@ async function startMobileGate({
   }
 
   const host = process.env.CONN_MOBILE_HOST || '0.0.0.0';
-  const token = process.env.CONN_MOBILE_TOKEN || crypto.randomBytes(24).toString('hex');
+  let token = process.env.CONN_MOBILE_TOKEN || crypto.randomBytes(24).toString('hex');
   const nonces = new Map();
   let client = null;
   const authed = new WeakSet();
@@ -567,6 +567,8 @@ async function startMobileGate({
   function present(ticket) {
     return {
       status: 'ready',
+      // A phone is on the link right now.
+      paired: !!client && authed.has(client),
       ticket: encodeTicket(ticket),
       lines: [
         { label: 'Address', value: ticket.url },
@@ -618,6 +620,15 @@ async function startMobileGate({
     },
     follow,
     card,
+    /* Unpair: a new token, and the phone on the old one is dropped. It has
+       to scan again to come back. */
+    renew() {
+      if (stopped) return card();
+      token = crypto.randomBytes(24).toString('hex');
+      if (client) client.close(4001, 'unpaired');
+      client = null;
+      return card();
+    },
   };
   return opened;
 }
