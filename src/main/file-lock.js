@@ -4,10 +4,11 @@
    Every window is its own process, so two schedulers would run each routine
    twice and two indexers would write over each other's segments.
 
-   `wx` makes the file's creation the test, so two processes starting
-   together cannot both win. A file left by a process that is gone is taken
-   over. */
+   An exclusive link publishes a fully written owner record, so a contender
+   cannot mistake an initializing claim for an unreadable stale file. A
+   file left by a process that is gone is taken over. */
 const fs = require('fs');
+const crypto = require('crypto');
 
 function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -22,9 +23,17 @@ function readLock(file) {
 // Answers whether this process holds the lock now.
 function takeLock(file, info, isAlive = alive) {
   const create = () => {
-    const fd = fs.openSync(file, 'wx', 0o600);
-    try { fs.writeSync(fd, JSON.stringify(info)); } finally { fs.closeSync(fd); }
-    return true;
+    const pending = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    const fd = fs.openSync(pending, 'wx', 0o600);
+    try {
+      try { fs.writeFileSync(fd, JSON.stringify(info)); } finally { fs.closeSync(fd); }
+      // linkSync is exclusive and keeps the record on the same filesystem.
+      // Opening the public path with wx would expose it before this write.
+      fs.linkSync(pending, file);
+      return true;
+    } finally {
+      try { fs.unlinkSync(pending); } catch {}
+    }
   };
   try { return create(); } catch (e) { if (e.code !== 'EEXIST') return false; }
   const held = readLock(file);
