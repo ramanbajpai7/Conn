@@ -13,7 +13,8 @@
  * never shows; see injectedHandoffs.
  *
  * So the process is held open rather than spawned per question. The rail
- * refreshes on mount and again every time the palette opens, and one refresh
+ * refreshes on mount, every time the palette opens and when the window gets
+ * focus back (the desktop app may have written meanwhile), and one refresh
  * asks once per open project, so a spawn per call would pay a cold start four
  * or five times for a single keystroke. Measured against codex 0.150.1: spawn
  * plus initialize is about 170ms, a thread/list on a live server about 20ms,
@@ -27,8 +28,11 @@
  * are kept against the thread's updatedAt and so cannot outlive a write.
  */
 const fs = require('fs');
+const path = require('path');
 const { cwdSpellings } = require('./cwd-spellings');
 const os = require('os');
+const { gitDir } = require('./git');
+const projects = require('./projects');
 const { AppServer } = require('./codex-rpc');
 const { codexBinary, CLIENT } = require('./codex-driver');
 const shellEnv = require('./shell-env');
@@ -110,6 +114,72 @@ function close() {
    costs nothing: the filter takes a list. */
 const cwdFilter = cwdSpellings;
 
+/* The ChatGPT desktop app keeps its coding chats in the same ~/.codex as the
+   CLI, but runs them in folders of its own that no Conn project is ever
+   opened on, so an exact cwd filter never finds them:
+
+   - A chat with no project gets a folder per chat, Documents/Codex/<day>/<slug>,
+     or Documents/ChatGPT/<name> for one in a ChatGPT project. Those are what
+     Conn's Chats list is for, so they are listed there.
+   - A thread it runs in a worktree runs under ~/.codex/worktrees. git knows
+     which repository that worktree belongs to, so it is listed under the
+     project open on that repository.
+
+   Matching on the folder rather than on originator "Codex Desktop" is on
+   purpose: older desktop builds left originator empty in those same folders. */
+const CHATS = path.join(projects.DIR, 'chats');
+const documents = () => path.join(os.homedir(), 'Documents');
+const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+
+function subdirs(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(dir, d.name));
+  } catch {
+    return [];
+  }
+}
+
+// One folder per desktop chat, read off disk. A list of exact folders keeps
+// the question as cheap as any project's; listing every thread to filter by
+// prefix here would read the whole history on every refresh.
+function desktopChatDirs() {
+  return [
+    ...subdirs(path.join(documents(), 'Codex')).flatMap(subdirs),
+    ...subdirs(path.join(documents(), 'ChatGPT')),
+  ];
+}
+
+// The desktop app's worktrees of the repository `cwd` is in, as git has them
+// written down. A worktree it has since removed is gone from git's list too,
+// and its threads with it.
+function codexWorktrees(cwd) {
+  const g = gitDir(cwd);
+  if (!g) return [];
+  let common = g;
+  try { common = path.resolve(g, fs.readFileSync(path.join(g, 'commondir'), 'utf8').trim()); } catch {}
+  const roots = cwdSpellings(path.join(codexHome(), 'worktrees')).map((r) => r + path.sep);
+  const out = [];
+  for (const entry of subdirs(path.join(common, 'worktrees'))) {
+    let dir;
+    try { dir = path.dirname(path.resolve(fs.readFileSync(path.join(entry, 'gitdir'), 'utf8').trim())); } catch { continue; }
+    if (roots.some((r) => dir.startsWith(r)) && fs.existsSync(dir)) out.push(dir);
+  }
+  return out;
+}
+
+// Every folder a thread listed under `cwd` may have been recorded in.
+function foldersFor(cwd) {
+  const more = path.resolve(cwd) === CHATS ? desktopChatDirs() : codexWorktrees(cwd);
+  return [...new Set([cwd, ...more].flatMap(cwdFilter))];
+}
+
+// Whether a thread's folder is one of the desktop app's own, which a resumed
+// thread should go on running in. See runsIn.
+function desktopFolder(dir) {
+  const under = (root) => cwdSpellings(root).some((r) => dir.startsWith(r + path.sep));
+  return under(path.join(documents(), 'Codex')) || under(path.join(documents(), 'ChatGPT')) || under(path.join(codexHome(), 'worktrees'));
+}
+
 // codex counts in seconds. The rail sorts and formats in milliseconds, and a
 // raw number here lands every chat in January 1970.
 const ms = (sec) => (typeof sec === 'number' ? sec * 1000 : 0);
@@ -137,16 +207,38 @@ function stamp(cwd, id) {
   }
 }
 
-async function threads(cwd, limit) {
-  let res;
-  try {
-    res = await call('thread/list', { cwd: cwdFilter(cwd), limit, sortKey: 'updated_at' });
-  } catch {
-    return [];
-  }
+/* The folder each listed thread was recorded in, for runsIn. */
+const cwds = new Map();
 
+// codex 0.177.4 answers at most 100 threads a page whatever limit it is asked
+// for, so a project with more than that has to be read page by page. A thread
+// left out (a subagent's, an ephemeral one) still counts against a page, which
+// is why this goes by rows kept; MAX_PAGES stops a history made mostly of
+// those from paging through everything.
+const MAX_PAGES = 10;
+
+async function threads(cwd, limit) {
+  const where = foldersFor(cwd);
   const rows = [];
-  for (const t of res?.data || []) {
+  let cursor = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    let res;
+    try {
+      res = await call('thread/list', { cwd: where, limit, sortKey: 'updated_at', ...(cursor && { cursor }) });
+    } catch {
+      // A later page that fails still leaves the ones already read.
+      break;
+    }
+    keep(res?.data, rows);
+    cursor = res?.nextCursor;
+    if (!cursor || rows.length >= limit) break;
+  }
+  rows.sort((a, b) => b.at - a.at);
+  return rows.slice(0, limit);
+}
+
+function keep(data, rows) {
+  for (const t of data || []) {
     if (!t?.id) continue;
     // Never written to disk, so there is nothing to resume.
     if (t.ephemeral) continue;
@@ -158,12 +250,34 @@ async function threads(cwd, limit) {
     // chatTitle folds the whitespace itself, and needs the line breaks first
     // to find an attachment block.
     if (typeof t.path === 'string' && t.path) rollouts.set(t.id, t.path);
+    if (typeof t.cwd === 'string' && t.cwd) cwds.set(t.id, t.cwd);
     const title = chatTitle(t.name || t.preview);
     if (!title) continue;
     rows.push({ id: t.id, title: title.slice(0, TITLE_MAX), at: ms(t.updatedAt ?? t.recencyAt ?? t.createdAt), stamp: t.updatedAt });
   }
-  rows.sort((a, b) => b.at - a.at);
-  return rows.slice(0, limit);
+}
+
+/* Where a thread resumed from history should run. Conn resumes every thread in
+   the folder of the list it was opened from, which for a desktop chat is
+   Conn's own chats folder or the main checkout: codex would take that as the
+   thread's folder from then on, and the desktop app would lose the chat from
+   where it put it while the agent worked in the wrong tree. A thread recorded
+   in one of the desktop app's folders that is still there goes on in it.
+   Anything else runs where it was asked to, as before. */
+async function runsIn(id, fallback) {
+  let cwd = cwds.get(id);
+  if (!cwd) {
+    try {
+      cwd = (await call('thread/read', { threadId: id, includeTurns: false }))?.thread?.cwd;
+    } catch {}
+    if (typeof cwd === 'string' && cwd) cwds.set(id, cwd);
+  }
+  if (typeof cwd !== 'string' || !cwd || cwd === fallback || !desktopFolder(cwd)) return fallback;
+  try {
+    return fs.statSync(cwd).isDirectory() ? cwd : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 async function listSessions(cwd, limit = 200) {
@@ -403,6 +517,7 @@ async function readSession(cwd, id, opts) {
   const res = await call('thread/read', { threadId: id, includeTurns: true });
   if (!res?.thread) throw new Error(`no transcript for session ${id}`);
   if (typeof res.thread.path === 'string' && res.thread.path) rollouts.set(id, res.thread.path);
+  if (typeof res.thread.cwd === 'string' && res.thread.cwd) cwds.set(id, res.thread.cwd);
 
   const found = [];
   const out = [];
@@ -443,4 +558,4 @@ async function readSubagent(cwd, session, agentId) {
   return { ...t, id: agentId };
 }
 
-module.exports = { stamp, listSessions, search, readSession, readSubagent, listSubagents, deleteSession, close, injectedHandoffs };
+module.exports = { stamp, listSessions, search, readSession, readSubagent, listSubagents, deleteSession, close, injectedHandoffs, runsIn };

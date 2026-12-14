@@ -35,6 +35,8 @@ const state = {
   // teammate id -> its newest chat as main has it written down, folder open or
   // not: { id, at, reply, title, dir }.
   teammateLatest: {},
+  // Session ids with an agent running in main right now, as of the last refresh.
+  running: [],
 };
 
 const listeners = new Set();
@@ -512,12 +514,25 @@ export async function refreshRail() {
     state.pinned = { ...localPins(), ...(data.pinned || {}) };
     state.pinnedProjects = data.pinnedProjects || {};
     state.teammateLatest = data.teammateLatest || {};
+    state.running = data.running || [];
     adoptPins();
   } catch {
     state.projects = [];
   }
   changed();
 }
+
+/* When the last refresh says a saved session was written, and whether an agent
+   is running on it in main, for a chat open here that may have been carried
+   on elsewhere (useAgent's focus check). */
+export function listedAt(id) {
+  for (const p of state.projects) {
+    const row = p.sessions?.find((r) => r.id === id);
+    if (row) return row.at || 0;
+  }
+  return 0;
+}
+export const sessionRunning = (id) => state.running.includes(id);
 
 window.connRail = {
   refresh: refreshRail,
