@@ -183,7 +183,7 @@ function browserTools(z) {
     },
     {
       name: 'browser_viewport', bridgeTool: 'setViewport', label: 'Viewport', title: 'Set viewport',
-      description: 'Emulate device (iphone-15/pixel-8/ipad/desktop), media or network. Omit all to reset.',
+      description: 'Emulate device (iphone-15/pixel-8/ipad/desktop), media or network. It lasts until your turn ends, when the page goes back to the person\'s own size. Omit all to reset.',
       schema: { width: z.number().optional(), height: z.number().optional(), device: z.string().optional(), colorScheme: z.string().optional(), reducedMotion: z.boolean().optional(), network: z.string().optional(), cpu: z.number().optional() },
       route: (a) => (Object.keys(a).length ? 'setViewport' : 'clearViewport'),
       routes: ['setViewport', 'clearViewport'],

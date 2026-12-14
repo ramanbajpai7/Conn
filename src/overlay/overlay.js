@@ -5,10 +5,15 @@
 //
 // Once the page is theirs the view shrinks to the pill at the bottom of the
 // page, so the page takes every click again and Watching hands it back.
+//
+// Each thing the agent does to the page is named at the top of it for a
+// moment: the page it is happening to is where you are looking.
 const bar = document.getElementById('bar');
 const who = document.getElementById('who');
 const take = document.getElementById('take');
 const give = document.getElementById('give');
+const act = document.getElementById('act');
+const step = document.getElementById('step');
 
 const human = () => document.body.dataset.mode === 'human';
 take.addEventListener('click', () => { if (!human()) window.connOverlay.take(); });
@@ -43,3 +48,12 @@ const nudge = () => {
 };
 document.addEventListener('wheel', (e) => { e.preventDefault(); nudge(); }, { passive: false });
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('button')) { e.preventDefault(); nudge(); } });
+
+let stepAt = 0;
+window.connOverlay.onAct(({ text }) => {
+  if (!text) return;
+  step.textContent = text;
+  act.classList.add('shown');
+  clearTimeout(stepAt);
+  stepAt = setTimeout(() => act.classList.remove('shown'), 2600);
+});

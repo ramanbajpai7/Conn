@@ -1,7 +1,8 @@
 /* The small tools that used to sit in the title bar's toolbar and now live
-   where they are about: the list's peek button and the chat header's activity
-   pill, open-in-editor and side panel toggle; the preview's driver chip goes in
-   the browser's own strip.
+   where they are about: the list's peek button and the chat header's
+   open-in-editor and side panel toggle; the preview's driver chip goes in the
+   browser's own strip. What an agent is doing to a page is said on that page,
+   by the overlay main lays over it (src/overlay).
 
    Every button here says what it does with `title` rather than a Tooltip. The
    preview is a native view the window paints on top of this document, so a
@@ -22,7 +23,6 @@ import {
   PencilIcon,
   RotateCwIcon,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -68,36 +68,6 @@ function usePaneCover(open) {
 }
 
 const ICON_BUTTON = 'size-[28px] rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-[16px]';
-
-// ----------------------------------------------------------------- activity
-
-/* What the agent last did in the preview, for a couple of seconds. It is a
-   statement of fact rather than something to click, so it fades rather than
-   sitting there. */
-export function Activity() {
-  const [text, setText] = useState('');
-
-  useEffect(() => {
-    let timer;
-    const off = window.conn.agent.onActivity(({ tool, args }) => {
-      const detail = args?.url || args?.target || args?.ref || args?.selector || args?.key || args?.text || '';
-      setText(`${tool}${detail ? ` ${String(detail).slice(0, 40)}` : ''}`);
-      clearTimeout(timer);
-      timer = setTimeout(() => setText(''), 1800);
-    });
-    return () => { off?.(); clearTimeout(timer); };
-  }, []);
-
-  return (
-    <Badge
-      variant="secondary"
-      data-live={text ? '' : undefined}
-      title="What the agent last did in the preview"
-      className="max-w-[38ch] -translate-y-0.5 truncate rounded-full font-mono text-[11px] font-normal opacity-0 transition-[opacity,transform] duration-(--dur-base) data-[live]:translate-y-0 data-[live]:opacity-100">
-      {text}
-    </Badge>
-  );
-}
 
 // ------------------------------------------------------------------- driver
 

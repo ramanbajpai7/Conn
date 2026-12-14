@@ -1,5 +1,5 @@
 'use strict';
-const { WebContentsView, nativeImage, app, net } = require('electron');
+const { WebContentsView, nativeImage, app, net, webContents } = require('electron');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -228,6 +228,37 @@ class BrowserPane extends EventEmitter {
       }, PUSH_MS);
     };
 
+    /* A page that commits a load takes the keyboard, wherever its view is:
+       parked behind another chat's panel, or beside the chat box the person
+       is typing in. Nothing gave it back, so their next keys went to a page
+       they may not even see. A load the person started from the address bar
+       (byPerson) keeps that focus, as in any browser; any other load hands
+       the keyboard back to whatever had it. */
+    wc.on('did-start-navigation', (_e, _url, inPlace, isMainFrame) => {
+      if (!isMainFrame || inPlace) return;
+      const person = this.byPerson;
+      this.byPerson = false;
+      this.focusGuard = person || wc.isFocused() ? null : { prior: webContents.getFocusedWebContents() };
+    });
+    // Not inside the event: a focus moved while Chromium is still moving it
+    // is dropped. The page takes it twice per load, hence the timer check.
+    const giveBack = () => {
+      const guard = this.focusGuard;
+      if (!guard || guard.timer) return;
+      guard.timer = setTimeout(() => {
+        guard.timer = null;
+        if (!wc.isDestroyed() && wc.isFocused()) this.#giveBack(guard.prior);
+      }, 0);
+    };
+    wc.on('focus', giveBack);
+    const unguard = () => {
+      const guard = this.focusGuard;
+      this.focusGuard = null;
+      if (guard && !guard.timer && !wc.isDestroyed() && wc.isFocused()) this.#giveBack(guard.prior);
+    };
+    wc.on('did-stop-loading', unguard);
+    wc.on('did-fail-load', unguard);
+
     wc.on('did-start-loading', push);
     wc.on('did-stop-loading', push);
     wc.on('page-title-updated', push);
@@ -431,6 +462,18 @@ class BrowserPane extends EventEmitter {
   emit(event, ...args) {
     if (event === 'state' && this.pushTimer) { clearTimeout(this.pushTimer); this.pushTimer = null; }
     return super.emit(event, ...args);
+  }
+
+  // The keyboard goes back to `prior`, or to the window's own page when
+  // nothing had it. Conn in the background is left there: the keyboard is put
+  // right when the person comes back to the window.
+  #giveBack(prior) {
+    const to = prior && !prior.isDestroyed() ? prior : this.win.webContents;
+    if (!to || to.isDestroyed() || to === this.wc) return;
+    if (this.win.isFocused() || prior) { to.focus(); return; }
+    this.win.once('focus', () => {
+      if (!this.wc.isDestroyed() && this.wc.isFocused() && !to.isDestroyed()) to.focus();
+    });
   }
 
   // A discarded tab put in the box is made again at once, so the box is never

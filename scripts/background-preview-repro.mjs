@@ -33,7 +33,8 @@ async function scenario({ sameProject = false, popout = false, missingTab = fals
   tabs.showPanel(projectA, chatA);
   tabs.openTab(projectA, 'browser', tabA, { chat: chatA });
   tabs.openTab(projectB, 'browser', tabB, { chat: chatB, reveal: false });
-  const panes = new Map([[tabA, { pane: { url: 'A' }, project: projectA }], [tabB, { pane: { url: 'B' }, project: projectB }]]);
+  const live = { revive: async () => {}, hold: () => {}, release: () => {} };
+  const panes = new Map([[tabA, { pane: { url: 'A', ...live }, project: projectA }], [tabB, { pane: { url: 'B', ...live }, project: projectB }]]);
   const callbacks = {};
   const context = vm.createContext({
     focused: projectA, activeChat: { chat: chatA }, shownTab: tabA,
@@ -53,7 +54,8 @@ async function scenario({ sameProject = false, popout = false, missingTab = fals
       if (event === 'app:command') callbacks.command(payload);
       if (event === 'agent:activity') callbacks.activity(payload);
     },
-    TAB_TOOLS: new Set(), READS: new Set(), CAUSES: new Set(),
+    LAUNCH_TOOLS: new Set(), TAB_TOOLS: new Set(), READS: new Set(), CAUSES: new Set(),
+    overlays: {}, steps: new Map(), stepLine: () => '', tellStep: () => {},
     router: { tabFor: (actor) => actor.chat === chatA ? tabA : tabB },
     leaseFor: () => ({ acquire: async () => null, done: () => {} }),
     runTool: async (tool, args, ctx) => {

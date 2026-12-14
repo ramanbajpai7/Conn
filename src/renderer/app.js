@@ -851,7 +851,7 @@ export { toast } from './ui/shell/toast.jsx';
 // ------------------------------------------------------------- agent feed
 
 // The agent loading a page is a request to be looked at. What it did is drawn
-// by the toolbar, which listens for the same thing.
+// on the page itself, by the overlay main lays over it.
 /* An agent navigating puts its page up in the panel of the chat it works for,
    on the tab main drove. When that chat is on screen the column opens on the
    page; when it is not, the page is waiting there for you. Main says whether

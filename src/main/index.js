@@ -319,7 +319,30 @@ const humanOn = (tab) => !!tab && leases.get(tab)?.human;
 
 // The Hand back pill, floating at the bottom of the page. The view is only
 // the pill's size, so every click on the rest of the page reaches the page.
+// It stays at the bottom while the page is the person's: in the middle it
+// would sit on whatever they took the page to use.
 const PILL = { width: 352, height: 60, bottom: 10 };
+const PERSON_LOADS = new Set(['navigate', 'back', 'forward', 'reload', 'hardReload']);
+
+// One line for the page's own overlay: what the agent is doing to it now.
+const STEP_VERBS = {
+  navigate: 'Opening', click: 'Clicking', fill: 'Filling', type: 'Typing', press: 'Pressing', hover: 'Pointing at',
+  select: 'Choosing', scroll: 'Scrolling', scrollTo: 'Scrolling to', back: 'Going back', forward: 'Going forward',
+  reload: 'Reloading', evaluate: 'Running a script', waitFor: 'Waiting', setViewport: 'Resizing the page to',
+  clearViewport: 'Restoring the page size', drag: 'Dragging',
+};
+function stepLine(tool, args) {
+  const a = args || {};
+  const point = a.x !== undefined && a.y !== undefined ? `${a.x}, ${a.y}` : '';
+  let detail = a.url || a.target || a.selector || a.key || a.text || a.device || point || '';
+  if (tool === 'navigate') detail = String(detail).replace(/^https?:\/\//, '');
+  if (tool === 'type' && a.text) detail = `"${a.text}"`;
+  if (tool === 'evaluate' || tool === 'scroll') detail = '';
+  if (tool === 'setViewport') detail = a.device || (a.width && a.height ? `${a.width} × ${a.height}` : '');
+  const text = String(detail);
+  if (tool === 'setViewport' && !text) return 'Changing the page settings';
+  return `${STEP_VERBS[tool] || tool}${text ? ` ${text.length > 60 ? `${text.slice(0, 59)}…` : text}` : ''}`;
+}
 function pillBox(box) {
   const width = Math.min(PILL.width, box.width);
   return {
@@ -330,9 +353,24 @@ function pillBox(box) {
   };
 }
 
+// The last thing an agent did to each page. A page's first step lands before
+// the shell has put that page in the box, so the overlay is told when it gets
+// there, while the step is still news.
+const steps = new Map(); // tab id -> { text, at }
+const STEP_FRESH_MS = 2500;
+function tellStep(o) {
+  const step = o.tab && steps.get(o.tab);
+  if (!step || step === o.told || Date.now() - step.at > STEP_FRESH_MS) return;
+  o.told = step;
+  o.act(step.text);
+}
+
 function placeOverlay(o, host, box, tab) {
   const agent = agentOn(tab);
-  if (agent) return o.show(host, box, { tab, caption: captionOf(agent), mode: 'agent' });
+  if (agent) {
+    o.show(host, box, { tab, caption: captionOf(agent), mode: 'agent' });
+    return tellStep(o);
+  }
   if (humanOn(tab)) return o.show(host, pillBox(box), { tab, caption: '', mode: 'human' });
   return o.hide();
 }
@@ -346,10 +384,12 @@ function syncOverlays() {
   else overlays.popout.hide();
 
   // Keys the person types should not reach a page they cannot click either.
-  // A page that is theirs keeps its keys.
+  // A page that is theirs keeps its keys. A page that only has the keyboard
+  // because its load took it (focusGuard) is giving it back to where it was.
   for (const o of Object.values(overlays)) {
-    const wc = o.tab && panes.get(o.tab)?.pane.wc;
-    if (o.mode === 'agent' && wc && !wc.isDestroyed() && wc.isFocused()) o.focus();
+    const pane = o.tab && panes.get(o.tab)?.pane;
+    const wc = pane?.wc;
+    if (o.mode === 'agent' && wc && !wc.isDestroyed() && wc.isFocused() && !pane.focusGuard) o.focus();
   }
   // The person can still talk to the agent while it has the page.
   composerFloat.raise();
@@ -954,6 +994,7 @@ function dropPane(tab) {
   panes.delete(tab);
   leases.get(tab)?.stop();
   leases.delete(tab);
+  steps.delete(tab);
   if (shownTab === tab) shownTab = null;
   router.forgetTab(tab);
   syncOverlays();
@@ -964,8 +1005,25 @@ function dropPane(tab) {
 
 // A hold belongs to a chat or a task rather than to a page, and one chat can
 // have driven more than one preview, so letting go is asked of all of them.
-const releaseChatEverywhere = (chat) => { for (const l of leases.values()) l.releaseChat(chat); };
-const releaseTaskEverywhere = (id) => { for (const l of leases.values()) l.release(id); };
+/* A screen size an agent asked for ends with its turn. Left on, the person
+   came back to their page shrunk into a device frame with a gutter beside and
+   under it, and no idea who had done it. One the person set from the toolbar
+   is theirs and stays (browser:action clears the mark). */
+function restoreViewports(mine) {
+  for (const rec of panes.values()) {
+    if (!rec.pane.viewportBy || !mine(rec.pane.viewportBy)) continue;
+    rec.pane.viewportBy = null;
+    rec.pane.clearViewport().catch(() => {});
+  }
+}
+const releaseChatEverywhere = (chat) => {
+  restoreViewports((by) => by.chat === chat);
+  for (const l of leases.values()) l.releaseChat(chat);
+};
+const releaseTaskEverywhere = (id) => {
+  restoreViewports((by) => by.id === id);
+  for (const l of leases.values()) l.release(id);
+};
 
 const tabsOfChat = (chat) => [...panes].filter(([, rec]) => rec.chat === chat).map(([tab]) => tab);
 
@@ -2020,6 +2078,11 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
     if (wanted) showPreview(true, cwd, actor.chat, tab);
     const reveal = wanted && tab !== poppedTab;
     send('agent:activity', { tool, args, t: Date.now(), actor, project: cwd || focused, tab, reveal });
+    // What it is doing is said on the page it is doing it to, and nowhere else.
+    if (pageChange) {
+      steps.set(tab, { text: stepLine(tool, args), at: Date.now() });
+      for (const o of Object.values(overlays)) tellStep(o);
+    }
     // The pane is the one leased above, resolved once. Resolving again after
     // the wait could land on a tab this call never leased.
     const since = Date.now();
@@ -2036,8 +2099,10 @@ async function driveTool(tool, args, { cwd, actor, report = false }) {
       },
       showPreview: (show) => showPreview(show, cwd, actor.chat, tab),
     });
-    if (!report) return result;
     const pane = panes.get(tab)?.pane;
+    if (pane && tool === 'setViewport') pane.viewportBy = { id: actor.id, chat: actor.chat };
+    if (pane && tool === 'clearViewport') pane.viewportBy = null;
+    if (!report) return result;
     return { result, caused: pane && CAUSES.has(tool) ? await pane.caused(since, { settle: SETTLES.has(tool) }) : null };
   } finally {
     for (const p of held) p.release();
@@ -5101,6 +5166,9 @@ function registerIpc() {
     if (!pane) return { error: 'no pane' };
     // Reads answer from a discarded tab's memory; anything else needs the page.
     if (!PANE_READS.has(action)) await pane.revive();
+    // The person's own load takes the keyboard to the page, as in any browser.
+    if (PERSON_LOADS.has(action)) pane.byPerson = true;
+    if (action === 'setViewport') pane.viewportBy = null;
     switch (action) {
       case 'navigate': return pane.navigate(arg);
       case 'back': return pane.back();
