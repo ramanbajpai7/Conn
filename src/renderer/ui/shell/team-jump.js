@@ -8,6 +8,7 @@
    the item to show, and `selector` says which element on screen is it. The
    transcript draws back to the item and scrolls it into view (SHOW_ROW). */
 import { toast } from './toast.jsx';
+import { answerCard } from './actions-store.js';
 import { refreshRail, teammateChats } from './rail-store.js';
 import { teammateById } from './teammates-store.js';
 import { idOf, splitTeamMessage, teamTool } from '../../../shared/team-message.js';
@@ -52,7 +53,7 @@ async function openSide(side) {
   });
 }
 
-async function jump(side, find, selector) {
+async function jump(side, find, selector, missed = () => toast('That message is further back', 'Load earlier messages at the top of the chat to see it.')) {
   const key = await openSide(side);
   if (!key) {
     toast('That chat is gone', 'It was deleted, or its folder is no longer there.');
@@ -68,12 +69,12 @@ async function jump(side, find, selector) {
         window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: { id, selector: selector(id), done } }));
         setTimeout(() => done(false), 1500);
       });
-      if (!found) toast('That message is further back', 'Load earlier messages at the top of the chat to see it.');
+      if (!found) missed();
       return;
     }
     await frames(3);
   }
-  toast('That message is further back', 'Load earlier messages at the top of the chat to see it.');
+  missed();
 }
 
 const teamIdOf = (it) => it?.team?.id
@@ -177,5 +178,10 @@ export function openCard(card) {
   const mate = teammateById(card.teammate);
   const side = { chat: card.chat, session: card.session, teammate: card.teammate, dir: mate?.dir, label: mate?.name };
   return jump(side, (items) => items.find((it) => it.kind === 'tool' && (it.id === card.toolUseId || actionIdOf(toolText(it.output)) === card.id))?.id || null,
-    () => `[data-action-card="${CSS.escape(card.id)}"]`);
+    () => `[data-action-card="${CSS.escape(card.id)}"]`,
+    // Not in the chat as it is now (the session moved on, or it is far back):
+    // the question can still be cleared from here.
+    () => toast(`${mate?.name || 'Your teammate'}'s question is not in this chat any more`, card.title, [
+      { label: 'Clear it', run: () => answerCard(card.id, { dismissed: true }, 'home') },
+    ], { duration: 15000 }));
 }
