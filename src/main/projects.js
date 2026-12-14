@@ -20,6 +20,27 @@ const MAX_RECENT = 12;
 // worse than quietly closing one they stopped using.
 const MAX_OPEN = 8;
 
+// A teammate's own folder, ~/Conn/<name>, sits in the strip so the teammate's
+// chat has a folder to run in, but the person never opened it and never sees
+// it as a project. It does not take one of the MAX_OPEN places, so hiring a
+// few teammates cannot push out or lock out the folders the person works in.
+// Which folders those are is the teammates list's business; main says.
+let ownFolder = () => false;
+const setOwnFolders = (fn) => { ownFolder = typeof fn === 'function' ? fn : () => false; };
+const isOwnFolder = (dir) => !!ownFolder(dir);
+
+// The last MAX_OPEN of the person's folders, in order, with every teammate's
+// own folder kept on top of that.
+function capOpen(list) {
+  let room = MAX_OPEN;
+  const keep = new Array(list.length).fill(false);
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (isOwnFolder(list[i])) keep[i] = true;
+    else if (room > 0) { keep[i] = true; room -= 1; }
+  }
+  return list.filter((_, i) => keep[i]);
+}
+
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 function writeJson(file, value) {
@@ -42,7 +63,9 @@ function recents() {
     const dir = typeof entry === 'string' ? entry : entry?.path;
     if (!dir || seen.has(dir)) continue;
     seen.add(dir);
-    if (!isDir(dir)) continue;
+    // Installs from before teammates' folders were told apart have them saved
+    // here; they leave the list on read rather than by a migration.
+    if (!isDir(dir) || isOwnFolder(dir)) continue;
     out.push({ path: dir, name: path.basename(dir) || dir, at: entry?.at || 0 });
     if (out.length === MAX_RECENT) break;
   }
@@ -54,7 +77,10 @@ function save(list) {
   return list;
 }
 
+// A teammate's own folder is not something the person opened, so it is neither
+// a recent nor the folder a bare launch comes back to.
 function remember(dir) {
+  if (isOwnFolder(dir)) return recents();
   const entry = { path: dir, name: path.basename(dir) || dir, at: Date.now() };
   const list = save([entry, ...recents().filter((r) => r.path !== dir)].slice(0, MAX_RECENT));
   try { fs.writeFileSync(LAST, dir); } catch {}
@@ -79,13 +105,17 @@ function openProjects() {
 
   const out = [];
   const seen = new Set();
+  let counted = 0;
   for (const entry of raw) {
     const dir = typeof entry === 'string' ? entry : entry?.path;
     if (!dir || seen.has(dir)) continue;
     seen.add(dir);
     if (!isDir(dir)) continue;
+    if (!isOwnFolder(dir)) {
+      if (counted === MAX_OPEN) continue;
+      counted += 1;
+    }
     out.push(dir);
-    if (out.length === MAX_OPEN) break;
   }
   return out;
 }
@@ -103,7 +133,7 @@ function setOpenProjects(list) {
     seen.add(full);
     out.push(full);
   }
-  const capped = out.slice(-MAX_OPEN);
+  const capped = capOpen(out);
   writeJson(OPEN, capped);
   return capped;
 }
@@ -174,7 +204,7 @@ function startProject({ reopen = true } = {}) {
 
   let remembered = null;
   if (reopen) { try { remembered = fs.readFileSync(LAST, 'utf8').trim(); } catch {} }
-  if (remembered && isDir(remembered)) return { dir: remembered, chosen: true };
+  if (remembered && isDir(remembered) && !isOwnFolder(remembered)) return { dir: remembered, chosen: true };
 
   return { dir: os.homedir(), chosen: false };
 }
@@ -200,14 +230,15 @@ function startProjects({ reopen = true } = {}) {
   const saved = openProjects();
   const named = namedFolder();
   if (named) {
-    const open = saved.includes(named) ? saved : [...saved, named].slice(-MAX_OPEN);
+    const open = saved.includes(named) ? saved : capOpen([...saved, named]);
     return { open, focus: named, chosen: true };
   }
   if (!saved.length) return alone;
 
   // The remembered folder is written on every switch, so it is the one that had
-  // focus. If it is no longer in the strip, the head of the strip gets it.
-  const focus = first.chosen && saved.includes(first.dir) ? first.dir : saved[0];
+  // focus. If it is no longer in the strip, the head of the strip gets it, or
+  // the first of the person's own folders when the head is a teammate's.
+  const focus = first.chosen && saved.includes(first.dir) ? first.dir : saved.find((d) => !isOwnFolder(d)) || saved[0];
   return { open: saved, focus, chosen: true };
 }
 
@@ -215,5 +246,6 @@ module.exports = {
   recents, remember, forget, clearRecents,
   openProjects, openProject, closeProject, setOpenProjects,
   startProject, startProjects,
+  setOwnFolders, isOwnFolder,
   isDir, DIR, LAST, RECENT, OPEN, MAX_OPEN,
 };
