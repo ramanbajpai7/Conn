@@ -97,6 +97,8 @@ jobs:
         run: npm run build:renderer
 
       - name: Build the installer
+        # bash on every runner: PowerShell splits -c.npmRebuild=false in two.
+        shell: bash
         run: ${{ matrix.build }}
 
       - uses: actions/upload-artifact@v4
