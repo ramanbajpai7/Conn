@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Bot } from '../components/bot';
 import { Icon, RoundIcon } from '../components/icons';
 import { Chip, Empty, Head, Label, Pill, Row, RowBody, Rows, Screen, Sub } from '../components/ui';
-import { ago, useNow, useTeam, type Teammate } from '../model';
+import { ago, openTeammate, useNow, useTeam, type Teammate } from '../model';
 import { Press, Skeleton } from '../motion';
 import { go } from '../nav';
 import { themed, zinc } from '../theme/zinc';
@@ -80,8 +80,10 @@ export function TeamScreen() {
                   <Bot mark="stack" color="green" size={40} />
                 </View>
               )}
-              title="No teammates yet"
-              body="Teammates are made on the computer, in Conn's Team view. Once you have some, they show up here to chat with and answer."
+              title={team.outdated ? 'Update Conn on your computer' : 'No teammates yet'}
+              body={team.outdated
+                ? 'This phone app shows your teammates, their questions and routines, and the Conn on your computer is too old to send them. Update it there; your chats keep working meanwhile.'
+                : "Teammates are made on the computer, in Conn's Team view. Once you have some, they show up here to chat with and answer."}
             />
           </View>
         ) : mates.length === 0 ? (
@@ -89,7 +91,7 @@ export function TeamScreen() {
         ) : (
           <Rows>
             {mates.map((mate) => (
-              <Row key={mate.id} onPress={() => openChat(mate.chat)} label={`${mate.name}, ${mate.line}`}>
+              <Row key={mate.id} onPress={() => openTeammate(mate)} label={`${mate.name}, ${mate.line}`}>
                 <Bot mark={mate.mark} color={mate.color} size={40} pose={poseOf(mate)} />
                 <RowBody
                   title={mate.name}

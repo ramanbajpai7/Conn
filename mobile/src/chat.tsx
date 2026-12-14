@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { withAnswers, type Question, type Reply } from '../../src/shared/ask-answers.js';
 import { MAX_PHOTOS } from '../../src/shared/phone-wire.js';
-import { attachLive, decidePerm, refreshChats, requestTranscript, routeNewChat, sendTurn } from './conn-live';
+import { attachLive, decidePerm, refreshChats, requestTranscript, routeNewChat, routeTeammateChat, sendTurn } from './conn-live';
 import { takePhotos, type Photo, type PhotoSource } from './photos';
 import { MarkdownText } from './markdown-text';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +14,10 @@ declare const itemBrand: unique symbol;
 export type SessionId = string & { readonly [sessionBrand]: typeof sessionBrand };
 
 export type ItemId = string & { readonly [itemBrand]: typeof itemBrand };
+
+// The computer remembers a chat by the key the phone gave it for as long as
+// it runs, so a key must not come round again after the app restarts.
+const LAUNCH = `p${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}-`;
 
 function sessionId(raw: string): SessionId {
   return raw as SessionId;
@@ -92,6 +96,8 @@ type PermItem = ItemBase & {
   readonly reason?: string;
   readonly answers?: Readonly<Record<string, string>>;
   readonly decided?: PermVerdict;
+  // Settled away from this phone, with no word on how.
+  readonly elsewhere?: boolean;
 };
 
 type AgentStatus = 'running' | 'done' | 'stopped' | 'error';
@@ -136,6 +142,8 @@ export type Session = {
   readonly state: RailState;
   readonly pinAt: number;
   readonly resume: string | null;
+  // Whose chat it is, when it is a teammate's.
+  readonly teammate?: string;
 };
 
 export type ChatState = {
@@ -159,7 +167,7 @@ export type ChatState = {
 type ChatEvent =
   | { readonly type: 'open'; readonly id: SessionId }
   | { readonly type: 'back' }
-  | { readonly type: 'new-chat'; readonly dir: string | null; readonly name: string | null }
+  | { readonly type: 'new-chat'; readonly dir: string | null; readonly name: string | null; readonly teammate?: string }
   | { readonly type: 'query'; readonly text: string }
   | { readonly type: 'toggle-done'; readonly dir: string }
   | { readonly type: 'draft'; readonly text: string }
@@ -177,7 +185,12 @@ export type CatalogChat = {
   readonly resume: string;
   readonly state?: RailState;
   readonly pinAt?: number;
+  readonly teammate?: string;
 };
+
+// A chat the computer names outside the open folders' lists: a teammate's
+// conversation in its own folder.
+export type CatalogExtra = CatalogChat & { readonly dir: string; readonly name: string };
 
 export type CatalogFolder = {
   readonly dir: string;
@@ -196,7 +209,8 @@ export type LiveEvent =
       readonly answers?: Readonly<Record<string, string>>;
     }
   | { readonly type: 'prompt'; readonly session: SessionId; readonly id: string; readonly text: string }
-  | { readonly type: 'catalog'; readonly folders: readonly CatalogFolder[] }
+  | { readonly type: 'catalog'; readonly folders: readonly CatalogFolder[]; readonly extra?: readonly CatalogExtra[] }
+  | { readonly type: 'settle'; readonly session: SessionId; readonly itemId: ItemId }
   | { readonly type: 'sent'; readonly session: SessionId; readonly ok: boolean }
   | { readonly type: 'transcript'; readonly session: SessionId; readonly messages: readonly unknown[] };
 
@@ -498,7 +512,7 @@ function present(projected: Projected): Screen {
   }
   const marks = new Map<ItemId, PermMark>();
   for (const item of projected.items) {
-    if (item.kind !== 'perm' || !item.decided || item.answers || item.ask.kind === 'questions') continue;
+    if (item.kind !== 'perm' || !item.decided || item.elsewhere || item.answers || item.ask.kind === 'questions') continue;
     if (!item.forId || !toolIds.has(item.forId) || marks.has(item.forId)) continue;
     marks.set(item.forId, { verdict: item.decided });
   }
@@ -539,12 +553,13 @@ function withClock(state: ChatState, now: number): ChatState {
   return { ...state, labeledAt: now };
 }
 
-function startChat(state: ChatState, now: number, dir: string | null, name: string | null): ChatState {
+function startChat(state: ChatState, now: number, dir: string | null, name: string | null, teammate?: string): ChatState {
   const home = dir ?? DRAFT_PROJECT;
   const project = dir === null ? DRAFT_PROJECT : name ?? dir;
   const existing = state.sessions.find(
     (session) =>
       session.home === home &&
+      session.teammate === teammate &&
       session.resume === null &&
       session.title === NEW_TITLE &&
       state.itemsBySession[session.id].length === 0 &&
@@ -556,14 +571,14 @@ function startChat(state: ChatState, now: number, dir: string | null, name: stri
     return { ...state, activeId: existing.id };
   }
   const clocked = withClock(state, now);
-  const id = sessionId(`s${clocked.seq}`);
+  const id = sessionId(`${LAUNCH}s${clocked.seq}`);
   return {
     ...clocked,
     seq: clocked.seq + 1,
     activeId: id,
     sessions: [
       ...clocked.sessions,
-      { id, title: NEW_TITLE, at: now, provider: '', project, home, done: false, state: 'idle', pinAt: 0, resume: null },
+      { id, title: NEW_TITLE, at: now, provider: '', project, home, done: false, state: 'idle', pinAt: 0, resume: null, ...(teammate ? { teammate } : {}) },
     ],
     itemsBySession: { ...clocked.itemsBySession, [id]: [] },
     draftBySession: { ...clocked.draftBySession, [id]: EMPTY_DRAFT },
@@ -631,7 +646,7 @@ function reduce(state: ChatState, event: ChatEvent, now: number): ChatState {
     case 'back':
       return state.activeId === null ? state : { ...state, activeId: null };
     case 'new-chat':
-      return startChat(state, now, event.dir, event.name);
+      return startChat(state, now, event.dir, event.name, event.teammate);
     case 'query':
       return event.text === state.query ? state : { ...state, query: event.text };
     case 'toggle-done':
@@ -744,6 +759,20 @@ function markPerm(
   if (current.decided === verdict && answers === undefined) return state;
   const next = items.slice();
   next[index] = answers ? { ...current, decided: verdict, answers } : { ...current, decided: verdict };
+  return { ...state, itemsBySession: { ...state.itemsBySession, [session]: next } };
+}
+
+// A card the computer no longer holds open, answered while this phone was
+// not listening.
+function settlePerm(state: ChatState, session: SessionId, target: ItemId): ChatState {
+  const items = state.itemsBySession[session];
+  if (!items) return state;
+  const index = items.findIndex((entry) => entry.id === target);
+  if (index === -1) return state;
+  const current = items[index];
+  if (current.kind !== 'perm' || current.decided) return state;
+  const next = items.slice();
+  next[index] = { ...current, decided: 'deny', elsewhere: true };
   return { ...state, itemsBySession: { ...state.itemsBySession, [session]: next } };
 }
 
@@ -868,11 +897,29 @@ function applyCatalog(state: ChatState, event: Extract<LiveEvent, { type: 'catal
           state: chat.state === 'working' || chat.state === 'waiting' ? chat.state : 'idle',
           pinAt: typeof chat.pinAt === 'number' && chat.pinAt > 0 ? chat.pinAt : 0,
           resume: chat.resume,
+          ...(chat.teammate ? { teammate: chat.teammate } : {}),
         });
       }
     };
     take(folder.chats, false);
     take(folder.done, true);
+  }
+  for (const chat of event.extra ?? []) {
+    if (seen.has(chat.id) || chat.resume.trim() === '') continue;
+    seen.add(chat.id);
+    remote.push({
+      id: chat.id,
+      title: chat.title.trim() === '' ? NEW_TITLE : chat.title,
+      at: chat.at,
+      provider: chat.provider,
+      project: chat.name,
+      home: chat.dir,
+      done: false,
+      state: chat.state === 'working' || chat.state === 'waiting' ? chat.state : 'idle',
+      pinAt: 0,
+      resume: chat.resume,
+      ...(chat.teammate ? { teammate: chat.teammate } : {}),
+    });
   }
   const local = state.sessions.filter((session) => (
     session.resume === null && !seen.has(session.id)
@@ -921,6 +968,8 @@ function reduceLive(state: ChatState, event: LiveEvent, now: number): ChatState 
       return addPrompt(state, event.session, event.id, event.text, now);
     case 'catalog':
       return applyCatalog(state, event, now);
+    case 'settle':
+      return settlePerm(state, event.session, event.itemId);
     case 'transcript':
       return applyTranscript(state, event);
     case 'sent':
@@ -969,9 +1018,10 @@ export type Wire = {
   readonly requestTranscript: typeof requestTranscript;
   readonly refreshChats: typeof refreshChats;
   readonly routeNewChat: typeof routeNewChat;
+  readonly routeTeammateChat: typeof routeTeammateChat;
 };
 
-let wire: Wire = { sendTurn, decidePerm, requestTranscript, refreshChats, routeNewChat };
+let wire: Wire = { sendTurn, decidePerm, requestTranscript, refreshChats, routeNewChat, routeTeammateChat };
 
 export function rewire(next: Partial<Wire>): void {
   wire = { ...wire, ...next };
@@ -1033,6 +1083,11 @@ export const chat = {
   newChat(dir?: string, name?: string): void {
     dispatch({ type: 'new-chat', dir: dir ?? null, name: name ?? null });
     if (dir && state.activeId !== null) wire.routeNewChat(state.activeId, dir);
+  },
+  // A new conversation with a teammate, in the teammate's own folder.
+  newTeammateChat(mate: { readonly id: string; readonly name: string; readonly provider: string; readonly project?: string }): void {
+    dispatch({ type: 'new-chat', dir: mate.project || `teammate:${mate.id}`, name: mate.name, teammate: mate.id });
+    if (state.activeId !== null) wire.routeTeammateChat(state.activeId, mate.id, mate.provider, mate.project ?? '');
   },
   refresh(): void {
     wire.refreshChats();

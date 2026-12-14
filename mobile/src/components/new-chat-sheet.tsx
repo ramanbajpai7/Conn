@@ -39,7 +39,7 @@ export function NewChatSheet() {
             sub={mate.role}
             onPress={() => {
               close();
-              if (mate.chat) chat.open(mate.chat);
+              chat.newTeammateChat(mate);
             }}
           />
         ))

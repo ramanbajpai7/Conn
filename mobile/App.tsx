@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AppState, Linking, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { adoptTicket, connectLive, resumeLive } from './src/conn-live';
+import { startLinkExtras } from './src/link-extras';
 import { Shell } from './src/screens/Shell';
 import { useScheme, zinc } from './src/theme/zinc';
 
@@ -16,6 +17,8 @@ const FIXTURES = __DEV__
 if (FIXTURES) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   (require('./src/fixtures') as typeof import('./src/fixtures')).startFixtures();
+} else {
+  startLinkExtras();
 }
 
 export default function App() {

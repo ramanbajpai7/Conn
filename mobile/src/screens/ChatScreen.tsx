@@ -19,7 +19,8 @@ import { AgentBadge, Icon, type IconName } from '../components/icons';
 import { useKeyboardOpen } from '../components/keyboard';
 import { PanelHead } from '../components/panel-head';
 import { Btn, Dot, Sheet } from '../components/ui';
-import { stopChat, useChatModel, type Block, type ChangedFiles, type ChatModel, type Step } from '../model';
+import { NeedCard } from '../components/need-card';
+import { answerNeed, preferStart, stopChat, useChatModel, useNow, type Block, type ChangedFiles, type ChatModel, type Step } from '../model';
 import { Breathe, Check, Pop, Press, Rise, Skeleton, Spinner, Typing, useOpen, wait } from '../motion';
 import { photoFromDataUrl } from '../photos';
 import { haptic } from '../prefs';
@@ -167,7 +168,7 @@ function PermCard({ item, session, who, tint }: { item: PermItem; session: ChatM
         <Rise>
           <View style={styles.settled}>
             <Check size={16} />
-            <Text style={styles.settledText}>{VERDICT_SAY[item.decided!]}</Text>
+            <Text style={styles.settledText}>{item.elsewhere ? 'Answered on the computer' : VERDICT_SAY[item.decided!]}</Text>
           </View>
         </Rise>
       ) : (
@@ -266,8 +267,10 @@ function ChatBody({ model }: { model: ChatModel }) {
   const [away, setAway] = useState(false);
   const [sheet, setSheet] = useState<{ title: string; steps: readonly Step[] } | null>(null);
   const [menu, setMenu] = useState(false);
-  const [modeAt, setModeAt] = useState(0);
-  const [modelAt, setModelAt] = useState(0);
+  // What a chat that has not started will start on. null: the default.
+  const [modePick, setModePick] = useState<string | null>(null);
+  const [modelPick, setModelPick] = useState<string | null>(null);
+  const now = useNow();
   const [composerH, setComposerH] = useState(80);
   const menuT = useOpen(menu, 220);
   const tint = teammate ? botHex(teammate.color) : providerHue(model.provider);
@@ -275,8 +278,23 @@ function ChatBody({ model }: { model: ChatModel }) {
   const agent = providerName(model.provider);
   const who = teammate?.name ?? agent;
   const pose = model.status.tone === 'working' ? 'working' : model.status.tone === 'needs' ? 'waiting' : 'idle';
-  const mode = model.modes[modeAt % Math.max(1, model.modes.length)];
-  const modelName = model.models.length > 0 ? model.models[modelAt % model.models.length] : agent;
+  const mode = model.modes.length > 0 ? modePick ?? (model.mode || 'Default') : '';
+  const modelName = modelPick ?? (model.modelName || model.models.find((entry) => /^default/i.test(entry)) || agent);
+  const after = (list: readonly string[], at: string | null): string | null => {
+    const next = (at === null ? -1 : list.indexOf(at)) + 1;
+    return next >= list.length ? null : list[next];
+  };
+  function pick(nextMode: string | null, nextModel: string | null): void {
+    haptic.pick();
+    setModePick(nextMode);
+    setModelPick(nextModel);
+    preferStart(view.id, {
+      provider: model.provider,
+      ...(nextMode ? { mode: nextMode } : {}),
+      ...(nextModel ? { model: nextModel } : {}),
+    });
+  }
+  const card = model.cards[0];
   const folder = view.folder === 'Drafts' ? 'your current folder' : view.folder;
 
   useEffect(() => {
@@ -315,6 +333,16 @@ function ChatBody({ model }: { model: ChatModel }) {
     if (!view.canSend) return;
     haptic.tap();
     stick.current = true;
+    // A teammate's open question takes typed words as its answer, so the
+    // card settles on the computer too.
+    const words = view.draft.trim();
+    if (card?.other && view.photos.length === 0 && words !== '') {
+      chat.setDraft('');
+      void answerNeed(card, { kind: 'other', text: words }).then((ok) => {
+        if (!ok) chat.setDraft(words);
+      });
+      return;
+    }
     chat.send();
   }
 
@@ -360,7 +388,7 @@ function ChatBody({ model }: { model: ChatModel }) {
             <Skeleton height={34} width={180} radius={99} />
             <Skeleton height={90} radius={14} />
           </View>
-        ) : empty ? (
+        ) : empty && model.cards.length === 0 ? (
           <Rise style={styles.hello}>
             {teammate ? <Bot mark={teammate.mark} color={teammate.color} size={72} /> : <AgentBadge provider={model.provider} size={48} />}
             <Text style={styles.helloText}>
@@ -378,6 +406,11 @@ function ChatBody({ model }: { model: ChatModel }) {
             </Rise>
           ))
         )}
+        {model.loading ? null : model.cards.map((need, index) => (
+          <View key={need.id} style={styles.card}>
+            <NeedCard need={need} {...(teammate ? { teammate } : {})} gone={false} now={now} index={index} onLeft={() => undefined} />
+          </View>
+        ))}
       </ScrollView>
 
       {away ? (
@@ -423,12 +456,12 @@ function ChatBody({ model }: { model: ChatModel }) {
             <Icon name="plus" size={14} color={view.canAttach ? zinc.fg2 : zinc.fg3} width={2.2} />
           </CChip>
           {mode ? (
-            <CChip label={`Mode ${mode}`} onPress={() => { haptic.pick(); setModeAt((i) => i + 1); }}>
+            <CChip label={`Mode ${mode}`} onPress={() => pick(after(model.modes, modePick), modelPick)}>
               <Icon name="hand" size={14} color={zinc.fg2} />
               <Text style={styles.cchipText}>{mode}</Text>
             </CChip>
           ) : null}
-          <CChip label={`Model ${modelName}`} onPress={model.models.length > 1 ? () => { haptic.pick(); setModelAt((i) => i + 1); } : undefined}>
+          <CChip label={`Model ${modelName}`} onPress={model.models.length > 1 ? () => pick(modePick, after(model.models, modelPick)) : undefined}>
             <Text style={styles.cchipText}>{modelName}</Text>
           </CChip>
           {/* Pushes Send to the right edge. Press wraps its child, so a
@@ -636,6 +669,7 @@ const styles = themed(() => StyleSheet.create({
   },
   cchipText: { color: zinc.fg2, fontSize: 12.5, fontWeight: '500' },
   cgap: { flex: 1 },
+  card: { marginTop: 12 },
   send: { width: 38, height: 38, borderRadius: 99, backgroundColor: zinc.fg, alignItems: 'center', justifyContent: 'center' },
   stop: { backgroundColor: zinc.failed },
   sendOff: { opacity: 0.35 },

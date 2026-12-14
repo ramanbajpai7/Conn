@@ -35,6 +35,9 @@ export type Teammate = {
   readonly mark: string; // one of the twelve bot bodies
   readonly provider: string;
   readonly model: string;
+  readonly mode?: string;
+  // The folder its conversations run in.
+  readonly project?: string;
   readonly state: TeammateState;
   readonly line: string;
   readonly at: number;
@@ -64,6 +67,8 @@ export type Need = {
   // For a need with no teammate: the chat's agent and title.
   readonly provider?: string;
   readonly chatTitle?: string;
+  // A routine need: its run failed, or is paused on the person in `chat`.
+  readonly routineState?: 'waiting' | 'failed';
 };
 
 export type ChatRowState = 'idle' | 'working' | 'needs' | 'done';
@@ -95,7 +100,11 @@ export type Routine = {
   readonly teammate?: string;
   readonly nextAt: number;
   readonly every: string;
-  readonly last?: { readonly state: 'done' | 'failed'; readonly at: number; readonly line: string };
+  // Off routines have no next run. Absent means on.
+  readonly on?: boolean;
+  readonly going?: boolean;
+  // done, failed, missed, stopped, running, waiting or queued.
+  readonly last?: { readonly state: string; readonly at: number; readonly line: string };
 };
 
 export type WorkingRow = {
@@ -401,6 +410,15 @@ function chatRow(state: ChatState, session: Session): ChatRow {
 function liveMates(state: ChatState, extras: Extras): Teammate[] {
   return extras.teammates.map((mate) => {
     if (!mate.chat) return mate;
+    // The computer says how each teammate is; only what this phone just
+    // did (a turn it sent) runs ahead of the next view.
+    if (extras.live) {
+      if (mate.state === 'idle' && state.running[mate.chat]) {
+        const step = lastStep(state, mate.chat);
+        return { ...mate, state: 'working', line: step ? stepLine(step) : 'Working', at: Date.now() };
+      }
+      return mate;
+    }
     const session = state.sessions.find((entry) => entry.id === mate.chat);
     if (!session) return mate;
     const perms = openPerms(state, session.id);
@@ -419,10 +437,16 @@ function liveMates(state: ChatState, extras: Extras): Teammate[] {
   });
 }
 
-function teammateChats(extras: Extras): Set<string> {
+function teammateChats(state: ChatState, extras: Extras): Set<string> {
   const out = new Set<string>();
   for (const mate of extras.teammates) if (mate.chat) out.add(mate.chat);
+  for (const session of state.sessions) if (session.teammate) out.add(session.id);
   return out;
+}
+
+function mateOfChat(state: ChatState, mates: readonly Teammate[], id: SessionId): Teammate | undefined {
+  const owner = state.sessions.find((entry) => entry.id === id)?.teammate;
+  return mates.find((t) => (owner ? t.id === owner : t.chat === id));
 }
 
 // ---- Needs -------------------------------------------------------------
@@ -430,7 +454,7 @@ function teammateChats(extras: Extras): Set<string> {
 function linkNeeds(state: ChatState, extras: Extras): Need[] {
   const needs: Need[] = [];
   for (const session of state.sessions) {
-    const mate = extras.teammates.find((t) => t.chat === session.id);
+    const mate = mateOfChat(state, extras.teammates, session.id);
     for (const perm of openPerms(state, session.id)) {
       const base = {
         id: `${session.id}\0${perm.id}`,
@@ -475,6 +499,9 @@ function linkNeeds(state: ChatState, extras: Extras): Need[] {
 export type NeedAnswer =
   | { readonly kind: 'verdict'; readonly verdict: PermVerdict }
   | { readonly kind: 'option'; readonly label: string }
+  // Several options of a teammate's card, or its free text.
+  | { readonly kind: 'options'; readonly labels: readonly string[] }
+  | { readonly kind: 'other'; readonly text: string }
   | { readonly kind: 'routine'; readonly action: 'run' | 'dismiss' };
 
 // Answers a need wherever it came from. Resolves once the answer is on its
@@ -495,8 +522,23 @@ export async function answerNeed(need: Need, answer: NeedAnswer): Promise<boolea
     }
     return false;
   }
-  const choice = answer.kind === 'option' ? answer.label : answer.kind === 'routine' ? answer.action : answer.verdict;
-  return extrasActions().answer(need, choice);
+  if (need.origin === 'link') return false;
+  switch (answer.kind) {
+    case 'option':
+      return extrasActions().answer(need, answer.label);
+    case 'options':
+      return answer.labels.length > 0 && extrasActions().answer(need, answer.labels.join('\0'));
+    case 'other':
+      return extrasActions().answer(need, `\0other:${answer.text}`);
+    case 'routine':
+      return extrasActions().answer(need, answer.action);
+    case 'verdict':
+      return false;
+    default: {
+      const never: never = answer;
+      return never;
+    }
+  }
 }
 
 // ---- The link ----------------------------------------------------------
@@ -599,13 +641,14 @@ export function useHome(): HomeView {
   const link = useLink();
   const needs = useNeeds();
   return useMemo(() => {
-    const mates = teammateChats(extras);
+    const mates = teammateChats(state, extras);
     const working: WorkingRow[] = [...extras.working];
     const done: DoneRow[] = [...extras.done];
     for (const session of state.sessions) {
       if (!isRunning(state, session) || openPerms(state, session.id).length > 0) continue;
-      const mate = extras.teammates.find((t) => t.chat === session.id);
-      if (mate && working.some((row) => row.teammate === mate.id)) continue;
+      if (working.some((row) => row.chat === session.id)) continue;
+      const mate = mateOfChat(state, extras.teammates, session.id);
+      if (mate && mate.chat === session.id && working.some((row) => row.teammate === mate.id)) continue;
       const step = lastStep(state, session.id);
       working.push({
         key: session.id,
@@ -619,6 +662,7 @@ export function useHome(): HomeView {
     }
     const idle = state.sessions
       .filter((session) => !mates.has(session.id) && session.resume !== null && !isRunning(state, session) && openPerms(state, session.id).length === 0)
+      .filter((session) => !done.some((row) => row.chat === session.id))
       .sort((a, b) => b.at - a.at)
       .slice(0, Math.max(0, 4 - done.length));
     for (const session of idle) {
@@ -655,10 +699,12 @@ export type TeamView = {
   readonly projects: readonly ProjectRow[];
   readonly counts: { readonly needs: number; readonly working: number; readonly idle: number };
   readonly loading: boolean;
+  // The computer's Conn is too old to send teammates.
+  readonly outdated: boolean;
 };
 
 function projectsOf(state: ChatState, extras: Extras): Project[] {
-  const mates = teammateChats(extras);
+  const mates = teammateChats(state, extras);
   const groups = new Map<string, { name: string; sessions: Session[] }>();
   for (const folder of state.folders) groups.set(folder.dir, { name: folder.name, sessions: [] });
   for (const session of state.sessions) {
@@ -714,6 +760,7 @@ export function useTeam(): TeamView {
         idle: mates.filter((t) => t.state === 'idle').length,
       },
       loading: link.phase === 'pending' || ((link.phase === 'connecting' || link.phase === 'online') && !state.synced),
+      outdated: extras.outdated === true,
     };
   }, [state, extras, link]);
 }
@@ -733,12 +780,15 @@ export function useTeammates(): readonly Teammate[] {
 export type ScheduleView = {
   readonly upcoming: readonly Routine[];
   readonly runs: readonly Routine[];
+  readonly outdated: boolean;
 };
 
 export function useSchedule(): ScheduleView {
   const extras = useExtras();
   return useMemo(() => ({
-    upcoming: extras.routines.slice().sort((a, b) => a.nextAt - b.nextAt),
+    outdated: extras.outdated === true,
+    // On routines by their next run, then the ones switched off.
+    upcoming: extras.routines.slice().sort((a, b) => Number(a.on === false) - Number(b.on === false) || a.nextAt - b.nextAt),
     runs: extras.routines.filter((r) => r.last).sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0)),
   }), [extras]);
 }
@@ -757,9 +807,15 @@ export type ChatModel = {
   readonly teammate?: Teammate;
   readonly provider: string;
   readonly status: { readonly tone: 'idle' | 'working' | 'needs'; readonly text: string };
+  // What a chat that has not started yet can start on; empty once it has.
   readonly modes: readonly string[];
   readonly models: readonly string[];
+  // The mode and model it starts on unless another is picked.
+  readonly mode: string;
+  readonly modelName: string;
   readonly canStop: boolean;
+  // Questions asked in this chat that are answered with a card.
+  readonly cards: readonly Need[];
 };
 
 export function useChatModel(): ChatModel | null {
@@ -768,7 +824,7 @@ export function useChatModel(): ChatModel | null {
   const state = useChatState();
   return useMemo(() => {
     if (screen.name !== 'chat') return null;
-    const teammate = liveMates(state, extras).find((t) => t.chat === screen.id);
+    const teammate = mateOfChat(state, liveMates(state, extras), screen.id);
     const provider = teammate?.provider || screen.provider || 'claude';
     const perms = openPerms(state, screen.id);
     const name = providerName(provider);
@@ -779,6 +835,8 @@ export function useChatModel(): ChatModel | null {
         ? { tone: 'working', text: 'Working' }
         : { tone: 'idle', text: teammate ? teammate.role : [name, where].filter(Boolean).join(' · ') };
     const session = state.sessions.find((entry) => entry.id === screen.id);
+    const fresh = session !== undefined && session.resume === null && screen.rows.length === 0;
+    const models = extras.models[provider] ?? [];
     return {
       view: screen,
       loading: screen.rows.length === 0 && session !== undefined && session.resume !== null,
@@ -786,11 +844,31 @@ export function useChatModel(): ChatModel | null {
       ...(teammate ? { teammate } : {}),
       provider,
       status,
-      modes: extras.modes,
-      models: extras.models[provider] ?? [],
+      modes: fresh ? extras.modes : [],
+      models: fresh ? models : [],
+      mode: teammate?.mode && extras.modes.includes(teammate.mode) ? teammate.mode : '',
+      modelName: teammate
+        ? models.find((name) => name === teammate.model) ?? teammate.model
+        : '',
       canStop: typeof extrasActions().stop === 'function',
+      cards: extras.needs.filter((need) => need.chat === screen.id && need.kind === 'question'),
     };
   }, [screen, extras, state]);
+}
+
+// The chat box's mode and model chips, for a chat that has not started.
+export function preferStart(id: SessionId, pick: { readonly provider: string; readonly mode?: string; readonly model?: string }): void {
+  extrasActions().prefer?.(id, pick);
+}
+
+export function loadFacts(dir: string): void {
+  void extrasActions().loadFacts?.(dir);
+}
+
+// Opens a teammate: its latest conversation, or a new one when it has none.
+export function openTeammate(mate: Teammate): void {
+  if (mate.chat && peekState().sessions.some((session) => session.id === mate.chat)) chat.open(mate.chat);
+  else chat.newTeammateChat(mate);
 }
 
 export function stopChat(id: SessionId): void {

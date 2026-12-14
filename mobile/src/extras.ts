@@ -20,6 +20,10 @@ export type ProjectFacts = {
 };
 
 export type Extras = {
+  // The computer's own word, not sample data: its states are the truth.
+  readonly live?: boolean;
+  // Paired to a Conn from before the team view. It has to be updated.
+  readonly outdated?: boolean;
   readonly computer?: { readonly name: string; readonly detail?: string };
   readonly teammates: readonly Teammate[];
   // Needs of kind 'question' outside an open chat, and 'routine' (a failed run).
@@ -41,6 +45,12 @@ export type ExtrasActions = {
   readonly runRoutine: (id: string) => Promise<boolean>;
   // Ends the running turn in a chat. Absent while the link has no stop.
   readonly stop?: (chat: SessionId) => Promise<boolean>;
+  // The mode and model a chat that has not started yet will start on.
+  readonly prefer?: (chat: SessionId, pick: { readonly provider: string; readonly mode?: string; readonly model?: string }) => void;
+  // A folder's branch and uncommitted changes, asked when its screen opens.
+  readonly loadFacts?: (dir: string) => Promise<void>;
+  // A teammate's conversations, so the older ones can be opened.
+  readonly loadConversations?: (teammate: string) => Promise<boolean>;
 };
 
 export type ExtrasSource = {

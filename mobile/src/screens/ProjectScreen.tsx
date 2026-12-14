@@ -3,7 +3,8 @@ import { chat } from '../chat';
 import { AgentBadge, Icon, RoundIcon } from '../components/icons';
 import { PanelHead } from '../components/panel-head';
 import { Dot, Label, Pill, Row, RowBody, Rows, Screen } from '../components/ui';
-import { ago, useNow, useProject, type ChatRow } from '../model';
+import { useEffect } from 'react';
+import { ago, loadFacts, useNow, useProject, type ChatRow } from '../model';
 import { Press } from '../motion';
 import { go } from '../nav';
 import { themed, zinc } from '../theme/zinc';
@@ -30,6 +31,10 @@ function ChatRows({ rows, now }: { rows: readonly ChatRow[]; now: number }) {
 export function ProjectScreen({ dir }: { dir: string }) {
   const project = useProject(dir);
   const now = useNow();
+  // Branch and uncommitted lines cost the computer a git call: once per visit.
+  useEffect(() => {
+    loadFacts(dir);
+  }, [dir]);
   const name = project?.name ?? dir.split('/').pop() ?? dir;
   const home = dir.replace(/^\/(home|Users)\/[^/]+/, '~');
   return (

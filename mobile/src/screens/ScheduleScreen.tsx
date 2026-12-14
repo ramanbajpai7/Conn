@@ -9,6 +9,16 @@ import { haptic } from '../prefs';
 import { themed, zinc } from '../theme/zinc';
 import { openChat } from './HomeScreen';
 
+const LAST_SAY: Record<string, string> = {
+  done: 'Done',
+  failed: 'Failed',
+  missed: 'Missed',
+  stopped: 'Stopped',
+  running: 'Running',
+  waiting: 'Waiting for you',
+  queued: 'Queued',
+};
+
 // Run now: spins while the computer starts it, says Started, comes back.
 function RunNow({ routine }: { routine: Routine }) {
   const [phase, setPhase] = useState<'idle' | 'busy' | 'started'>('idle');
@@ -53,14 +63,16 @@ export function ScheduleScreen() {
       <Head
         key="head"
         title="Schedule"
-        sub={<Sub>{n === 0 ? 'No routines yet' : `${n} routine${n === 1 ? '' : 's'}${next ? ` · next ${until(next.nextAt, now).toLowerCase()}` : ''}`}</Sub>}
+        sub={<Sub>{n === 0 ? 'No routines yet' : `${n} routine${n === 1 ? '' : 's'}${next && next.on !== false ? ` · next ${until(next.nextAt, now).toLowerCase()}` : ''}`}</Sub>}
       />
       {n === 0 ? (
         <View key="empty" style={styles.emptyBox}>
           <Empty
             art={<RoundIcon name="schedule" size={54} color={zinc.fg2} />}
-            title="Nothing scheduled"
-            body="Routines are set up on the computer, in Conn's Schedule. Their next runs and last results show up here, and you can start one from the phone."
+            title={schedule.outdated ? 'Update Conn on your computer' : 'Nothing scheduled'}
+            body={schedule.outdated
+              ? 'The Conn on your computer is too old to send its routines to the phone. Update it there and they show up here.'
+              : "Routines are set up on the computer, in Conn's Schedule. Their next runs and last results show up here, and you can start one from the phone."}
           />
         </View>
       ) : null}
@@ -71,8 +83,12 @@ export function ScheduleScreen() {
             {schedule.upcoming.map((routine) => (
               <Row key={routine.id}>
                 {art(routine)}
-                <RowBody title={routine.name} line={`${until(routine.nextAt, now)} · ${routine.every}`} />
-                <RunNow routine={routine} />
+                <RowBody
+                  title={routine.name}
+                  line={[routine.going ? 'Running now' : routine.on === false ? 'Off' : until(routine.nextAt, now), routine.every].filter(Boolean).join(' · ')}
+                  tone={routine.going ? 'working' : undefined}
+                />
+                {routine.going ? null : <RunNow routine={routine} />}
               </Row>
             ))}
           </Rows>
@@ -91,8 +107,8 @@ export function ScheduleScreen() {
                   <RowBody
                     title={routine.name}
                     when={ago(last.at, now)}
-                    line={`${last.state === 'failed' ? 'Failed' : 'Done'} · ${last.line}`}
-                    tone={last.state === 'failed' ? 'failed' : undefined}
+                    line={[LAST_SAY[last.state] ?? 'Done', last.line].filter(Boolean).join(' · ')}
+                    tone={last.state === 'failed' ? 'failed' : last.state === 'running' ? 'working' : last.state === 'waiting' ? 'needs' : undefined}
                   />
                 </Row>
               );

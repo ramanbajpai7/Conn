@@ -30,6 +30,7 @@ function actsOf(need: Need): Act[] {
         { key: 'deny', label: 'Deny', say: 'Denied', answer: { kind: 'verdict', verdict: 'deny' }, kind: 'plain', wide: true },
       ];
     case 'routine':
+      if (need.routineState === 'waiting') return [];
       return [
         { key: 'run', label: 'Run again', say: 'Running again', answer: { kind: 'routine', action: 'run' }, kind: 'primary' },
         { key: 'dismiss', label: 'Dismiss', say: 'Dismissed', answer: { kind: 'routine', action: 'dismiss' }, kind: 'quiet' },
@@ -58,7 +59,7 @@ function kindText(need: Need): string {
     case 'permission':
       return need.command ? 'wants to run' : 'wants to';
     case 'routine':
-      return 'routine failed';
+      return need.routineState === 'waiting' ? 'routine is waiting' : 'routine failed';
     default: {
       const never: never = need.kind;
       return never;
@@ -73,10 +74,12 @@ export function NeedCard({ need, teammate, gone, now, index, onOpen, onLeft }: {
   gone: boolean;
   now: number;
   index: number;
-  onOpen: () => void;
+  // Absent inside the chat the need is about.
+  onOpen?: () => void;
   onLeft: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'open' });
+  const [picked, setPicked] = useState<readonly string[]>([]);
   const live = useRef(true);
   const out = useRef(new Animated.Value(0)).current;
   const [height, setHeight] = useState<number | null>(null);
@@ -117,6 +120,8 @@ export function NeedCard({ need, teammate, gone, now, index, onOpen, onLeft }: {
   }
 
   const acts = actsOf(need);
+  // A teammate's card that takes several answers: tap each, then Send.
+  const many = need.kind === 'question' && need.multi === true && need.origin === 'extras' ? need.options ?? [] : [];
   const name = teammate?.name ?? providerName(need.provider ?? 'claude');
   const settled = phase.kind === 'settled' || phase.kind === 'leaving';
   const shrink = height === null ? {} : {
@@ -176,7 +181,32 @@ export function NeedCard({ need, teammate, gone, now, index, onOpen, onLeft }: {
                   onPress={() => void act(item)}
                 />
               ))}
-              <Btn label="Open" kind="quiet" locked={phase.kind === 'busy'} onPress={onOpen} />
+              {many.map((option) => {
+                const on = picked.includes(option.label);
+                return (
+                  <Btn
+                    key={option.label}
+                    label={option.label}
+                    kind={on ? 'primary' : 'plain'}
+                    tint={on ? tint : undefined}
+                    locked={phase.kind === 'busy'}
+                    onPress={() => {
+                      haptic.pick();
+                      setPicked(on ? picked.filter((label) => label !== option.label) : [...picked, option.label]);
+                    }}
+                  />
+                );
+              })}
+              {many.length > 0 && picked.length > 0 ? (
+                <Btn
+                  label="Send"
+                  kind="primary"
+                  tint={tint}
+                  busy={phase.kind === 'busy' && phase.key === 'many'}
+                  onPress={() => void act({ key: 'many', label: 'Send', say: `You chose ${picked.join(', ')}`, answer: { kind: 'options', labels: picked }, kind: 'primary' })}
+                />
+              ) : null}
+              {onOpen ? <Btn label="Open" kind="quiet" locked={phase.kind === 'busy'} onPress={onOpen} /> : null}
             </View>
           )}
         </View>
