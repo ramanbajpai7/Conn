@@ -45,7 +45,7 @@ import { getMemoryVersion, loadCounts, memoryCount, startMemory, subscribeMemory
 import { countsOf, getSkillsVersion, startSkills, subscribeSkills } from '../shell/skills-store.js';
 import { SkillAssignDialog } from '@/components/skill-assign';
 import { providerLabel } from '../shell/teammates-store.js';
-import { FixText } from '../shell/computer-screen.jsx';
+import { COMPUTER_NEEDS_DOCKER, FixText, getDocker } from '../shell/computer-screen.jsx';
 
 // Radix will not take an empty string as an item's value, and empty is what
 // "whatever the CLI picks" is stored as.
@@ -215,8 +215,9 @@ function EditorDialog({ editing, template }) {
       fullSetup: !!form.fullSetup,
       projects: (form.projects || []).map(({ dir, name, provider }) => ({ dir, name, ...(provider ? { provider } : {}) })),
       // Docker being away today does not take the computer off a teammate
-      // that had one; only the switch does.
-      computer: docker?.ok === false ? !!editing?.computer : !!form.computer,
+      // that had one; only the switch does. Nor does a template turn one on
+      // before Docker has answered: the switch is not live until it has.
+      computer: docker?.ok ? !!form.computer : !!editing?.computer,
     };
     const res = editing
       ? await window.conn.teammates.update(editing.id, body).catch((err) => ({ error: err.message }))
@@ -496,9 +497,27 @@ function EditorDialog({ editing, template }) {
                 dim={docker?.ok === false}
                 onChange={set('computer')}
                 line={docker?.ok === false
-                  ? <>{docker.reason} <FixText>{docker.fix}</FixText></>
+                  ? (
+                    // Said once, in plain words, with a way to get Docker: the
+                    // teammate is saved and works without a computer meanwhile.
+                    <span data-slot="teammate-computer-docker">
+                      {docker.reason} <FixText>{docker.fix}</FixText>
+                      {docker.url && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            data-slot="get-docker"
+                            className="cursor-pointer text-fg-2 underline underline-offset-2 hover:text-fg"
+                            onClick={() => getDocker(docker.url)}>
+                            Get Docker
+                          </button>
+                        </>
+                      )}
+                    </span>
+                  )
                   : 'A Linux desktop of its own, in Docker.'}
-                more={docker?.ok === false ? null : 'It has a browser and your folder, and you can watch it work or take over. Needs Docker running on this computer.'} />
+                more={docker?.ok === false ? COMPUTER_NEEDS_DOCKER : 'It has a browser and your folder, and you can watch it work or take over. Needs Docker running on this computer.'} />
 
               {/* The lead plans and hands out work; there is at most one, so
                   turning it on here says whom it takes over from, and saving

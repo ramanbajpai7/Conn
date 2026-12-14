@@ -4,7 +4,9 @@
    Kept apart from any one view so the panel's viewer and the Screen tab are
    the same picture, connected the same way, and Hand back reaches both. */
 import { useEffect, useRef, useState } from 'react';
+import { ExternalLinkIcon } from 'lucide-react';
 
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { registerClient } from './computers-store.js';
@@ -39,6 +41,37 @@ export function FixText({ children }) {
   return text.split(COMMANDS).map((part, i) => (i % 2
     ? <code key={i} className="rounded bg-muted px-1 py-px font-mono text-[0.92em] text-foreground">{part}</code>
     : part));
+}
+
+/* Docker out of reach, said the same calm way wherever the person asked for
+   a computer (the Computer tab, the viewer, the Profile card, Settings): what
+   a computer is, that it needs Docker, main's reason and fix, and a way to
+   get Docker when main says where. Docker's own line, when main kept one, is
+   only a tooltip: it names sockets and API versions. */
+export const COMPUTER_NEEDS_DOCKER = 'A computer is a desktop of its own, where a teammate can open websites and work while you watch. It runs in Docker, a free app you install once.';
+
+export function getDocker(url) {
+  if (url) window.conn.links.openExternal(url).catch(() => {});
+}
+
+export function DockerHelp({ st, onCheck, align = 'center', className }) {
+  const center = align === 'center';
+  return (
+    <div data-slot="docker-help" className={cn('flex max-w-sm flex-col gap-2 text-[13px]', center ? 'items-center text-center' : 'items-start', className)}>
+      <p data-slot="docker-help-reason" className="font-medium text-foreground" title={st?.detail || undefined}>{st?.reason || 'Docker is not available.'}</p>
+      <p className="text-muted-foreground">{COMPUTER_NEEDS_DOCKER}</p>
+      {st?.fix && <p className="text-muted-foreground"><FixText>{st.fix}</FixText></p>}
+      <div className="mt-1 flex flex-wrap gap-2">
+        {st?.url && (
+          <Button size="sm" data-slot="get-docker" onClick={() => getDocker(st.url)}>
+            <ExternalLinkIcon />
+            Get Docker
+          </Button>
+        )}
+        {onCheck && <Button size="sm" variant="outline" onClick={onCheck}>Check again</Button>}
+      </div>
+    </div>
+  );
 }
 
 /* The build's latest line, without the step count the builder puts on the
