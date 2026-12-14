@@ -8,6 +8,8 @@ function phoneChat(session) {
     title: typeof session.title === 'string' && session.title.trim() !== '' ? session.title : 'Chat',
     at: typeof session.at === 'number' ? session.at : 0,
     provider: session.provider,
+    // A teammate's chat names the teammate; a plain chat leaves it out.
+    ...(typeof session.teammate === 'string' && session.teammate && { teammate: session.teammate }),
   };
 }
 
