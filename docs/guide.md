@@ -109,13 +109,14 @@ npm run dist:win:docker # the same .exe, cross-built on Linux in docker
 `dist:win` needs a Windows machine, or wine. `npm run dist:win:docker` is the second option: it
 builds the installer on Linux inside `electronuserland/builder:wine`. That works because node-pty
 ships N-API prebuilds for win32-x64 in its own npm package, so nothing has to compile on Windows.
-A GitHub Action (`.github/workflows/windows-installer.yml`) is set up to run that docker build on a
-Linux runner when a release is published and attach the .exe and `SHA256SUMS`. Its recent runs fail,
-so releases are currently built by hand.
-`sh scripts/release-checksums.sh dist` writes the same checksum file for whatever installers are in `dist/`.
+`sh scripts/release-checksums.sh dist` writes the checksum file for whatever installers are in `dist/`.
 
-There is no macOS `.dmg` on the release. electron-builder's dmgbuild bundle is a macOS executable,
-so this Linux build cannot produce one.
+Releases are built on GitHub. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which
+builds the Linux packages, the Windows installer (on a Windows runner) and the macOS `.dmg`, then
+publishes them with `SHA256SUMS`. Pushing a `mobile-vX.Y.Z` tag runs
+`.github/workflows/android-release.yml`, which builds and signs the phone app's APK. Release notes
+are read from `.github/release-notes/<tag>.md`. Either workflow can also be run by hand without a
+tag to build a branch and keep the result as a workflow artifact.
 
 To run from source:
 

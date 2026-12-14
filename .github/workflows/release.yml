@@ -1,0 +1,151 @@
+# The desktop release: Linux, Windows and macOS installers, built on GitHub's
+# runners and published as one GitHub release with SHA256SUMS.
+#
+#   git tag -a v1.2.3 -m "Conn 1.2.3" && git push origin v1.2.3
+#
+# builds all three and publishes "Conn 1.2.3" as the latest release. The notes
+# come from .github/release-notes/v1.2.3.md when that file is in the tag, and
+# from GitHub's generated notes otherwise.
+#
+# Run by hand (Actions > Release > Run workflow):
+#   - no tag: builds the chosen branch and keeps the installers as workflow
+#     artifacts for three days. Nothing is published.
+#   - with a tag: builds that tag and publishes it, for a release whose first
+#     run failed.
+#
+# The phone app has its own workflow, android-release.yml.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish, for example v0.29.0. Leave empty to only build this branch.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  CONN_GITHUB_CLIENT_ID: ${{ vars.CONN_GITHUB_CLIENT_ID }}
+  CONN_GITHUB_APP_SLUG: ${{ vars.CONN_GITHUB_APP_SLUG }}
+  CONN_GMAIL_CLIENT_ID: ${{ vars.CONN_GMAIL_CLIENT_ID }}
+  CONN_GMAIL_DESKTOP_CLIENT_SECRET: ${{ secrets.CONN_GMAIL_DESKTOP_CLIENT_SECRET }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04 rather than latest, so the AppImage and the rebuilt node-pty
+          # run on older glibc too.
+          - name: Linux
+            os: ubuntu-22.04
+            build: npx electron-builder --linux AppImage deb --publish never
+            files: |
+              dist/conn-*.AppImage
+              dist/conn-*.deb
+          # A real Windows runner. The wine cross-build (dist:win:docker) dies
+          # on GitHub's Linux runners with "wine: socket : Function not
+          # implemented". npmRebuild is off for the same reason as in
+          # scripts/build-win.sh: node-pty ships a win32-x64 N-API prebuild.
+          - name: Windows
+            os: windows-latest
+            build: npx electron-builder --win nsis --publish never -c.npmRebuild=false
+            files: dist/conn-*-x64.exe
+          # Not signed or notarized: no Apple certificate is configured.
+          - name: macOS
+            os: macos-latest
+            build: npx electron-builder --mac dmg --publish never
+            files: dist/conn-*.dmg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: The tag matches package.json
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$RELEASE_TAG" ]; then
+            echo "tag $RELEASE_TAG, but package.json says $version" >&2
+            exit 1
+          fi
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the renderer
+        run: npm run build:renderer
+
+      - name: Build the installer
+        run: ${{ matrix.build }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.event_name == 'push' || inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: release
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          sh scripts/release-checksums.sh release
+          cat release/SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          title="Conn ${RELEASE_TAG#v}"
+          notes=".github/release-notes/$RELEASE_TAG.md"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            # A second run for the same tag replaces the files and leaves the
+            # notes someone may have edited alone.
+            gh release upload "$RELEASE_TAG" release/* --clobber
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          elif [ -f "$notes" ]; then
+            gh release create "$RELEASE_TAG" release/* --verify-tag --latest \
+              --title "$title" --notes-file "$notes"
+          else
+            gh release create "$RELEASE_TAG" release/* --verify-tag --latest \
+              --title "$title" --generate-notes
+          fi

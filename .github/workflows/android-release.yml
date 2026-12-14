@@ -1,0 +1,150 @@
+# The phone app's Android release: a signed APK for sideloading, published as
+# its own GitHub release. It is never marked latest, so the desktop installers
+# keep that spot.
+#
+#   git tag -a mobile-v1.2.3 -m "Conn mobile 1.2.3" && git push origin mobile-v1.2.3
+#
+# The notes come from .github/release-notes/mobile-v1.2.3.md when that file is
+# in the tag. Bump "version" and "android.versionCode" in mobile/app.json
+# first; an APK with an old versionCode will not install over the last one.
+#
+# Run by hand with no tag to build the chosen branch and keep the APK as a
+# workflow artifact, or with a tag to build and publish that tag.
+#
+# Signing uses the upload key every earlier APK was signed with, held in four
+# repository secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. A different key would make the
+# new APK refuse to install over the old one, so the build checks the
+# certificate before it publishes.
+
+name: Android release
+
+on:
+  push:
+    tags: ['mobile-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish, for example mobile-v0.2.0. Leave empty to only build this branch.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.event_name == 'push' && github.ref_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  # SHA-256 of the release certificate, as apksigner prints it.
+  CERT_SHA256: 0f8358f9a0487f631d342888874735c05b674453a8d24b9ef6f6d468161eb406
+
+jobs:
+  apk:
+    name: APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Version
+        id: version
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$RELEASE_TAG" ] && [ "mobile-v$version" != "$RELEASE_TAG" ]; then
+            echo "tag $RELEASE_TAG, but mobile/app.json says $version" >&2
+            exit 1
+          fi
+
+      - name: Install
+        run: npm ci
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Build the signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "the ANDROID_KEYSTORE_BASE64 secret is not set" >&2
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/conn-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          # Prebuild writes a project that signs release builds with the debug
+          # key. These properties make Gradle sign with ours instead, without
+          # patching the generated build.gradle.
+          cd android
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          rm -f "$keystore"
+
+      - name: Check the signature
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          apk="$GITHUB_WORKSPACE/release/conn-mobile-${{ steps.version.outputs.version }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          if [ "$got" != "$CERT_SHA256" ]; then
+            echo "signed with $got, expected $CERT_SHA256" >&2
+            exit 1
+          fi
+          (cd "$GITHUB_WORKSPACE/release" && sha256sum conn-mobile-*.apk > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conn-mobile-apk
+          path: release/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+      - name: Publish the release
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          title="Conn mobile ${{ steps.version.outputs.version }} (Android)"
+          notes=".github/release-notes/$RELEASE_TAG.md"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+            gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          elif [ -f "$notes" ]; then
+            gh release create "$RELEASE_TAG" release/* --verify-tag --latest=false \
+              --title "$title" --notes-file "$notes"
+          else
+            gh release create "$RELEASE_TAG" release/* --verify-tag --latest=false \
+              --title "$title" --generate-notes
+          fi
