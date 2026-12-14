@@ -431,6 +431,9 @@ function ChatBody({ model }: { model: ChatModel }) {
           <CChip label={`Model ${modelName}`} onPress={model.models.length > 1 ? () => { haptic.pick(); setModelAt((i) => i + 1); } : undefined}>
             <Text style={styles.cchipText}>{modelName}</Text>
           </CChip>
+          {/* Pushes Send to the right edge. Press wraps its child, so a
+              margin on the button itself never reaches the row. */}
+          <View style={styles.cgap} />
           <Press
             onPress={send}
             disabled={view.running ? !model.canStop : !view.canSend}
@@ -632,7 +635,8 @@ const styles = themed(() => StyleSheet.create({
     gap: 5,
   },
   cchipText: { color: zinc.fg2, fontSize: 12.5, fontWeight: '500' },
-  send: { marginLeft: 'auto', width: 38, height: 38, borderRadius: 99, backgroundColor: zinc.fg, alignItems: 'center', justifyContent: 'center' },
+  cgap: { flex: 1 },
+  send: { width: 38, height: 38, borderRadius: 99, backgroundColor: zinc.fg, alignItems: 'center', justifyContent: 'center' },
   stop: { backgroundColor: zinc.failed },
   sendOff: { opacity: 0.35 },
   menu: {
