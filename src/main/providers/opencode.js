@@ -62,8 +62,13 @@ function priceList() {
 // OpenCode names every model after its provider, as in "opencode/Big Pickle"
 // or, on 1.x, "OpenCode Zen/Big Pickle". Under an OpenCode heading its own
 // models need no prefix; another provider's keeps it, since the same model
-// can come from two.
-const ownName = (m) => (m.value.startsWith('opencode/') ? m.displayName.replace(/^[^/]*\//, '') : m.displayName);
+// can come from two. OpenRouter's say so in its own spelling, and some of
+// its names carry a doubled space ("Gemma 4 26B A4B  (free)").
+function ownName(m) {
+  if (m.value.startsWith('opencode/')) return m.displayName.replace(/^[^/]*\//, '');
+  if (m.value.startsWith('openrouter/')) return m.displayName.replace(/^openrouter\//i, 'OpenRouter/').replace(/\s+/g, ' ');
+  return m.displayName;
+}
 
 /* Whether this machine holds an OpenCode Zen (or Go) account. OpenCode lists
    every Zen model signed in or not, so the list alone cannot say which of
@@ -85,15 +90,24 @@ async function extras(bin) {
    before anyone has chosen: a free one, one from a provider the person
    connected themselves (OpenCode lists another provider's models only once
    it holds that provider's key), and a paid Zen one when there is a Zen
-   account to pay for it. */
-const NAMED_FREE = /(-free|\/big-pickle)$/i;
+   account to pay for it. OpenRouter is the exception among providers: with
+   a key it lists some 400 models, most of them paid, and the free ones (an
+   id ending in :free) are what people add a key for, so only those show
+   until the person picks more. Its Free Models Router, which hands each
+   request to one of those, counts as free too. */
+const NAMED_FREE = /(-free|:free|\/big-pickle)$|^openrouter\/openrouter\/free$/i;
 function annotate(models, snapshot) {
   const byId = priceList();
-  return models.map((m) => {
+  const rows = models.map((m) => {
     const cost = byId.get(m.value);
     const free = cost ? !(cost.input > 0) && !(cost.output > 0) : NAMED_FREE.test(m.value);
-    return { ...m, displayName: ownName(m), free, open: free || !m.value.startsWith('opencode/') || !!snapshot?.zen };
+    const paidOpen = m.value.startsWith('opencode/') ? !!snapshot?.zen : !m.value.startsWith('openrouter/');
+    return { ...m, displayName: ownName(m), free, open: free || paidOpen };
   });
+  // OpenRouter's paid models go last, so in Settings its free ones are not
+  // lost among hundreds of names in the alphabet.
+  const last = (m) => !m.open && m.value.startsWith('openrouter/');
+  return [...rows.filter((m) => !last(m)), ...rows.filter(last)];
 }
 
 const spec = {
@@ -109,8 +123,10 @@ const spec = {
   updatesProbe: (bin) => probeVersion(bin),
 };
 
-function create({ cacheDir, settings }) {
+function create({ cacheDir, settings, openrouterEnv }) {
   locate.prefer(settings?.get?.('opencode')?.binary);
+  // The OpenRouter key from Settings, read fresh for each probe and session.
+  if (openrouterEnv) spec.env = openrouterEnv;
   const driver = new AcpDriver({ spec, cacheDir });
   return {
     id: 'opencode',

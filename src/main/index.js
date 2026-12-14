@@ -27,6 +27,7 @@ const { AppServer } = require('./codex-rpc');
 const { AcpRpc } = require('./providers/acp-rpc');
 const { Settings } = require('./settings');
 const { createVault, registerVaultIpc } = require('./vault');
+const { createOpenRouter, registerOpenRouterIpc } = require('./openrouter');
 const { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED: GITHUB_DENIED } = require('./github-app');
 const githubTool = require('../shared/github-tool');
 const { createGmailApp, registerGmailIpc, DENIED: GMAIL_DENIED } = require('./gmail-app');
@@ -162,6 +163,9 @@ const sessions = new Map();
 const board = createBoard({ claudeBin: () => claudeBinary() });
 let bridge = null;
 let registry = null;
+// Set once the vault opens, in registerIpc. OpenCode asks for the key at each
+// probe and session, the first of which waits for the shell anyway.
+let openrouter = null;
 const rowOf = (p) => registry?.get(p) || registry?.get('claude');
 const cat = () => rowOf(provider)?.catalog;
 const claudeCatalog = () => rowOf(provider)?.catalogKind === 'claude';
@@ -1210,6 +1214,20 @@ function recheckAgents({ force = false } = {}) {
     })().finally(() => { recheckInflight = null; });
   }
   return recheckInflight;
+}
+
+/* One driver listed again on purpose, such as OpenCode once an OpenRouter
+   key is saved or removed, pushed the way recheckAgents pushes. */
+async function reprobe(id) {
+  const driver = driverFor(id);
+  if (!driver) return null;
+  await driver.refresh();
+  const payload = {
+    ...(activeDriver()?.current({ refresh: false }) || {}),
+    provider, providers: providerStates(), models: allModels(), current: settleModel(),
+  };
+  send('agent:driver', payload);
+  return payload;
 }
 
 async function applyProvider(next) {
@@ -4011,6 +4029,8 @@ function registerIpc() {
   const contents = () => win?.webContents;
   const rendererUrl = pathToFileURL(RENDERER_FILE).href;
   registerVaultIpc(ipcMain, vault, contents, rendererUrl);
+  openrouter = createOpenRouter({ vault });
+  registerOpenRouterIpc(ipcMain, openrouter, contents, rendererUrl, () => reprobe('opencode'));
   const oauth = marketplaceOAuth.load(app.isPackaged ? process.resourcesPath : undefined);
   github = createGitHubApp({
     file: path.join(app.getPath('userData'), 'apps', 'github.json'),
@@ -5216,7 +5236,7 @@ app.whenReady().then(async () => {
   // see the directories and the credentials the user's own shell sees.
   // Finding claude reads this, so the model probe runs after it lands rather
   // than against the launcher's stunted PATH.
-  registry = createRegistry({ cacheDir: app.getPath('userData'), settings });
+  registry = createRegistry({ cacheDir: app.getPath('userData'), settings, openrouterEnv: () => openrouter?.env() || {} });
   for (const row of registry.all()) chosenModels[row.id] = settings.get('agent')[row.modelKey] || null;
   if (chosenModels.claude === 'default') chosenModels.claude = null;
   shellEnv.ready().then(() => applyBinaries()).catch(() => {});

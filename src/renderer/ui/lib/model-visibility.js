@@ -51,7 +51,7 @@ export const VISIBILITY = {
         seen: all.map((r) => r.id),
       } };
     },
-    note: 'Until you change this, free models and the ones your OpenCode accounts pay for are shown. Models OpenCode adds later are shown by the same rule until you hide them.',
+    note: 'Until you change this, free models and the ones your OpenCode accounts pay for are shown, but of OpenRouter\'s only the free ones. Models OpenCode adds later are shown by the same rule until you hide them.',
     reset: { label: 'Default', patch: { opencode: { shown: null, seen: null } } },
   },
 };

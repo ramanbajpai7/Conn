@@ -615,6 +615,12 @@ contextBridge.exposeInMainWorld('conn', {
     save: (entry) => ipcRenderer.invoke('vault:save', entry),
     remove: (id) => ipcRenderer.invoke('vault:remove', id),
   },
+  // Saves and removes resolve once OpenCode has listed its models again.
+  openrouter: {
+    status: () => ipcRenderer.invoke('openrouter:status'),
+    save: (key) => ipcRenderer.invoke('openrouter:save', key),
+    remove: () => ipcRenderer.invoke('openrouter:remove'),
+  },
   settings: {
     snapshot: () => ipcRenderer.sendSync('settings:sync'),
     get: () => ipcRenderer.invoke('settings:get'),
