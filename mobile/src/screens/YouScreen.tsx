@@ -46,7 +46,7 @@ export function YouScreen() {
 
   return (
     <Screen>
-      <Head key="head" title="You" sub={<Sub>This phone and the computer it drives</Sub>}>
+      <Head key="head" bar={false} title="You" sub={<Sub>This phone and the computer it drives</Sub>}>
         <Press onPress={() => go.you(false)} accessibilityRole="button" accessibilityLabel="Close" scale={0.94} style={styles.close}>
           <Icon name="close" size={18} />
         </Press>

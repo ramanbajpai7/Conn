@@ -86,34 +86,24 @@ export function HomeScreen() {
   const mateOf = (id?: string) => (id ? mates.find((t) => t.id === id) : undefined);
   const guide = useMemo(() => mates[0], [mates]);
 
-  const status = link.phase === 'online'
-    ? link.computer
-    : link.phase === 'reconnecting'
-      ? 'Reconnecting…'
-      : link.phase === 'offline'
-        ? 'Offline'
-        : 'Connecting…';
-  const tone = link.phase === 'online' ? 'working' : link.phase === 'offline' ? 'failed' : 'needs';
+  const hour = new Date(now).getHours();
+  const greeting = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const busy = home.working.length;
 
   return (
     <Screen>
       <Head
         key="head"
-        title="Home"
-        sub={(
-          <>
-            <Dot tone={tone} pulse={link.phase !== 'online' && link.phase !== 'offline'} />
-            <Sub>
-              {status}
-              {home.loading ? '' : ` · ${open ? `${open} need${open === 1 ? 's' : ''} you` : 'All clear'}`}
-            </Sub>
-          </>
+        title={greeting}
+        sub={home.loading ? <Sub>Catching up with your computer…</Sub> : (
+          <Sub>
+            {open > 0
+              ? <Text style={styles.needsText}>{`${open} need${open === 1 ? 's' : ''} you`}</Text>
+              : link.phase === 'online' ? 'All clear' : 'Showing what was last known'}
+            {busy > 0 ? ` · ${busy} working` : ''}
+          </Sub>
         )}
-      >
-        <Press onPress={() => go.you(true)} accessibilityRole="button" accessibilityLabel="You" scale={0.94}>
-          <RoundIcon name="you" />
-        </Press>
-      </Head>
+      />
 
       <View key="needs">
         <Label count={home.loading ? undefined : open}>Needs you</Label>
@@ -194,6 +184,7 @@ export function HomeScreen() {
 }
 
 const styles = themed(() => StyleSheet.create({
+  needsText: { color: zinc.needs, fontWeight: '600' },
   skel: { marginBottom: 10 },
   strip: { marginHorizontal: -16 },
   stripRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16 },

@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Breathe, Pop, Press, Rise, Spinner, stagger, useOpen } from '../motion';
+import { useLink } from '../model';
+import { go } from '../nav';
 import { alpha, themed, type as typeRamp, zinc } from '../theme/zinc';
+import { Icon, RoundIcon } from './icons';
 
 /* The prototype's parts: section labels, grouped rows, cards, buttons,
    chips, dots and pills, and the bottom sheet. */
@@ -35,16 +38,60 @@ export function Screen({ children, top = 4, bottom = 120, inset = true }: { chil
   );
 }
 
-export function Head({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+// The computer this phone drives and how the link to it is, as a chip at
+// the top of every tab. Opens the You screen.
+function LinkChip() {
+  const link = useLink();
+  const text = link.phase === 'online'
+    ? link.computer
+    : link.phase === 'reconnecting'
+      ? 'Reconnecting…'
+      : link.phase === 'offline'
+        ? 'Offline'
+        : 'Connecting…';
+  const tone = link.phase === 'online' ? 'working' : link.phase === 'offline' ? 'failed' : 'needs';
+  return (
+    <Press onPress={() => go.you(true)} accessibilityRole="button" accessibilityLabel={`${text}. Open settings`} style={styles.linkChip} scale={0.96}>
+      <Dot tone={tone} pulse={link.phase !== 'online' && link.phase !== 'offline'} />
+      <Text style={styles.linkText} numberOfLines={1}>
+        {text}
+      </Text>
+      <Icon name="chevron" size={13} color={zinc.fg3} />
+    </Press>
+  );
+}
+
+// A tab's header: the computer chip and the tab's actions on one line, the
+// title and what is going on under it. `bar={false}` (the You screen) keeps
+// only the title with its own action beside it.
+export function Head({ title, sub, children, bar = true }: { title: string; sub?: ReactNode; children?: ReactNode; bar?: boolean }) {
+  if (!bar) {
+    return (
+      <View style={styles.headPlain}>
+        <View style={styles.grow}>
+          <Text style={typeRamp.h1} accessibilityRole="header">
+            {title}
+          </Text>
+          {sub ? <View style={styles.sub}>{sub}</View> : null}
+        </View>
+        {children}
+      </View>
+    );
+  }
   return (
     <View style={styles.head}>
-      <View style={styles.grow}>
-        <Text style={typeRamp.h1} accessibilityRole="header">
-          {title}
-        </Text>
-        {sub ? <View style={styles.sub}>{sub}</View> : null}
+      <View style={styles.headBar}>
+        <LinkChip />
+        <View style={styles.grow} />
+        {children}
+        <Press onPress={() => go.you(true)} accessibilityRole="button" accessibilityLabel="You" scale={0.94}>
+          <RoundIcon name="you" />
+        </Press>
       </View>
-      {children}
+      <Text style={styles.headTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      {sub ? <View style={styles.sub}>{sub}</View> : null}
     </View>
   );
 }
@@ -274,7 +321,24 @@ export const ui = themed(() => StyleSheet.create({
 
 const styles = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: zinc.ground },
-  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingTop: 8, paddingHorizontal: 4, paddingBottom: 4 },
+  head: { paddingTop: 6, paddingHorizontal: 4, paddingBottom: 2 },
+  headPlain: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingTop: 8, paddingHorizontal: 4, paddingBottom: 4 },
+  headBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: -4, marginBottom: 18 },
+  headTitle: { fontSize: 32, lineHeight: 38, fontWeight: '700', color: zinc.fg, letterSpacing: -0.8 },
+  linkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 38,
+    maxWidth: 220,
+    paddingLeft: 13,
+    paddingRight: 10,
+    borderRadius: 99,
+    backgroundColor: zinc.sheet,
+    borderWidth: 1,
+    borderColor: zinc.line,
+  },
+  linkText: { flexShrink: 1, fontSize: 13.5, fontWeight: '600', color: zinc.fg },
   grow: { flex: 1, minWidth: 0 },
   sub: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   subText: { color: zinc.fg2, fontSize: 13.5 },
