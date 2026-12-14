@@ -11,9 +11,10 @@
 # Run by hand with no tag to build the chosen branch and keep the APK as a
 # workflow artifact, or with a tag to build and publish that tag.
 #
-# Signing uses the upload key every earlier APK was signed with, held in four
-# repository secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
-# ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. A different key would make the
+# Signing uses the upload key every earlier APK was signed with, held in three
+# repository secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and
+# ANDROID_KEY_PASSWORD. The key's alias is "conn"; it is not a secret, and as
+# one it made GitHub print every "conn" in the log as ***. A different key would make the
 # new APK refuse to install over the old one, so the build checks the
 # certificate before it publishes.
 
@@ -86,7 +87,7 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_ALIAS: conn
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail

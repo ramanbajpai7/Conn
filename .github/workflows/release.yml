@@ -101,6 +101,25 @@ jobs:
         shell: bash
         run: ${{ matrix.build }}
 
+      # A Windows installer without these starts and then has no terminal,
+      # no image handling or no local search, so stop before it is published.
+      - name: The Windows build carries its native modules
+        if: matrix.name == 'Windows'
+        shell: bash
+        run: |
+          cd dist/win-unpacked/resources/app.asar.unpacked/node_modules
+          missing=0
+          for f in \
+            node-pty/prebuilds/win32-x64/pty.node \
+            node-pty/prebuilds/win32-x64/conpty.node \
+            node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe \
+            onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node
+          do
+            [ -f "$f" ] || { echo "missing: $f" >&2; missing=1; }
+          done
+          ls @img/sharp-win32-x64/lib/sharp-win32-x64*.node || { echo "missing: sharp's win32 addon" >&2; missing=1; }
+          exit $missing
+
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.name }}
