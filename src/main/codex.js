@@ -154,11 +154,14 @@ class CodexSession extends EventEmitter {
   // Tests shorten it; see scripts/handoff-inject-repro.mjs.
   static injectMs = INJECT_MS;
 
-  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions, pane, guard }) {
+  constructor({ cwd, resume, model, mode, effort, bridgeEnv, previews, shared, server, instructions, pane, guard, cwdOf }) {
     super();
     // How a server is made, which a plain-node check swaps for a fake one.
     this.server = server || ((o) => new AppServer(o));
     this.cwd = cwd;
+    // Where a resumed thread runs, when that is not `cwd`: see runsIn in
+    // codex-history.js.
+    this.cwdOf = cwdOf || null;
     this.resume = resume || null;
     this.model = model || null;
     this.effort = effort || null;
@@ -210,6 +213,7 @@ class CodexSession extends EventEmitter {
     if (!bin) throw new Error('No codex on your PATH. Install the Codex CLI, then open a new chat.');
     this.emit('stderr', `using codex binary at ${bin}\n`);
     this.bin = bin;
+    if (this.resume && this.cwdOf) this.cwd = await this.cwdOf(this.resume, this.cwd).catch(() => this.cwd);
     await this.#boot(this.resume);
     this.emit('ready', { sessionId: this.sessionId, model: this.model, mode: this.mode });
     return this;
