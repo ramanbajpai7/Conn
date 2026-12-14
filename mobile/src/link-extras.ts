@@ -1,5 +1,5 @@
 import type { SessionId } from './chat';
-import { loadConversations, onLink, onTeam, peekTeam, preferStart, request } from './conn-live';
+import { loadConversations, localChat, onLink, onTeam, peekTeam, preferStart, request } from './conn-live';
 import { EMPTY_EXTRAS, installExtrasSource, type Extras, type ExtrasSource, type ProjectFacts } from './extras';
 import type { DoneRow, Need, NeedOption, Routine, Teammate, WorkingRow } from './model';
 
@@ -26,8 +26,10 @@ function rows(value: unknown): Rec[] {
   return Array.isArray(value) ? value.filter(isRec) : [];
 }
 
-function chatOf(value: unknown): SessionId | undefined {
-  return typeof value === 'string' && value !== '' ? (value as SessionId) : undefined;
+// The chat a row is about, by the name this phone keeps for it.
+function chatOf(row: Rec, provider = ''): SessionId | undefined {
+  const chat = str(row.chat);
+  return chat === '' ? undefined : localChat(chat, str(row.session), str(row.provider) || provider);
 }
 
 // What a card needs to be answered, beside what the screens draw.
@@ -50,7 +52,7 @@ function teammateOf(row: Rec): Teammate | null {
   const id = str(row.id);
   if (id === '') return null;
   const state = row.state === 'working' || row.state === 'needs' || row.state === 'failed' ? row.state : 'idle';
-  const chat = chatOf(row.chat);
+  const chat = chatOf(row);
   return {
     id,
     name: str(row.name) || 'Teammate',
@@ -68,7 +70,7 @@ function teammateOf(row: Rec): Teammate | null {
   };
 }
 
-function needOf(row: Rec): Need | null {
+function needOf(row: Rec, provider: string): Need | null {
   const id = str(row.id);
   // A permission is answered through its chat (conn-live puts the card
   // there), so it is not listed twice.
@@ -83,7 +85,7 @@ function needOf(row: Rec): Need | null {
   return {
     id,
     kind,
-    chat: (chatOf(row.chat) ?? '') as SessionId,
+    chat: (chatOf(row, provider) ?? '') as SessionId,
     title: str(row.title),
     at: num(row.at),
     origin: 'extras',
@@ -121,7 +123,7 @@ function build(): Extras {
   const needs: Need[] = [];
   const open = new Set<string>();
   for (const row of rows(team.needs)) {
-    const need = needOf(row);
+    const need = needOf(row, teammates.find((t) => t.id === str(row.teammate))?.provider ?? '');
     if (!need) continue;
     open.add(need.id);
     nextTickets.set(need.id, {
@@ -134,7 +136,7 @@ function build(): Extras {
   tickets = nextTickets;
   const working: WorkingRow[] = rows(team.working).map((row, i) => ({
     key: str(row.chat) || `w${i}`,
-    chat: chatOf(row.chat) ?? null,
+    chat: chatOf(row) ?? null,
     provider: str(row.provider) || 'claude',
     title: str(row.title) || 'Chat',
     step: str(row.step) || 'Working',
@@ -146,7 +148,7 @@ function build(): Extras {
     const line = str(row.line);
     return {
       key: `d:${str(row.chat) || i}`,
-      chat: chatOf(row.chat) ?? null,
+      chat: chatOf(row, mate?.provider) ?? null,
       provider: mate?.provider ?? (str(row.chat).startsWith('h:') ? str(row.chat).split(':')[1] : 'claude'),
       title: str(row.title) || 'Chat',
       line: row.failed === true ? `Failed · ${line}` : line,
@@ -180,9 +182,16 @@ function refresh(): void {
   for (const cb of listeners) cb();
 }
 
+let modelsAt = 0;
+
+// Asked once per connection, and again (not more than every ten seconds)
+// while the computer has no list yet: it learns an agent's models from the
+// agent's first session.
 async function askModels(): Promise<void> {
-  if (modelsAsked) return;
+  const empty = Object.keys(models).length === 0;
+  if (modelsAsked && !(empty && Date.now() - modelsAt > 10_000)) return;
   modelsAsked = true;
+  modelsAt = Date.now();
   const ack = await request('models');
   if (ack.ok !== true) {
     modelsAsked = false;

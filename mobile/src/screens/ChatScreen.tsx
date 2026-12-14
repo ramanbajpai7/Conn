@@ -79,8 +79,10 @@ function summary(steps: readonly Step[]): string {
   if (reads) parts.push(`read ${reads} file${reads === 1 ? '' : 's'}`);
   if (edits) parts.push(`edited ${edits}`);
   if (runs) parts.push(`ran ${runs} command${runs === 1 ? '' : 's'}`);
-  if (parts.length === 0) return steps[steps.length - 1]?.detail ?? '';
-  return parts.join(', ');
+  const failed = steps.filter((s) => s.state === 'failed').length;
+  if (parts.length === 0) parts.push(steps[steps.length - 1]?.detail ?? '');
+  if (failed) parts.push(`${failed} failed`);
+  return parts.filter(Boolean).join(', ');
 }
 
 // One row for a run of tool calls. Counting up with a spinner while the turn
@@ -91,7 +93,7 @@ function StepsRow({ steps, live, onOpen }: { steps: readonly Step[]; live: boole
   const n = steps.length;
   return (
     <Press onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${n} steps`} style={styles.steps}>
-      {running ? <Spinner size={13} /> : <Check size={14} draw={false} />}
+      {running ? <Spinner size={13} /> : steps.some((s) => s.state === 'failed') ? <Icon name="close" size={14} color={zinc.failed} /> : <Check size={14} draw={false} />}
       <Pop token={n}>
         <Text style={styles.stepsCount}>{`${n} step${n === 1 ? '' : 's'}`}</Text>
       </Pop>
@@ -127,7 +129,8 @@ const VERDICT_SAY: Record<PermVerdict, string> = { allow: 'Allowed', always: 'Al
 // lock, then the card says what was decided.
 function PermCard({ item, session, who, tint }: { item: PermItem; session: ChatModel['view']['id']; who: string; tint: string }) {
   const [busy, setBusy] = useState<PermVerdict | null>(null);
-  const command = typeof item.input.command === 'string' ? item.input.command : typeof item.input.file_path === 'string' ? item.input.file_path : '';
+  const command = typeof item.input.command === 'string' ? item.input.command : '';
+  const file = typeof item.input.file_path === 'string' ? item.input.file_path : typeof item.input.path === 'string' ? item.input.path : '';
   async function act(verdict: PermVerdict): Promise<void> {
     if (busy || item.decided) return;
     haptic.tap();
@@ -153,7 +156,7 @@ function PermCard({ item, session, who, tint }: { item: PermItem; session: ChatM
   return (
     <View style={[styles.pcard, { borderColor: settled ? zinc.line : mix(zinc.needs, zinc.line, 0.4) }]}>
       <View style={styles.whoRow}>
-        <Text style={styles.kind}>{item.askedBy ?? who} wants to {command ? 'run a command' : 'use a tool'}</Text>
+        <Text style={styles.kind}>{item.askedBy ?? who} wants to {command ? 'run a command' : file ? 'change a file' : 'use a tool'}</Text>
       </View>
       <Text style={styles.q}>{item.title}</Text>
       {item.reason ? <Text style={styles.reason}>{item.reason}</Text> : null}
@@ -161,6 +164,12 @@ function PermCard({ item, session, who, tint }: { item: PermItem; session: ChatM
         <View style={styles.cmd}>
           <Text style={styles.cmdText} numberOfLines={2}>
             $ {command}
+          </Text>
+        </View>
+      ) : file ? (
+        <View style={styles.cmd}>
+          <Text style={styles.cmdText} numberOfLines={2}>
+            {file}
           </Text>
         </View>
       ) : null}
@@ -208,6 +217,11 @@ function StepsSheet({ steps, title, onClose }: { steps: readonly Step[] | null; 
                   </Text>
                 ))}
               </View>
+            ) : null}
+            {step.output && (step.state === 'failed' || !step.diff) ? (
+              <Text style={[styles.stepDetail, step.state === 'failed' && { color: zinc.failed }]} numberOfLines={8} selectable>
+                {step.output.trim()}
+              </Text>
             ) : null}
           </View>
         </View>

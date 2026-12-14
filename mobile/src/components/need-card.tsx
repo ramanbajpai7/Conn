@@ -57,7 +57,7 @@ function kindText(need: Need): string {
     case 'question':
       return 'asks';
     case 'permission':
-      return need.command ? 'wants to run' : 'wants to';
+      return need.command ? 'wants to run' : 'asks permission';
     case 'routine':
       return need.routineState === 'waiting' ? 'routine is waiting' : 'routine failed';
     default: {
@@ -151,7 +151,7 @@ export function NeedCard({ need, teammate, gone, now, index, onOpen, onLeft }: {
             <Text style={styles.when}>{ago(need.at, now)}</Text>
           </View>
           <Text style={styles.ask}>{need.title}</Text>
-          {need.text && need.kind !== 'permission' ? <Text style={styles.text}>{need.text}</Text> : null}
+          {need.text ? <Text style={styles.text}>{need.text}</Text> : null}
           {!teammate && need.chatTitle ? <Text style={styles.where} numberOfLines={1}>in {need.chatTitle}</Text> : null}
           {need.command ? (
             <View style={styles.cmd}>

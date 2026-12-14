@@ -97,10 +97,8 @@ export function YouScreen() {
       </View>
 
       <View key="notify">
-        <Label>Notifications</Label>
+        <Label>Feedback</Label>
         <Rows>
-          <Toggle label="When a teammate needs you" pref="notifyNeeds" />
-          <Toggle label="When a turn finishes" pref="notifyDone" />
           <Toggle label="Haptics" note="A tap when you answer or send" pref="haptics" />
         </Rows>
       </View>

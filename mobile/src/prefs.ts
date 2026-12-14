@@ -6,12 +6,10 @@ import * as Haptics from 'expo-haptics';
 // lives in theme/zinc.ts beside the palette it picks.
 export type Prefs = {
   readonly haptics: boolean;
-  readonly notifyNeeds: boolean;
-  readonly notifyDone: boolean;
 };
 
 const KEY = 'conn.prefs';
-const DEFAULTS: Prefs = { haptics: true, notifyNeeds: true, notifyDone: false };
+const DEFAULTS: Prefs = { haptics: true };
 
 let prefs: Prefs = DEFAULTS;
 const listeners = new Set<() => void>();

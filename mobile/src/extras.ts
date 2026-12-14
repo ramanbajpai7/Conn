@@ -2,17 +2,14 @@ import { useSyncExternalStore } from 'react';
 import type { SessionId } from './chat';
 import type { DoneRow, Need, Routine, Teammate, WorkingRow } from './model';
 
-/* The one seam for what the computer does not send the phone yet:
-   teammates, question cards outside an open chat, routines, a folder's
-   branch and changes, the mode and model lists, the computer's name.
+/* What the computer's team view adds to the link's chats: teammates,
+   question cards outside an open chat, routines, a folder's branch and
+   changes, the mode and model lists.
 
-   Everything the link already carries (folders, chats, working and waiting
-   state, permission cards, transcripts, sending) comes from the chat store
-   and never through here. Until the desktop sends the rest, the installed
-   source is EMPTY_SOURCE and the screens show their finished empty states.
-   The next pass installs a source fed by the link; the dev-only fixtures
-   (src/fixtures.ts, ?fixtures=1 on web) install the prototype's sample
-   data. */
+   Folders, chats, transcripts, permission cards and sending come from the
+   chat store and never through here. The installed source is the link's
+   (src/link-extras.ts); the dev-only fixtures (src/fixtures.ts,
+   ?fixtures=1 on web) install the prototype's sample data instead. */
 
 export type ProjectFacts = {
   readonly branch?: string;

@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { withAnswers, type Question, type Reply } from '../../src/shared/ask-answers.js';
 import { MAX_PHOTOS } from '../../src/shared/phone-wire.js';
+import { splitAnswer } from '../../src/shared/action-tool.js';
 import { attachLive, decidePerm, refreshChats, requestTranscript, routeNewChat, routeTeammateChat, sendTurn } from './conn-live';
 import { takePhotos, type Photo, type PhotoSource } from './photos';
 import { MarkdownText } from './markdown-text';
@@ -712,7 +713,8 @@ function upsertItem(state: ChatState, session: SessionId, item: LiveItem, now: n
 }
 
 // A prompt typed on the computer into a chat this phone is following.
-function addPrompt(state: ChatState, session: SessionId, id: string, text: string, now: number): ChatState {
+function addPrompt(state: ChatState, session: SessionId, id: string, raw: string, now: number): ChatState {
+  const text = plainAnswer(raw);
   if (text.trim() === '') return state;
   const ready = ensureSession(state, session, now);
   const items = ready.itemsBySession[session];
@@ -788,7 +790,15 @@ function visibleText(raw: string): string {
     return '';
   }
   if (/^(Caveat|\[Request interrupted)/.test(flat)) return '';
-  return kept;
+  return plainAnswer(kept);
+}
+
+// An answer to a teammate's card reaches the chat wrapped for the agent.
+// The person sees what they answered.
+function plainAnswer(text: string): string {
+  const split = splitAnswer(text) as { answer: { title: string } | null; text: string; rest: string };
+  if (!split.answer) return text;
+  return [split.text, split.rest].filter((part) => part.trim() !== '').join('\n\n');
 }
 
 function blocksOf(message: Record<string, unknown>): Record<string, unknown>[] {

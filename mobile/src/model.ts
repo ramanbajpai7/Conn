@@ -132,6 +132,8 @@ export type DoneRow = {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function ago(at: number, now: number): string {
+  // No time to tell (a teammate that has not said anything yet).
+  if (at <= 0) return '';
   const d = now - at;
   if (d < 60_000) return 'now';
   if (d < 3_600_000) return `${Math.floor(d / 60_000)} min`;
@@ -263,7 +265,8 @@ function changesOf(tools: readonly ToolLike[]): ChangedFiles | null {
   let added = 0;
   let removed = 0;
   for (const tool of tools) {
-    if (!['Edit', 'MultiEdit', 'Write'].includes(tool.name) || tool.state === 'output-error') continue;
+    // Only edits that happened: one waiting on a permission has changed nothing.
+    if (!['Edit', 'MultiEdit', 'Write'].includes(tool.name) || tool.state !== 'output-available') continue;
     const file = str(tool.input.file_path);
     if (!file) continue;
     const name = file.split('/').pop() ?? file;
@@ -329,7 +332,8 @@ export function blocksOf(rows: readonly TranscriptRow[], running: boolean): Bloc
       closeTurn();
       continue;
     }
-    flush(false);
+    // Steps stopped at a card that is still open are still under way.
+    flush(running && item.kind === 'perm' && !item.decided);
     if (item.kind === 'user') closeTurn();
     if (item.kind === 'perm') {
       closeTurn();
@@ -483,12 +487,13 @@ function linkNeeds(state: ChatState, extras: Extras): Need[] {
         });
         continue;
       }
-      const command = str(perm.input.command) || str(perm.input.file_path) || undefined;
+      const command = str(perm.input.command) || undefined;
+      const file = str(perm.input.file_path) || str(perm.input.path) || str(perm.input.notebook_path);
       needs.push({
         ...base,
         kind: 'permission',
         title: perm.title,
-        ...(perm.reason ? { text: perm.reason } : {}),
+        ...(perm.reason ? { text: perm.reason } : file && !command ? { text: shortPath(file) } : {}),
         ...(command ? { command } : {}),
       });
     }
@@ -715,7 +720,11 @@ function projectsOf(state: ChatState, extras: Extras): Project[] {
   }
   const projects: Project[] = [];
   for (const [dir, group] of groups) {
-    if (group.sessions.length === 0 && state.sessions.some((s) => s.home === dir && mates.has(s.id))) continue;
+    // A teammate's own folder (~/Conn/<name>) is not a project to chat in.
+    const own = extras.live
+      ? extras.teammates.some((t) => t.project === dir && dir.split(/[/\\]/).pop() === t.name)
+      : state.sessions.some((s) => s.home === dir && mates.has(s.id));
+    if (group.sessions.length === 0 && own) continue;
     const rows = group.sessions.map((session) => chatRow(state, session));
     const open = rows.filter((row) => row.state !== 'done').sort((a, b) => rank(a) - rank(b) || b.at - a.at);
     const done = rows.filter((row) => row.state === 'done').sort((a, b) => b.at - a.at);

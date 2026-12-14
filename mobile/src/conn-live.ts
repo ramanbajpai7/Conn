@@ -141,6 +141,7 @@ const convChats = new Map<SessionId, CatalogExtra>();
 // Permission cards this phone has heard of (by chat and id, with when), and
 // the ones it knows were decided.
 const knownPerms = new Map<string, number>();
+let strangerAt = 0;
 const decidedPerms = new Set<string>();
 let chatsWait: { readonly nonce: string } | null = null;
 const transcriptWait = new Map<string, SessionId>();
@@ -183,6 +184,8 @@ function forgetLink(): void {
     if (route.from === 'team') routes.delete(key);
   }
   convChats.clear();
+  foreign.clear();
+  permWire.clear();
   knownPerms.clear();
   decidedPerms.clear();
   team = null;
@@ -298,6 +301,31 @@ function str(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+// The computer names one chat several ways: by the key of the phone that
+// started it (for as long as the computer runs), or h:<provider>:<session>
+// once another window holds it. This phone keeps one name per chat: its own
+// key for a chat it started since it launched, the saved name otherwise.
+const foreign = new Map<string, SessionId>();
+// The name the computer used for a permission card's chat, to answer it by.
+const permWire = new Map<string, string>();
+
+export function localChat(chat: string, session?: string | null, provider?: string): SessionId {
+  if (routes.get(chat as SessionId)?.from === 'phone') return asSession(chat);
+  const listed = isListed(chat);
+  const sid = session || (listed ? chat.split(':').slice(2).join(':') : '');
+  if (sid === '') return foreign.get(chat) ?? asSession(chat);
+  let known: SessionId | null = null;
+  for (const [key, route] of routes) {
+    if (route.resume !== sid) continue;
+    if (route.from === 'phone' && !isListed(key)) return key;
+    known = known ?? key;
+  }
+  if (listed) return asSession(chat);
+  const name = foreign.get(chat) ?? known ?? phoneKey(provider || 'claude', sid);
+  foreign.set(chat, name);
+  return name;
+}
+
 function providerOfName(chat: string, fallback: string): string {
   const parts = chat.startsWith('h:') ? chat.split(':') : [];
   return parts.length >= 3 && parts[1] !== '' ? parts[1] : fallback || 'claude';
@@ -319,14 +347,14 @@ function teamChats(): CatalogExtra[] {
     if (chat === '' || session === '') return;
     const mateId = str(row.teammate);
     const mate = mateId ? mates.get(mateId) : undefined;
-    const id = asSession(chat);
+    const id = localChat(chat, session, str(row.provider) || str(mate?.provider));
     const known = out.get(id);
     const dir = str(row.project) || str(mate?.project) || known?.dir || '';
     out.set(id, {
       id,
       title: title || known?.title || str(mate?.name) || 'Chat',
       at: typeof row.at === 'number' && row.at > 0 ? row.at : known?.at ?? Date.now(),
-      provider: str(row.provider) || known?.provider || providerOfName(chat, str(mate?.provider)),
+      provider: str(row.provider) || known?.provider || providerOfName(id, str(mate?.provider)),
       resume: session,
       state: state === 'idle' ? known?.state ?? 'idle' : state,
       dir,
@@ -351,12 +379,10 @@ function emitCatalog(): void {
   const extra: CatalogExtra[] = [];
   for (const chat of teamChats()) {
     if (listed.has(chat.id)) continue;
-    // The same conversation, listed under its saved name.
-    if (!isListed(chat.id) && listed.has(phoneKey(chat.provider, chat.resume))) continue;
     const route = routes.get(chat.id);
-    if (!route || route.from === 'team' || route.resume === null) {
+    if (!route || route.from === 'team') {
       routes.set(chat.id, {
-        from: route?.from === 'phone' ? 'phone' : 'team',
+        from: 'team',
         project: chat.dir,
         provider: chat.provider,
         resume: chat.resume,
@@ -383,11 +409,13 @@ function syncPerms(): void {
     const chat = str(need.decide.chat);
     const id = str(need.decide.id);
     if (chat === '' || id === '') continue;
-    const key = `${chat}\0${id}`;
+    const local = localChat(chat, str(need.session));
+    const key = `${local}\0${id}`;
     open.add(key);
-    if (knownPerms.has(key) || !routes.has(asSession(chat))) continue;
+    permWire.set(key, chat);
+    if (knownPerms.has(key) || !routes.has(local)) continue;
     const command = str(need.command);
-    onPermission(asSession(chat), {
+    onPermission(local, {
       id,
       tool: str(need.tool) || 'tool',
       title: str(need.title),
@@ -425,11 +453,12 @@ export async function loadConversations(teammate: string): Promise<boolean> {
     const session = str(row.id);
     if (chat === '' || session === '') continue;
     const dir = str(row.project);
-    convChats.set(asSession(chat), {
-      id: asSession(chat),
+    const id = localChat(chat, session, str(row.provider));
+    convChats.set(id, {
+      id,
       title: str(row.title) || 'Chat',
       at: typeof row.at === 'number' ? row.at : Date.now(),
-      provider: str(row.provider) || providerOfName(chat, ''),
+      provider: str(row.provider) || providerOfName(id, ''),
       resume: session,
       state: row.state === 'working' || row.state === 'waiting' ? row.state : 'idle',
       dir,
@@ -851,12 +880,22 @@ function onPermission(session: SessionId, payload: Record<string, unknown>): voi
   emit({ type: 'upsert', session, item });
 }
 
-function onLive(frame: Record<string, unknown>): void {
+function onLive(frame: Record<string, unknown>, anyChat = false): void {
   if (typeof frame.channel !== 'string' || !isRecord(frame.payload)) return;
   const payload = frame.payload;
   const chat = typeof payload.chat === 'string' ? payload.chat : '';
   if (chat === '') return;
-  const session = asSession(chat);
+  const session = localChat(chat);
+  // A chat this phone has no row for yet (one just started on the
+  // computer): it comes with the next list, not as a nameless draft here.
+  if (!anyChat && !routes.has(session)) {
+    if (Date.now() - strangerAt > 3000) {
+      strangerAt = Date.now();
+      refreshChats();
+    }
+    return;
+  }
+  if (frame.channel === 'agent:permission' && typeof payload.id === 'string') permWire.set(`${session}\0${payload.id}`, chat);
   switch (frame.channel) {
     case 'agent:message':
       if (isRecord(payload.msg)) {
@@ -960,9 +999,10 @@ function onAck(frame: Record<string, unknown>): void {
   const chat = typeof frame.chat === 'string' ? frame.chat : '';
   const id = typeof frame.id === 'string' ? frame.id : '';
   if (chat === '' || id === '') return;
-  decides.delete(`${chat}\0${id}`);
-  decidedPerms.add(`${chat}\0${id}`);
-  if (typeof frame.error === 'string') note(asSession(chat), frame.error, { error: true });
+  const local = localChat(chat);
+  decides.delete(`${local}\0${id}`);
+  decidedPerms.add(`${local}\0${id}`);
+  if (typeof frame.error === 'string') note(local, frame.error, { error: true });
 }
 
 function listedChats(rows: unknown, dir: string, seen: Set<string>, own: Map<string, SessionId>): CatalogChat[] {
@@ -982,7 +1022,9 @@ function listedChats(rows: unknown, dir: string, seen: Set<string>, own: Map<str
     const at = typeof row.at === 'number' ? row.at : Date.now();
     const state = row.state === 'working' || row.state === 'waiting' ? row.state : 'idle';
     const pinAt = typeof row.pinAt === 'number' && row.pinAt > 0 ? row.pinAt : 0;
-    routes.set(id, { from: 'catalog', project: dir, provider: row.provider, resume: row.id, ...(teammate ? { teammate } : {}) });
+    if (routes.get(id)?.from !== 'phone') {
+      routes.set(id, { from: 'catalog', project: dir, provider: row.provider, resume: row.id, ...(teammate ? { teammate } : {}) });
+    }
     chats.push({ id, title, at, provider: row.provider, resume: row.id, state, pinAt, ...(teammate ? { teammate } : {}) });
   }
   return chats;
@@ -995,7 +1037,7 @@ function onProjects(frame: Record<string, unknown>): void {
   const seen = new Set<string>();
   const own = new Map<string, SessionId>();
   for (const [key, route] of routes) {
-    if (!isListed(key) && route.resume !== null) own.set(route.resume, key);
+    if (route.from === 'phone' && !isListed(key) && route.resume !== null) own.set(route.resume, key);
   }
   const folders: CatalogFolder[] = [];
   for (const folder of frame.folders) {
@@ -1173,7 +1215,7 @@ function openSocket(): void {
 }
 
 export function foldLiveMessage(payload: Record<string, unknown>): void {
-  onLive({ channel: 'agent:message', payload });
+  onLive({ channel: 'agent:message', payload }, true);
 }
 
 export function attachLive(next: (event: LiveEvent) => void): void {
@@ -1340,12 +1382,13 @@ export function decidePerm(session: SessionId, id: ItemId, choice: PermChoice): 
   if (!started) return Promise.resolve();
   if (tokenRejected(session)) return Promise.resolve();
   let frame: MeasuredFrame | null;
+  const wireChat = permWire.get(`${session}\0${id}`) ?? session;
   switch (choice.kind) {
     case 'verdict':
-      frame = encodeFrame({ op: 'decide', chat: session, id, decision: choice.verdict });
+      frame = encodeFrame({ op: 'decide', chat: wireChat, id, decision: choice.verdict });
       break;
     case 'answers':
-      frame = encodeFrame({ op: 'decide', chat: session, id, decision: 'allow', input: choice.input });
+      frame = encodeFrame({ op: 'decide', chat: wireChat, id, decision: 'allow', input: choice.input });
       break;
     default: {
       const _never: never = choice;
