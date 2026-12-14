@@ -33,6 +33,7 @@ function create({ cacheDir, settings }) {
       guard: opts.guard,
       shared: opts.shared,
       instructions: opts.instructions,
+      cwdOf: history.runsIn,
     }),
     has: () => !!driver.current({ refresh: false }).installed,
     install: 'npm install -g @openai/codex',

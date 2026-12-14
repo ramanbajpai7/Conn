@@ -14,6 +14,8 @@ const state = {
   active: null,
   // null when shut; { teammate } to edit one, { teammate: null } to make one.
   editor: null,
+  // The teammate the Delete dialog is asking about, from wherever it was asked.
+  parting: null,
   // The models every agent lists, for the "Claude · Opus 5.5" line a teammate
   // with no chats yet shows in the rail.
   models: [],
@@ -51,6 +53,11 @@ export function openEditor(teammate = null, { template = null } = {}) {
 
 export function closeEditor() {
   state.editor = null;
+  changed();
+}
+
+export function askRemoveTeammate(teammate = null) {
+  state.parting = teammate;
   changed();
 }
 

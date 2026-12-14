@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('conn', {
     outside: () => ipcRenderer.invoke('board:outside'),
     logs: (id) => ipcRenderer.invoke('board:logs', { id }),
     stop: (id) => ipcRenderer.invoke('board:stop', { id }),
+    remove: (id) => ipcRenderer.invoke('board:remove', { id }),
     // Another window's Board asked this one to open a chat.
     onOpen: on('board:open'),
   },
@@ -615,6 +616,12 @@ contextBridge.exposeInMainWorld('conn', {
     list: () => ipcRenderer.invoke('vault:list'),
     save: (entry) => ipcRenderer.invoke('vault:save', entry),
     remove: (id) => ipcRenderer.invoke('vault:remove', id),
+  },
+  // Saves and removes resolve once OpenCode has listed its models again.
+  openrouter: {
+    status: () => ipcRenderer.invoke('openrouter:status'),
+    save: (key) => ipcRenderer.invoke('openrouter:save', key),
+    remove: () => ipcRenderer.invoke('openrouter:remove'),
   },
   settings: {
     snapshot: () => ipcRenderer.sendSync('settings:sync'),

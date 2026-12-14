@@ -76,7 +76,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
-  getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
+  askRemoveTeammate, getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
 import { delegatedBy, getWorkVersion, subscribeWork } from './work-store.js';
 import { getActionsVersion, subscribeActions } from './actions-store.js';
@@ -497,6 +497,26 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
   );
 }
 
+/* The Delete dialog, once for the window: the list's menu, the editor and
+   Home all ask through the store. */
+export function RemoveTeammate() {
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const parting = teammatesState().parting;
+  const removeTeammate = async (teammate, { computer = false } = {}) => {
+    if (computer) {
+      const gone = await window.conn.computers.remove(teammate.id, { volume: true }).catch((e) => ({ error: e.message }));
+      if (gone?.error) toast(`Could not delete ${teammate.name}'s computer`, gone.error, [{ label: 'OK' }]);
+    }
+    const res = await window.conn.teammates.remove(teammate.id).catch((e) => ({ error: e.message }));
+    askRemoveTeammate(null);
+    if (res?.error) toast(`Could not delete ${teammate.name}`, res.error, [{ label: 'OK' }]);
+    refreshRail();
+    loadRoutines();
+  };
+
+  return <ConfirmRemoveTeammate teammate={parting} onCancel={() => askRemoveTeammate(null)} onConfirm={removeTeammate} />;
+}
+
 // Chats hang off their folder by the indent alone.
 const SUB = 'mx-0 ml-3 border-l-0 px-0 pr-0';
 
@@ -892,6 +912,8 @@ function NewChatDialog({ open, onOpenChange }) {
   const window_ = useProject();
   const here = new Set((window_.projects || []).map((p) => p.dir));
   const recents = (window_.recents || []).filter((r) => !here.has(r.path)).slice(0, 8);
+  // A teammate's own folder is the teammate's, not a place to start a chat of yours.
+  const listed = (window_.projects || []).filter((p) => !p.own);
 
   /* Picking a folder here is choosing where to work, not only where to file the
      chat, so the window goes with it and the terminal, the files and the preview
@@ -945,9 +967,9 @@ function NewChatDialog({ open, onOpenChange }) {
           </CommandGroup>
         )}
 
-        {!!window_.projects?.length && (
+        {!!listed.length && (
           <CommandGroup heading="Open in this window">
-            {window_.projects.map((p) => (
+            {listed.map((p) => (
               <CommandItem key={p.dir} value={`${p.name} ${p.dir}`} onSelect={() => start(p.dir)}>
                 <FolderIcon />
                 <span className="truncate">{p.name}</span>
@@ -1115,7 +1137,6 @@ export default function Rail() {
   const [naming, setNaming] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [starting, setStarting] = useState(false);
-  const [parting, setParting] = useState(null);
 
   // Without a folder the chat has nowhere to run, so the picker opens instead.
   // Everywhere else New chat goes straight to a composer in the current folder.
@@ -1149,10 +1170,11 @@ export default function Rail() {
     for (const id of withComputer.split(',').filter(Boolean)) if (!computerOf(id)) loadComputer(id);
   }, [withComputer]);
 
-  // A teammate's chats are drawn under the teammate, not under the folder.
+  // A teammate's chats are drawn under the teammate, not under the folder,
+  // and a teammate's own folder is not drawn at all: it is not a project.
   const all = grouped('', { teammates: false });
   const chats = all.find((f) => f.folderless);
-  const folders = all.filter((f) => !f.folderless);
+  const folders = all.filter((f) => !f.folderless && !f.own);
   const active = activeKey();
   /* The folder holding the chat you are in. Its heading brightens, which is the
      one thing the rail was not saying: with three folders open and a chat from
@@ -1173,18 +1195,6 @@ export default function Rail() {
     const res = await window.connChat?.rename(chat, title);
     setNaming(null);
     if (res?.error) toast('Could not rename that chat', res.error, [{ label: 'OK' }]);
-  };
-
-  const removeTeammate = async (teammate, { computer = false } = {}) => {
-    if (computer) {
-      const gone = await window.conn.computers.remove(teammate.id, { volume: true }).catch((e) => ({ error: e.message }));
-      if (gone?.error) toast(`Could not delete ${teammate.name}'s computer`, gone.error, [{ label: 'OK' }]);
-    }
-    const res = await window.conn.teammates.remove(teammate.id).catch((e) => ({ error: e.message }));
-    setParting(null);
-    if (res?.error) toast(`Could not delete ${teammate.name}`, res.error, [{ label: 'OK' }]);
-    refreshRail();
-    loadRoutines();
   };
 
   // project.js toasts the reason on its own, the last-folder one included.
@@ -1258,7 +1268,7 @@ export default function Rail() {
       </SidebarHeader>
 
       <SidebarContent className="gap-0 pt-0.5 pb-16">
-        {showTeam && <Teammates list={team} onDelete={setParting} />}
+        {showTeam && <Teammates list={team} onDelete={askRemoveTeammate} />}
         {showProjects && chats && <Chats folder={chats} active={active} onDelete={setDoomed} onRename={setNaming} />}
         {showProjects && (
           <SidebarGroup className="gap-0.5 px-1.5 py-1">
@@ -1299,7 +1309,6 @@ export default function Rail() {
       <ConfirmRemove folder={leaving} onCancel={() => setLeaving(null)} onConfirm={removeFolder} />
       <ConfirmDelete chat={doomed} onCancel={() => setDoomed(null)} onConfirm={remove} />
       <RenameDialog key={naming?.id || naming?.key || 'rename'} chat={naming} onCancel={() => setNaming(null)} onConfirm={rename} />
-      <ConfirmRemoveTeammate teammate={parting} onCancel={() => setParting(null)} onConfirm={removeTeammate} />
     </Sidebar>
   );
 }

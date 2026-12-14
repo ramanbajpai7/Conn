@@ -38,9 +38,9 @@ import { VaultSettings } from '@/components/vault-settings';
 import { CHAT_SIZES, runCommand, toast, ZOOM_STEPS } from '../../app.js';
 import { resetTours } from '../tours/tour-store.js';
 import {
-  buildNow, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
+  buildNow, checkDocker, dockerAvailable, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
 } from '../shell/computers-store.js';
-import { buildLine } from '../shell/computer-screen.jsx';
+import { DockerHelp, buildLine } from '../shell/computer-screen.jsx';
 import {
   bytesLabel as recallBytes, download as recallDownload, getRecallVersion, loadStatus as loadRecallStatus, pauseIndexing as recallPause, recallState,
   startRecall, subscribeRecall,
@@ -458,6 +458,7 @@ function AgentPage({ provider, settings, set, agent, updates }) {
         {cli.behind && update}
       </Section>
 
+      {provider === 'opencode' && <OpenRouter installed={installed} install={p.install} />}
       <ModelList provider={provider} settings={settings} set={set} agent={agent} installed={installed} />
 
       <section className="mb-7" data-slot="cli-install">
@@ -504,6 +505,81 @@ function AgentPage({ provider, settings, set, agent, updates }) {
   );
 }
 
+/* OpenRouter has no CLI of its own here: OpenCode runs its models once it
+   has the key, so the key is asked for on OpenCode's page. Saving or
+   removing waits for OpenCode to list its models again, which takes a few
+   seconds, so the list below is already right when the button comes back. */
+function OpenRouter({ installed, install }) {
+  const [state, setState] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => { window.conn.openrouter.status().then(setState).catch(() => setState({ error: 'Could not open the vault.' })); }, []);
+
+  const act = async (work) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await work();
+      if (next?.error) setError(next.error);
+      else { setState(next); setDraft(''); }
+    } finally { setBusy(false); }
+  };
+  const save = () => act(() => window.conn.openrouter.save(draft));
+  const remove = () => act(() => window.conn.openrouter.remove());
+  const getKey = () => window.conn.links.openExternal('https://openrouter.ai/keys');
+
+  const note = 'OpenRouter gives you one key for hundreds of models from many companies, and some of them are free to use. Conn runs them through OpenCode.';
+  if (!installed) {
+    return (
+      <Section title="OpenRouter" note={note}>
+        <Row label="Install OpenCode first" hint="OpenRouter's models run through OpenCode, which is free and needs no account. Install it, press Re-check above, then add your key here.">
+          <Button variant="outline" onClick={() => copy(install)}>Copy install command</Button>
+        </Row>
+      </Section>
+    );
+  }
+
+  const locked = state && !state.error && !state.available;
+  const hint = state?.saved
+    ? 'Saved in your Vault, encrypted on this computer. OpenRouter\'s free models are in the list below and in the model picker.'
+    : 'Make a free account at OpenRouter, create a key, and paste it here. It is kept in your Vault, encrypted on this computer.';
+  return (
+    <Section title="OpenRouter" note={note}>
+      <Row label={state?.saved ? 'Key saved' : 'API key'} hint={hint}>
+        <Button variant="outline" onClick={getKey}>
+          <ExternalLinkIcon className="size-4" /> Get a key
+        </Button>
+        {state?.saved && <Button variant="outline" disabled={busy} onClick={remove}>Remove</Button>}
+      </Row>
+      <Row
+        label={state?.saved ? 'Replace the key' : 'Paste your key'}
+        hint={busy ? 'Saving, and asking OpenCode for its models again…' : 'OpenRouter keys start with sk-or-.'}>
+        <Input
+          type="password"
+          aria-label="OpenRouter API key"
+          className="w-64 font-mono text-xs"
+          value={draft}
+          placeholder="sk-or-…"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={busy || locked || !state}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && draft.trim()) save(); }} />
+        <Button disabled={busy || locked || !draft.trim()} onClick={save}>
+          {busy && <RefreshCwIcon className="size-4 animate-spin" />}
+          Save
+        </Button>
+      </Row>
+      {(error || locked || state?.error) && (
+        <p data-slot="openrouter-error" className="py-3 text-[13px] text-destructive">
+          {error || state?.error || 'Secure storage is unavailable. Unlock or enable your system keyring and reopen Conn to save a key.'}
+        </p>
+      )}
+    </Section>
+  );
+}
+
 function ModelList({ provider, settings, set, agent, installed }) {
   const [query, setQuery] = useState('');
   const vis = VISIBILITY[provider];
@@ -516,7 +592,7 @@ function ModelList({ provider, settings, set, agent, installed }) {
       if (m.provider !== provider) continue;
       const id = vis.id(m);
       if (byId.has(id) && m.value !== id) continue;
-      byId.set(id, { id, label: m.displayName || id, free: !!m.free, from: id.includes('/') ? id.split('/')[0] : '' });
+      byId.set(id, { id, label: m.displayName || id, free: !!m.free, open: m.open, from: id.includes('/') ? id.split('/')[0] : '' });
     }
     return [...byId.values()];
   }, [agent.models, provider, vis]);
@@ -548,7 +624,7 @@ function ModelList({ provider, settings, set, agent, installed }) {
       <div className="flex items-center gap-2 py-4">
         <Input
           value={query}
-          placeholder="Filter, e.g. claude or gpt"
+          placeholder={provider === 'opencode' ? 'Filter, e.g. free or openrouter' : 'Filter, e.g. claude or gpt'}
           onChange={(e) => setQuery(e.target.value)}
           className="w-64" />
         <Button variant="outline" className="ml-auto" onClick={() => show(matching, true)}>Show all</Button>
@@ -1413,7 +1489,11 @@ function ComputerPrefs({ settings, set }) {
   const [busyKey, setBusyKey] = useState(null);
   const [idle, setIdle] = useState(String(c.idleMinutes ?? 15));
 
-  useEffect(() => { loadInventory(); }, []);
+  useEffect(() => { loadInventory(); checkDocker(); }, []);
+  // Without Docker the page says so once, at the top, and Update computer
+  // waits for it rather than failing with Docker's own words.
+  const docker = dockerAvailable();
+  const noDocker = docker?.ok === false;
   useEffect(() => { setIdle(String(c.idleMinutes ?? 15)); }, [c.idleMinutes]);
 
   const computers = Array.isArray(inv?.computers) ? inv.computers : [];
@@ -1460,6 +1540,11 @@ function ComputerPrefs({ settings, set }) {
   return (
     <>
       <Section title="Teammates' computers" note="Teammates can have a Linux desktop of their own, run in Docker on this machine, that you can watch and take over.">
+        {noDocker && (
+          <div className="py-3">
+            <DockerHelp st={docker} align="start" className="max-w-none" onCheck={() => checkDocker().then(() => loadInventory())} />
+          </div>
+        )}
         <Field className="gap-3 py-2.5">
           <FieldContent>
             <FieldLabel className="font-medium text-[14px]">Computers</FieldLabel>
@@ -1504,7 +1589,7 @@ function ComputerPrefs({ settings, set }) {
             <Button
               variant="outline"
               className="shrink-0"
-              disabled={!!build}
+              disabled={!!build || noDocker}
               onClick={async () => {
                 const res = await updateImage();
                 if (res?.error) toast('Could not update the computer', res.error);
@@ -1550,7 +1635,7 @@ function ComputerPrefs({ settings, set }) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busyKey === row.computer}
+                disabled={busyKey === row.computer || noDocker}
                 onClick={() => { setDropHome(false); setRemoving(row); }}>
                 Remove computer
               </Button>

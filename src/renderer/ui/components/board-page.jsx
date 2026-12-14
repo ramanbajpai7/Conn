@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckIcon, CircleAlertIcon, CopyIcon, EyeOffIcon, FolderIcon, GitForkIcon, LayoutDashboardIcon, LoaderCircleIcon, Maximize2Icon, PlusIcon,
-  RefreshCwIcon, RepeatIcon, SquareIcon, SquareTerminalIcon, WorkflowIcon, XIcon,
+  RefreshCwIcon, RepeatIcon, SquareIcon, SquareTerminalIcon, Trash2Icon, WorkflowIcon, XIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -20,13 +20,13 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { PAGE_COLUMN, PageHead, PageTop } from '@/components/page';
 import { ProviderTile, TeammateAvatar } from '@/components/teammate-avatar';
 import { stripAnsi } from '@/lib/ansi';
-import { canStop, findSelected, LANES, lineOf, placeOf, RECENT_SHOWN } from '@/lib/board';
+import { canRemove, canStop, findSelected, LANES, lineOf, placeOf, RECENT_SHOWN } from '@/lib/board';
 import { cn } from '@/lib/utils';
 import { runCommand, zoomLevel } from '../../app.js';
 import { getRailVersion, relative, subscribeRail } from '../shell/rail-store';
 import {
   boardState, canPutAway, clearSelection, getBoardVersion, hideCard, lanesNow, logsOf, openAsChat, putAway, refreshBoard, selectCard,
-  setPage, stopOutside, subscribeBoard,
+  setPage, removeOutside, stopOutside, subscribeBoard,
 } from '../shell/board-store';
 import { toast } from '../shell/toast';
 import { getTeammatesVersion, providerLabel, subscribeTeammates, teammateById } from '../shell/teammates-store';
@@ -109,6 +109,12 @@ async function stopCard(card) {
   return toast(`Stopped ${card.title}`, `Its conversation is kept. ${attachOf(card)} picks it up again.`);
 }
 
+async function removeCard(card) {
+  const res = await removeOutside(card);
+  if (res?.error) return toast('Could not remove that session', res.error);
+  return toast(`Removed ${card.title}`, 'Its conversation is kept: claude --resume lists it.');
+}
+
 function hideOutside(card) {
   const res = hideCard(card);
   toast(`Hid ${card.title}`, 'It comes back if its state changes.', [{ label: 'Undo', run: res.undo }]);
@@ -175,6 +181,7 @@ function Card({ card, lane, selected }) {
   const actions = [
     canPutAway(card) && { label: 'Put away', icon: CheckIcon, run: () => putCardAway(card), title: 'Mark it completed: it moves to its folder\'s completed list in the rail' },
     canStop(card) && { label: 'Stop session', icon: SquareIcon, run: () => stopCard(card), title: 'claude stop: the session ends, its conversation is kept' },
+    canRemove(card) && { label: 'Remove from Claude Code', icon: Trash2Icon, run: () => removeCard(card), title: 'claude rm: off the list for good, for a session that has stopped answering. Its conversation is kept' },
     outside && { label: 'Hide', icon: EyeOffIcon, run: () => hideOutside(card), title: 'Hide it until its state changes' },
   ].filter(Boolean);
 
@@ -422,6 +429,12 @@ function OutsideSheet({ card, selected }) {
               Stop session
             </Button>
           )}
+          {card && canRemove(card) && (
+            <Button variant="outline" size="xs" data-action="remove" title="claude rm: off Claude Code's list for good. Its conversation is kept" onClick={() => removeCard(card)}>
+              <Trash2Icon />
+              Remove
+            </Button>
+          )}
           {card && (
             <Button variant="ghost" size="xs" data-action="hide" onClick={() => hideOutside(card)}>
               <EyeOffIcon />
@@ -530,7 +543,7 @@ export function BoardPage({ chat = null }) {
           <div
             ref={lanesBox}
             data-slot="board-lanes"
-            className="grid min-h-0 w-full max-w-[1280px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
+            className="mx-auto grid min-h-0 w-full max-w-[1440px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
             {nothing ? (
               <Empty className="col-span-full row-span-full">
                 <EmptyHeader>

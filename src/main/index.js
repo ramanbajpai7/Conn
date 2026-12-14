@@ -27,6 +27,7 @@ const { AppServer } = require('./codex-rpc');
 const { AcpRpc } = require('./providers/acp-rpc');
 const { Settings } = require('./settings');
 const { createVault, registerVaultIpc } = require('./vault');
+const { createOpenRouter, registerOpenRouterIpc } = require('./openrouter');
 const { createGitHubApp, registerGitHubIpc, capabilityMatches, DENIED: GITHUB_DENIED } = require('./github-app');
 const githubTool = require('../shared/github-tool');
 const { createGmailApp, registerGmailIpc, DENIED: GMAIL_DENIED } = require('./gmail-app');
@@ -112,7 +113,7 @@ const { ensurePrivateDir } = require('./private-dir');
 const { createUsageLedger } = require('./usage-ledger');
 const { createUsageHistory } = require('./usage-history');
 const { accountFor } = require('./provider-accounts');
-const { recentRepos, ownFolder } = require('./onboarding');
+const { recentRepos, ownFolder, ownRoot } = require('./onboarding');
 const { exportChat } = require('./chat-export');
 const { LANDS_WITHIN } = require('./history');
 const { createAgentSearch } = require('./search-handler');
@@ -163,6 +164,9 @@ const sessions = new Map();
 const board = createBoard({ claudeBin: () => claudeBinary() });
 let bridge = null;
 let registry = null;
+// Set once the vault opens, in registerIpc. OpenCode asks for the key at each
+// probe and session, the first of which waits for the shell anyway.
+let openrouter = null;
 const rowOf = (p) => registry?.get(p) || registry?.get('claude');
 const cat = () => rowOf(provider)?.catalog;
 const claudeCatalog = () => rowOf(provider)?.catalogKind === 'claude';
@@ -615,8 +619,18 @@ function allModels() {
   return ids.flatMap((p) => {
     const listed = driverFor(p)?.current({ refresh: false }).models || [];
     const row = rowOf(p);
-    return (row?.annotate ? row.annotate(listed) : listed).map((m) => ({ ...m, provider: p }));
+    return (row?.annotate ? row.annotate(listed, driverFor(p).current({ refresh: false })) : listed).map((m) => ({ ...m, provider: p }));
   });
+}
+
+/* Someone who chose their OpenCode models before Conn kept `seen` has no
+   record of what was listed then. The list as it stands now becomes that
+   record, so models added from here on show instead of arriving hidden. */
+function noteOpencodeSeen() {
+  const { shown, seen } = settings.get('opencode') || {};
+  if (!shown || seen) return;
+  const ids = (driverFor('opencode')?.current({ refresh: false }).models || []).map((m) => m.value);
+  if (ids.length) settings.patch({ opencode: { seen: ids } });
 }
 
 const providerOf = (model) => allModels().find((m) => m.value === model)?.provider || provider;
@@ -1027,13 +1041,32 @@ const os = require('os');
 const open = new Map(); // dir -> { dir, chosen }
 let focused = null;
 
+// A teammate's own folder, ~/Conn/<name>, is open so the teammate's chats have
+// a folder to run in, with their terminal, files and changes, but it is not one
+// of the person's projects: no list of projects shows it and it does not take
+// one of the MAX_OPEN places. A folder counts when a teammate on the list has
+// it as its folder and it sits where ownFolder makes them. The list is asked
+// each time rather than a mark saved with the folder, so folders saved before
+// this was told apart drop out at once, a teammate set up on a real project
+// leaves that project a project, and a removed teammate's folder, with its
+// chats now plain chats, is a project again.
+function isOwnFolder(dir) {
+  if (typeof dir !== 'string' || !dir) return false;
+  const full = path.resolve(dir);
+  if (path.dirname(full) !== ownRoot()) return false;
+  return teammates.list().some((t) => t.dir && path.resolve(t.dir) === full);
+}
+projects.setOwnFolders(isOwnFolder);
+// The folders the person has open, the ones the cap and the lists are about.
+const listedDirs = () => [...open.keys()].filter((d) => !isOwnFolder(d));
+
 const seed = projects.startProjects({ reopen: settings.get('startup').reopenProject });
 for (const dir of seed.open) open.set(dir, { dir, chosen: true });
 // Nothing to reopen and nothing named: the window comes up on the empty state
 // rather than rooted at somebody's home directory, and that folder is still the
 // one open so the panes have something to read.
 if (!open.size) open.set(seed.focus, { dir: seed.focus, chosen: seed.chosen });
-focused = open.has(seed.focus) ? seed.focus : openDirs()[0];
+focused = open.has(seed.focus) ? seed.focus : listedDirs()[0] || openDirs()[0];
 
 // The project the right-hand column is looking at. Files, changes, the terminal
 // and the catalog page all mean "the one on screen" when they ask for a folder.
@@ -1073,6 +1106,9 @@ const oneProject = (dir) => ({
   branch: git.branch(dir),
   repo: git.githubUrl(dir),
   chosen: open.get(dir)?.chosen ?? true,
+  // Every list of projects the person sees leaves these out. They stay in
+  // `projects` because the panes and chats ask it whether a folder is open.
+  own: isOwnFolder(dir),
 });
 
 const projectInfo = () => ({
@@ -1153,7 +1189,9 @@ async function applyBinaries() {
    CLI actually changes underneath the app. Each driver's own `stale` getter
    already says whether its binary moved or went missing, so the quiet path
    only pays for a spawn where that is true; a version bump behind the same
-   path is still caught the next time the six-hour TTL makes it stale. */
+   path changes the binary's file, which `stale` also reads, and a model
+   added to the account with no CLI change is caught when the hour-long TTL
+   runs out. */
 let recheckInflight = null;
 function recheckAgents({ force = false } = {}) {
   if (!recheckInflight) {
@@ -1177,6 +1215,20 @@ function recheckAgents({ force = false } = {}) {
     })().finally(() => { recheckInflight = null; });
   }
   return recheckInflight;
+}
+
+/* One driver listed again on purpose, such as OpenCode once an OpenRouter
+   key is saved or removed, pushed the way recheckAgents pushes. */
+async function reprobe(id) {
+  const driver = driverFor(id);
+  if (!driver) return null;
+  await driver.refresh();
+  const payload = {
+    ...(activeDriver()?.current({ refresh: false }) || {}),
+    provider, providers: providerStates(), models: allModels(), current: settleModel(),
+  };
+  send('agent:driver', payload);
+  return payload;
 }
 
 async function applyProvider(next) {
@@ -1224,10 +1276,12 @@ const hostsWorktree = (dir) => openDirs().some((d) => d.startsWith(dir + WORKTRE
 // Which folder to close to make room for one more, null when there is room,
 // or { error } when every open folder has to stay.
 function roomFor() {
-  if (open.size < projects.MAX_OPEN) return null;
+  const listed = listedDirs();
+  if (listed.length < projects.MAX_OPEN) return null;
   // A pinned folder is one the person asked to keep; close it only when every
-  // other candidate is in use.
-  const spares = openDirs().filter((d) => d !== focused && !folderBusy(d) && !hostsWorktree(d));
+  // other candidate is in use. A teammate's own folder is never a candidate:
+  // it holds no place, so closing it would make no room.
+  const spares = listed.filter((d) => d !== focused && !folderBusy(d) && !hostsWorktree(d));
   const spare = spares.find((d) => !pinned.isProjectPinned(d)) || spares[0];
   if (spare) return { evict: spare };
   return { error: `${projects.MAX_OPEN} folders are open and each is in use: a chat is working, it is on screen, or a worktree is open from it. Close a folder first.` };
@@ -1239,11 +1293,14 @@ function addProject(dir, { focus = true, evict = true } = {}) {
   const target = path.resolve(dir);
   if (!projects.isDir(target)) return { error: `${target} is not a folder` };
   if (open.has(target)) return focus ? focusProject(target) : projectInfo();
+  // A teammate's own folder takes no place, so it neither waits for room nor
+  // makes any by closing one of the person's.
+  const own = isOwnFolder(target);
   // A folder opened in the background for a teammate's project work never
   // pushes out one the person has open (phase 6c): refused instead.
-  if (evict === false && open.size >= projects.MAX_OPEN) return { error: `Conn already has ${projects.MAX_OPEN} folders open` };
+  if (!own && evict === false && listedDirs().length >= projects.MAX_OPEN) return { error: `Conn already has ${projects.MAX_OPEN} folders open` };
 
-  const room = roomFor();
+  const room = own ? null : roomFor();
   if (room?.error) return { error: room.error };
   if (room?.evict) {
     stopProject(room.evict);
@@ -1290,13 +1347,15 @@ function focusProject(dir) {
 function closeProject(dir) {
   const target = path.resolve(dir);
   if (!open.has(target)) return projectInfo();
-  if (open.size === 1) return { error: 'that is the only folder open in this window' };
+  // Teammates' own folders do not count: they are not something to fall back
+  // to that the person can see.
+  if (open.size === 1 || (!isOwnFolder(target) && listedDirs().length === 1)) return { error: 'that is the only folder open in this window' };
 
   stopProject(target);
   open.delete(target);
   projects.closeProject(target);
   bridge?.removeProject?.(target);
-  if (focused === target) return focusProject(openDirs()[0]);
+  if (focused === target) return focusProject(listedDirs()[0] || openDirs()[0]);
   announce();
   return projectInfo();
 }
@@ -3450,7 +3509,9 @@ function registerIpc() {
   ipcMain.handle('project:focus', (_e, { dir } = {}) => focusProject(dir));
   ipcMain.handle('project:close', (_e, { dir } = {}) => closeProject(dir));
   ipcMain.handle('project:reorder', (_e, { dirs } = {}) => {
-    const kept = projects.setOpenProjects(dirs.filter((d) => open.has(d)));
+    // The renderer reorders what it lists, which leaves out teammates' own
+    // folders; they go on the end so they are still there after a restart.
+    const kept = projects.setOpenProjects([...dirs.filter((d) => open.has(d)), ...openDirs().filter(isOwnFolder)]);
     const reordered = new Map(kept.map((d) => [d, open.get(d)]));
     for (const [dir, rec] of open) if (!reordered.has(dir)) reordered.set(dir, rec);
     open.clear();
@@ -3745,7 +3806,7 @@ function registerIpc() {
   // session, and the picker is drawn before anyone has said anything.
   ipcMain.handle('agent:models', (_e, { chat, provider: hint } = {}) => {
     // Both drivers, so the picker can offer both. current() refreshes a stale
-    // snapshot behind the caller; the idle one costs a spawn every six hours
+    // snapshot behind the caller; the idle one costs a spawn every hour
     // and nothing at all when its CLI is not installed.
     activeDriver().current();
     for (const row of registry?.all() || []) {
@@ -3970,6 +4031,8 @@ function registerIpc() {
   const contents = () => win?.webContents;
   const rendererUrl = pathToFileURL(RENDERER_FILE).href;
   registerVaultIpc(ipcMain, vault, contents, rendererUrl);
+  openrouter = createOpenRouter({ vault });
+  registerOpenRouterIpc(ipcMain, openrouter, contents, rendererUrl, () => reprobe('opencode'));
   const oauth = marketplaceOAuth.load(app.isPackaged ? process.resourcesPath : undefined);
   github = createGitHubApp({
     file: path.join(app.getPath('userData'), 'apps', 'github.json'),
@@ -4218,6 +4281,7 @@ function registerIpc() {
   ipcMain.handle('board:outside', () => board.outside());
   ipcMain.handle('board:logs', (_e, { id } = {}) => board.logs(id));
   ipcMain.handle('board:stop', (_e, { id } = {}) => board.stop(id));
+  ipcMain.handle('board:remove', (_e, { id } = {}) => board.remove(id));
 
   // Pipelines. The files are read fresh on every list, so an edit shows on the
   // next open. A folder this window does not have open gets only yours.
@@ -4264,6 +4328,10 @@ function registerIpc() {
   // repo, which the window needs for the ACP agents' first-message notes.
   const withWork = (list) => list.map((t) => ({ ...t, workProjects: projectsOf(t) }));
   teammates.on('changed', (list) => { if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', withWork(list)); });
+  // Whether an open folder is a teammate's own is read off this list, so a
+  // teammate removed or moved to another folder can turn one back into a
+  // project; the lists hear about it the way they hear about an open.
+  teammates.on('changed', () => announce());
   const refused = (e) => (e instanceof Refusal ? { error: e.message, fields: e.fields } : { error: e.message });
   ipcMain.handle('teammates:list', () => withWork(teammates.list()));
   ipcMain.handle('teammates:create', (_e, { teammate } = {}) => {
@@ -4489,7 +4557,7 @@ function registerIpc() {
     // are asked about together instead of one after another.
     projects: await Promise.all([
       { dir: CHATS_DIR, name: 'Chats', folderless: true },
-      ...openDirs().map((dir) => ({ dir, name: path.basename(dir) || dir })),
+      ...openDirs().map((dir) => ({ dir, name: path.basename(dir) || dir, own: isOwnFolder(dir) })),
     ].map(async (p) => ({ ...p, sessions: await sessionsIn(p.dir) }))),
     running: liveSessions().map((a) => a.sessionId).filter(Boolean),
     // Which of those the person has marked done, so the rail can fold them away.
@@ -5171,7 +5239,7 @@ app.whenReady().then(async () => {
   // see the directories and the credentials the user's own shell sees.
   // Finding claude reads this, so the model probe runs after it lands rather
   // than against the launcher's stunted PATH.
-  registry = createRegistry({ cacheDir: app.getPath('userData'), settings });
+  registry = createRegistry({ cacheDir: app.getPath('userData'), settings, openrouterEnv: () => openrouter?.env() || {} });
   for (const row of registry.all()) chosenModels[row.id] = settings.get('agent')[row.modelKey] || null;
   if (chosenModels.claude === 'default') chosenModels.claude = null;
   shellEnv.ready().then(() => applyBinaries()).catch(() => {});
@@ -5191,6 +5259,7 @@ app.whenReady().then(async () => {
   for (const row of registry.all()) {
     if (row.id === provider) continue;
     row.driver.refresh()
+      .then(() => { if (row.id === 'opencode') noteOpencodeSeen(); })
       .then(() => send('agent:driver', {
         ...activeDriver().current({ refresh: false }),
         provider, providers: providerStates(), models: allModels(), current: settleModel(),
@@ -5199,6 +5268,7 @@ app.whenReady().then(async () => {
   }
   driverReady = activeDriver().refresh()
     .then((d) => {
+      if (provider === 'opencode') noteOpencodeSeen();
       send('agent:driver', { ...d, provider, providers: providerStates(), models: allModels(), current: settleModel() });
       return d;
     })

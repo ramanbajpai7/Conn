@@ -16,9 +16,10 @@ const { spawn } = require('child_process');
 const shellEnv = require('./shell-env');
 const { unwrapShim, launchSpec } = require('./launch');
 const { AppServer } = require('./codex-rpc');
+const { binaryStamp } = require('./providers/find-binary');
 
 const PROBE_TIMEOUT_MS = 25000;
-const TTL_MS = 6 * 60 * 60 * 1000;
+const TTL_MS = 60 * 60 * 1000;
 
 // The app-server README asks clients to name themselves on initialize, and it
 // is how OpenAI attributes traffic to a client rather than to nobody. The
@@ -100,14 +101,22 @@ function probeVersion(bin) {
 }
 
 /* Start an app-server, ask it what it serves, shut it down. The spawn is the
-   whole cost and it is paid once every six hours, which is the same trade
+   whole cost and it is paid once an hour, which is the same trade
    driver.js makes to run `claude --version`. */
 async function probeModels(bin) {
   const rpc = new AppServer({ bin, cwd: os.homedir() });
   try {
     await rpc.start({ clientInfo: CLIENT });
-    const res = await rpc.request('model/list', {}, PROBE_TIMEOUT_MS);
-    const rows = Array.isArray(res?.data) ? res.data : [];
+    // The list comes in pages. One page was all this read, so an account with
+    // more models than a page holds lost the rest.
+    const rows = [];
+    let cursor = null;
+    for (let page = 0; page < 20; page++) {
+      const res = await rpc.request('model/list', cursor ? { cursor } : {}, PROBE_TIMEOUT_MS);
+      if (Array.isArray(res?.data)) rows.push(...res.data);
+      cursor = res?.nextCursor || null;
+      if (!cursor) break;
+    }
     return rows
       .filter((m) => m && (m.id || m.model) && !m.hidden)
       .map((m) => {
@@ -145,7 +154,8 @@ class CodexDriver {
   }
 
   #write(snapshot) {
-    this.snapshot = snapshot;
+    this.snapshot = { ...snapshot, binaryStamp: binaryStamp(snapshot.binaryPath) };
+    snapshot = this.snapshot;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, JSON.stringify(snapshot, null, 2));
@@ -161,6 +171,8 @@ class CodexDriver {
     // stopped looking there. Better an empty picker than six names that fail.
     // A binary that has turned up since counts the same way.
     if ((codexBinary() || null) !== (this.snapshot.binaryPath || null)) return true;
+    // The same path with a new build behind it: an update that brings models.
+    if (binaryStamp(codexBinary()) !== (this.snapshot.binaryStamp ?? null)) return true;
     return Date.now() - this.snapshot.checkedAt > TTL_MS;
   }
 

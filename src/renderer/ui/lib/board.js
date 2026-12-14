@@ -236,6 +236,10 @@ export function findSelected(lanes, selected) {
 // would do nothing.
 const ENDED = new Set(['stopped', 'completed', 'failed']);
 
+// Whether an outside card is a background session `claude rm` can take off
+// claude's list: any of them, still running or long gone.
+export const canRemove = (card) => card?.where === 'outside' && card.kind === 'background' && !!card.short;
+
 // Whether an outside card is a background session `claude stop` can end.
 export const canStop = (card) => card?.where === 'outside' && card.kind === 'background' && !!card.short && !ENDED.has(card.status);
 
