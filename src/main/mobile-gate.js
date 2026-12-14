@@ -296,6 +296,7 @@ async function startMobileGate({
   listConversations,
   listModels,
   projectFacts,
+  onLink,
 }) {
   const plan = portPlan();
   if (plan.invalid) {
@@ -621,6 +622,8 @@ async function startMobileGate({
     socket.on('error', () => {});
     socket.on('close', () => {
       if (client === socket) client = null;
+      // Settings shows whether a phone is on the link right now.
+      if (authed.has(socket)) linkChanged();
     });
     socket.on('message', (data, isBinary) => {
       if (socket !== client) return;
@@ -645,6 +648,7 @@ async function startMobileGate({
           return;
         }
         authed.add(socket);
+        linkChanged();
         write(socket, { op: 'ack', of: 'auth' });
         follow();
         pushTeam();
@@ -768,7 +772,12 @@ async function startMobileGate({
     if (typeof project !== 'string' || project.trim() === '') {
       return { status: 'off', note: 'Open a folder to put it on the phone link.' };
     }
-    return present({ url: `ws://${dialHost}:${bound}`, token, project });
+    return { ...present({ url: `ws://${dialHost}:${bound}`, token, project }), linked: linked() };
+  }
+
+  const linked = () => !!client && authed.has(client) && client.readyState === WebSocket.OPEN;
+  function linkChanged() {
+    try { onLink?.(); } catch { /* the window may be gone */ }
   }
 
   function follow() {

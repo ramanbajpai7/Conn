@@ -5531,6 +5531,7 @@ app.whenReady().then(async () => {
   });
   await bridge.start();
   mobileGate = await startMobileGate({
+    onLink: () => send('phone:card', mobileGate.card()),
     focused: () => focused,
     knownProject: known,
     deliverTurn: phoneTurn,
