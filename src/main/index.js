@@ -4279,6 +4279,7 @@ function registerIpc() {
   ipcMain.handle('board:outside', () => board.outside());
   ipcMain.handle('board:logs', (_e, { id } = {}) => board.logs(id));
   ipcMain.handle('board:stop', (_e, { id } = {}) => board.stop(id));
+  ipcMain.handle('board:remove', (_e, { id } = {}) => board.remove(id));
 
   // Pipelines. The files are read fresh on every list, so an edit shows on the
   // next open. A folder this window does not have open gets only yours.

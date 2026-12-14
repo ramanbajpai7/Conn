@@ -200,6 +200,21 @@ function createBoard({ claudeBin, windows = state.windows, pid = process.pid } =
       round += 1;
       return r.code === 0 ? { ok: true } : { error: failure(r) };
     },
+
+    /* Takes a background session off claude's list with `claude rm`. Unlike
+       stop it works on a session whose process is already gone, which is the
+       one that otherwise sits under Needs you for good: claude keeps listing
+       it as blocked and there is nothing left to answer or stop. The CLI
+       refuses when the session's worktree holds work that would be lost, and
+       its words are what the person is shown. The conversation is kept. */
+    async remove(id) {
+      if (!isShortId(id)) return { error: 'That is not a background session id.' };
+      const bin = claudeBin?.();
+      if (!bin) return { error: 'claude is not installed' };
+      const r = await run(bin, ['rm', id]);
+      round += 1;
+      return r.code === 0 ? { ok: true } : { error: failure(r) };
+    },
   };
 }
 
