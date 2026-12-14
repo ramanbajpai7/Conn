@@ -10,7 +10,7 @@
    The checks are shared/teammate.js's, run here as you type once you have
    tried to save, and again by main, which has the last word. */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { FolderIcon, InfoIcon, PlusIcon, XIcon } from 'lucide-react';
+import { FolderIcon, InfoIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,7 +37,7 @@ import {
   COLORS, INSTRUCTIONS_MAX, MARKS, NAME_MAX, PROJECTS_MAX, ROLE_MAX, clip, colorOf, hexOf, markOf, problems,
 } from '../../../shared/teammate.js';
 import {
-  closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
+  askRemoveTeammate, closeEditor, getTeammatesVersion, subscribeTeammates, teammatesState,
 } from '../shell/teammates-store.js';
 import { project } from '../../project.js';
 import { checkDocker, dockerAvailable, getComputersVersion, subscribeComputers } from '../shell/computers-store.js';
@@ -538,7 +538,19 @@ function EditorDialog({ editing, template }) {
           </div>
 
           <DialogFooter data-slot="teammate-editor-footer" data-tour="teammate-editor-footer" className="flex-none items-center border-line border-t px-6 py-3">
-            {errors.form && <FieldError data-slot="teammate-save-error" className="mr-auto text-[12px]">{errors.form}</FieldError>}
+            {editing && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto text-failed hover:text-failed"
+                disabled={saving}
+                data-action="delete-teammate"
+                onClick={() => { closeEditor(); askRemoveTeammate(editing); }}>
+                <Trash2Icon />
+                Delete teammate
+              </Button>
+            )}
+            {errors.form && <FieldError data-slot="teammate-save-error" className={cn('text-[12px]', !editing && 'mr-auto')}>{errors.form}</FieldError>}
             <Button type="button" variant="ghost" disabled={saving} onClick={closeEditor}>Cancel</Button>
             <Button type="submit" disabled={saving || !!mountProblem}>
               {editing ? 'Save' : 'Add teammate'}

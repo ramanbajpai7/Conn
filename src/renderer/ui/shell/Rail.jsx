@@ -76,7 +76,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
-  getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
+  askRemoveTeammate, getTeammatesVersion, loadTeammates, openEditor, runsOn, subscribeTeammates, teammateById, teammatesState,
 } from './teammates-store.js';
 import { delegatedBy, getWorkVersion, subscribeWork } from './work-store.js';
 import { getActionsVersion, subscribeActions } from './actions-store.js';
@@ -495,6 +495,26 @@ function ConfirmRemoveTeammate({ teammate, onCancel, onConfirm }) {
       </DialogContent>
     </Dialog>
   );
+}
+
+/* The Delete dialog, once for the window: the list's menu, the editor and
+   Home all ask through the store. */
+export function RemoveTeammate() {
+  useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
+  const parting = teammatesState().parting;
+  const removeTeammate = async (teammate, { computer = false } = {}) => {
+    if (computer) {
+      const gone = await window.conn.computers.remove(teammate.id, { volume: true }).catch((e) => ({ error: e.message }));
+      if (gone?.error) toast(`Could not delete ${teammate.name}'s computer`, gone.error, [{ label: 'OK' }]);
+    }
+    const res = await window.conn.teammates.remove(teammate.id).catch((e) => ({ error: e.message }));
+    askRemoveTeammate(null);
+    if (res?.error) toast(`Could not delete ${teammate.name}`, res.error, [{ label: 'OK' }]);
+    refreshRail();
+    loadRoutines();
+  };
+
+  return <ConfirmRemoveTeammate teammate={parting} onCancel={() => askRemoveTeammate(null)} onConfirm={removeTeammate} />;
 }
 
 // Chats hang off their folder by the indent alone.
@@ -1115,7 +1135,6 @@ export default function Rail() {
   const [naming, setNaming] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [starting, setStarting] = useState(false);
-  const [parting, setParting] = useState(null);
 
   // Without a folder the chat has nowhere to run, so the picker opens instead.
   // Everywhere else New chat goes straight to a composer in the current folder.
@@ -1173,18 +1192,6 @@ export default function Rail() {
     const res = await window.connChat?.rename(chat, title);
     setNaming(null);
     if (res?.error) toast('Could not rename that chat', res.error, [{ label: 'OK' }]);
-  };
-
-  const removeTeammate = async (teammate, { computer = false } = {}) => {
-    if (computer) {
-      const gone = await window.conn.computers.remove(teammate.id, { volume: true }).catch((e) => ({ error: e.message }));
-      if (gone?.error) toast(`Could not delete ${teammate.name}'s computer`, gone.error, [{ label: 'OK' }]);
-    }
-    const res = await window.conn.teammates.remove(teammate.id).catch((e) => ({ error: e.message }));
-    setParting(null);
-    if (res?.error) toast(`Could not delete ${teammate.name}`, res.error, [{ label: 'OK' }]);
-    refreshRail();
-    loadRoutines();
   };
 
   // project.js toasts the reason on its own, the last-folder one included.
@@ -1258,7 +1265,7 @@ export default function Rail() {
       </SidebarHeader>
 
       <SidebarContent className="gap-0 pt-0.5 pb-16">
-        {showTeam && <Teammates list={team} onDelete={setParting} />}
+        {showTeam && <Teammates list={team} onDelete={askRemoveTeammate} />}
         {showProjects && chats && <Chats folder={chats} active={active} onDelete={setDoomed} onRename={setNaming} />}
         {showProjects && (
           <SidebarGroup className="gap-0.5 px-1.5 py-1">
@@ -1299,7 +1306,6 @@ export default function Rail() {
       <ConfirmRemove folder={leaving} onCancel={() => setLeaving(null)} onConfirm={removeFolder} />
       <ConfirmDelete chat={doomed} onCancel={() => setDoomed(null)} onConfirm={remove} />
       <RenameDialog key={naming?.id || naming?.key || 'rename'} chat={naming} onCancel={() => setNaming(null)} onConfirm={rename} />
-      <ConfirmRemoveTeammate teammate={parting} onCancel={() => setParting(null)} onConfirm={removeTeammate} />
     </Sidebar>
   );
 }

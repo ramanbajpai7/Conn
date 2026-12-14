@@ -8,7 +8,7 @@
    Clicking the card opens its chat; the "…" (or a right click) has the rest. */
 import { useState, useSyncExternalStore } from 'react';
 import {
-  CircleAlertIcon, ClockIcon, EllipsisIcon, FolderIcon, MessageSquareIcon, MonitorIcon, PencilIcon, PlayIcon, UserRoundIcon,
+  CircleAlertIcon, ClockIcon, EllipsisIcon, FolderIcon, MessageSquareIcon, MonitorIcon, PencilIcon, PlayIcon, Trash2Icon, UserRoundIcon,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -25,7 +25,7 @@ import { getComputersVersion, isRunning, subscribeComputers } from '../shell/com
 import { relative } from '../shell/rail-store';
 import { getRecallVersion, subscribeRecall, todayLine, todayOf } from '../shell/recall-store.js';
 import { routinesState, runNow, teammateRoutines } from '../shell/routines-store.js';
-import { openEditor, runsOn, teammatesState } from '../shell/teammates-store.js';
+import { askRemoveTeammate, openEditor, runsOn, teammatesState } from '../shell/teammates-store.js';
 import { statusTone, teammateStatus } from '../shell/teammate-status.js';
 
 /* The status line on its own, as the card draws it (the list's row draws the
@@ -105,6 +105,10 @@ function CardMenu({ teammate, open, onOpenChange }) {
         <DropdownMenuItem onSelect={() => openEditor(teammate)}>
           <PencilIcon />
           Edit
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onSelect={() => askRemoveTeammate(teammate)}>
+          <Trash2Icon />
+          Delete
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
