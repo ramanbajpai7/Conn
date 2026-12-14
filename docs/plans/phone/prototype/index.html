@@ -143,6 +143,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .send.stop { background: var(--failed); color: #fff; }
 .send svg { width: 18px; height: 18px; }
 
+#after { display: flex; flex-direction: column; gap: 14px; } #after:empty { display: none; }
+
 /* Sheet */
 .scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
 .scrim.open { opacity: 1; pointer-events: auto; }
@@ -161,6 +163,53 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .seg { display: inline-flex; background: var(--raised); border-radius: 99px; padding: 3px; }
 .seg button { height: 30px; padding: 0 12px; border-radius: 99px; font-size: 13px; color: var(--fg-2); }
 .seg button[aria-pressed="true"] { background: var(--sheet); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+
+/* Motion: every state says it is alive. Entering, loading, sending,
+   waiting on the computer, settling, leaving. */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes breathe { 50% { opacity: .35; } }
+@keyframes sync { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+.screen:not([hidden]) > * { animation: rise .32s cubic-bezier(.2,.8,.2,1) both; }
+.screen:not([hidden]) > :nth-child(2) { animation-delay: .04s; } .screen:not([hidden]) > :nth-child(3) { animation-delay: .08s; }
+.screen:not([hidden]) > :nth-child(4) { animation-delay: .12s; } .screen:not([hidden]) > :nth-child(5) { animation-delay: .16s; }
+.screen:not([hidden]) > :nth-child(n+6) { animation-delay: .2s; }
+.enter { animation: rise .3s cubic-bezier(.2,.8,.2,1) both; }
+.row, .live, .chip, .tab, .round, .opt, .cchip { transition: transform .12s, background .15s, color .15s, border-color .15s, opacity .2s; }
+.row:active, .live:active, .chip:active, .round:active, .opt:active, .cchip:active, .tab:active { transform: scale(.97); }
+.spin { width: 16px; height: 16px; border-radius: 99px; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; flex: none; display: inline-block; }
+.btn.busy, .opt.busy { pointer-events: none; }
+.acts.locked .btn:not(.busy) { opacity: .35; pointer-events: none; }
+.settled svg path { stroke-dasharray: 24; animation: draw .35s .05s ease-out both; }
+.card.need { transition: opacity .3s, transform .3s, max-height .4s ease, margin .4s ease, padding .4s ease, border-width .4s; max-height: 320px; overflow: hidden; }
+.card.need.leaving { opacity: 0; transform: translateX(40px); max-height: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
+.badge.pop, .n.pop { animation: pop .35s ease-out; display: inline-block; }
+.skel { border-radius: 18px; height: 132px; margin-bottom: 10px; background: linear-gradient(90deg, var(--sheet) 25%, var(--raised) 50%, var(--sheet) 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+.skel.s { height: 64px; }
+.syncbar { position: absolute; top: 44px; left: 0; right: 0; height: 2px; overflow: hidden; opacity: 0; transition: opacity .2s; z-index: 6; }
+.syncbar.on { opacity: 1; }
+.syncbar i { display: block; width: 30%; height: 100%; background: var(--brand); border-radius: 9px; animation: sync 1s ease-in-out infinite; }
+.dot.pulse { animation: breathe 1s ease-in-out infinite; }
+.banner { position: absolute; top: 48px; left: 50%; transform: translate(-50%, -80px); display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 99px; background: var(--bar); backdrop-filter: blur(20px); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; z-index: 40; transition: transform .35s cubic-bezier(.2,.9,.2,1.1); white-space: nowrap; }
+.banner.on { transform: translate(-50%, 0); }
+.banner .ok { color: var(--working); }
+.allclear { text-align: center; padding: 22px 0 6px; color: var(--fg-2); animation: rise .4s both; }
+.allclear b { display: block; color: var(--fg); font-size: 16px; margin-top: 6px; }
+.me.pending { opacity: .55; } .me { transition: opacity .3s; }
+.me .tick { display: block; text-align: right; font-size: 11px; color: var(--fg-3); margin-top: 2px; }
+.steps .spin { width: 13px; height: 13px; }
+.cursor { display: inline-block; width: 7px; height: 15px; background: var(--tm); border-radius: 2px; vertical-align: -2px; animation: breathe .9s infinite; margin-left: 2px; }
+.send { transition: background .2s, transform .15s; } .send:active { transform: scale(.9); }
+.send svg { animation: pop .25s ease-out; }
+.tabs .glider { position: absolute; top: 6px; left: 6px; height: 46px; border-radius: 99px; background: var(--hover); transition: transform .3s cubic-bezier(.2,.8,.2,1), width .3s; z-index: 0; }
+.tab { z-index: 1; } .tab[aria-selected="true"] { background: none; }
+.tab[aria-selected="true"] svg { animation: pop .3s ease-out; }
+.finder .scanline { position: absolute; left: 30px; right: 30px; height: 2px; background: var(--brand); box-shadow: 0 0 12px var(--brand); border-radius: 9px; animation: scan 2s ease-in-out infinite; }
+@keyframes scan { 0%, 100% { top: 34px; } 50% { top: 194px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 
 /* Pairing */
 .pair { position: absolute; inset: 0; background: var(--ground); z-index: 30; display: flex; flex-direction: column; align-items: center; padding: 90px 28px 40px; text-align: center; }
@@ -182,18 +231,22 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <button data-go="steps">Steps sheet</button>
   <button data-go="you">You</button>
   <button data-go="pair">Pairing</button>
+  <button data-demo="load">Replay loading</button>
+  <button data-demo="offline">Lose the link</button>
   <button data-theme-flip>Light / dark</button>
 </div>
 
 <div class="phone" id="phone">
   <div class="status"><span>9:41</span><span>5G ▮▮▮</span></div>
+  <div class="syncbar" id="syncbar"><i></i></div>
+  <div class="banner" id="banner"></div>
 
   <!-- HOME -->
   <div class="screen" id="s-home">
     <div class="head">
       <div class="grow">
         <div class="h1">Home</div>
-        <div class="sub"><span class="dot"></span> Studio Mac · <span id="needcount">3 need you</span></div>
+        <div class="sub"><span class="dot" id="linkdot"></span> <span id="linkname">Studio Mac</span> · <span id="needcount">3 need you</span></div>
       </div>
       <button class="round" data-go="you" aria-label="You"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></button>
     </div>
@@ -254,6 +307,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
   <!-- TAB BAR -->
   <nav class="tabs" id="tabs" role="tablist">
+    <span class="glider" id="glider"></span>
     <button class="tab" role="tab" data-go="home" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>Home<span class="badge" id="badge">3</span></button>
     <button class="tab" role="tab" data-go="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.7-3.5 3-5.5 6.5-5.5s5.800 2 6.500 5.500M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.800c1.700.8 2.700 2.500 3 5.200"/></svg>Team</button>
     <button class="tab" role="tab" data-go="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.500 10.500h17"/></svg>Schedule</button>
@@ -283,7 +337,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
       <div id="after"></div>
     </div>
     <div class="composer">
-      <div class="field">Message Fleetwise</div>
+      <div class="field" id="field">Message Fleetwise</div>
       <div class="bar">
         <button class="cchip" aria-label="Attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
         <button class="cchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 11V6a2 2 0 0 1 4 0v5m0-6a2 2 0 0 1 4 0v6m0-4a2 2 0 0 1 4 0v7a7 7 0 0 1-13 3.500L4 14a1.800 1.800 0 0 1 3-2"/></svg>Ask</button>
@@ -304,7 +358,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <!-- PAIRING -->
   <section class="pair" id="pair" hidden>
     <div class="h1">Pair with your computer</div>
-    <div class="finder"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--fg-3)" stroke-width="1.500"><rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M14 14h3v3h-3zM19 19h2v2h-2zM19 14h2M14 19v2"/></svg></div>
+    <div class="finder"><span class="scanline"></span><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--fg-3)" stroke-width="1.500"><rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M14 14h3v3h-3zM19 19h2v2h-2zM19 14h2M14 19v2"/></svg></div>
     <div class="stepper">
       <div><b>1</b>Open Conn on your computer</div>
       <div><b>2</b>Settings › Phone</div>
@@ -353,22 +407,47 @@ const NEEDS = [
   { id: 'n3', who: 'tally', kind: 'routine failed', when: '1 h', ask: 'Monday fuel report could not reach the sheet.', retry: true },
 ];
 
-function renderNeeds() {
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const pop = (el) => { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); };
+
+function count() {
   const open = NEEDS.filter((n) => !n.done).length;
   $('#needn').textContent = open; $('#badge').textContent = open || '';
   $('#needcount').textContent = open ? `${open} need${open === 1 ? 's' : ''} you` : 'All clear';
-  $('#needs').innerHTML = NEEDS.map((n) => {
+  pop($('#needn')); if (open) pop($('#badge'));
+  if (!open && !$('.allclear')) $('#needs').insertAdjacentHTML('beforeend', `<div class="allclear">${bot(TEAM.fleet, 54, 'wait')}<b>All clear</b>Nobody is waiting on you.</div>`);
+}
+
+function renderNeeds() {
+  $('#needs').innerHTML = NEEDS.filter((n) => !n.gone).map((n, i) => {
     const t = TEAM[n.who];
-    const acts = n.done
-      ? `<div class="settled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>${n.done}</div>`
-      : n.perm ? `<button class="btn primary wide" data-settle="${n.id}" data-say="Allowed">Allow</button><button class="btn wide" data-settle="${n.id}" data-say="Denied">Deny</button><button class="btn quiet" data-open="${n.who}">Open</button>`
+    const acts = n.perm ? `<button class="btn primary wide" data-settle="${n.id}" data-say="Allowed">Allow</button><button class="btn wide" data-settle="${n.id}" data-say="Denied">Deny</button><button class="btn quiet" data-open="${n.who}">Open</button>`
       : n.retry ? `<button class="btn primary" data-settle="${n.id}" data-say="Running again">Run again</button><button class="btn quiet" data-open="${n.who}">Open</button><button class="btn quiet" data-settle="${n.id}" data-say="Dismissed">Dismiss</button>`
-      : n.opts.map((o, i) => `<button class="btn ${i ? '' : 'primary'}" data-settle="${n.id}" data-say="You chose ${o}">${o}</button>`).join('') + `<button class="btn quiet" data-open="${n.who}">Open</button>`;
-    return `<div class="card need ${n.done ? 'done' : ''}" style="--tm:${t.hex}">
-      <div class="who">${bot(t, 26, n.done ? '' : 'wait')}${t.name} <span class="kind">${n.kind}</span><span class="when">${n.when}</span></div>
+      : n.opts.map((o, j) => `<button class="btn ${j ? '' : 'primary'}" data-settle="${n.id}" data-say="You chose ${o}">${o}</button>`).join('') + `<button class="btn quiet" data-open="${n.who}">Open</button>`;
+    return `<div class="card need enter" id="${n.id}" style="--tm:${t.hex};animation-delay:${i * 60}ms">
+      <div class="who">${bot(t, 26, 'wait')}${t.name} <span class="kind">${n.kind}</span><span class="when">${n.when}</span></div>
       <div class="ask">${n.ask}</div>${n.cmd ? `<div class="cmd mono">$ ${n.cmd}</div>` : ''}
       <div class="acts">${acts}</div></div>`;
   }).join('');
+  count();
+}
+
+/* One tap: the button spins while the computer takes the answer, the card
+   says what was decided, then it leaves and the list closes up. */
+async function settle(btn) {
+  const n = NEEDS.find((x) => x.id === btn.dataset.settle);
+  if (!n || n.done) return;
+  const card = $(`#${n.id}`), acts = $('.acts', card), say = btn.dataset.say;
+  n.done = say; navigator.vibrate?.(12);
+  acts.classList.add('locked'); btn.classList.add('busy'); btn.innerHTML = `<span class="spin"></span>${btn.textContent}`;
+  await wait(750);
+  acts.outerHTML = `<div class="settled enter">${CHECK}${say}</div>`;
+  card.querySelector('.bot')?.classList.remove('wait'); card.style.borderColor = 'var(--line)';
+  count(); navigator.vibrate?.([8, 40, 8]);
+  await wait(1300);
+  card.classList.add('leaving');
+  await wait(420); n.gone = true; card.remove();
 }
 
 const LIVE = [
@@ -393,7 +472,7 @@ function renderStatic() {
   const P = [['shop', '4 chats · 1 working'], ['api', '9 chats'], ['site', '2 chats']];
   $('#projects').innerHTML = P.map(([n, l]) => `<button class="row"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><span class="t">${n}</span><span class="l">${l}</span></span><span style="color:var(--fg-3)">›</span></button>`).join('');
   const U = [['tally', 'Daily standup digest', 'In 22 min · every weekday 10:00'], ['press', 'Draft the changelog', 'Today 18:00 · every Friday'], ['scout', 'Check agent CLI releases', 'Tomorrow 09:00 · daily']];
-  $('#upcoming').innerHTML = U.map(([k, t, l]) => `<div class="row">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}</span><span class="l">${l}</span></span><button class="btn" style="min-height:34px;padding:0 12px;font-size:13px">Run now</button></div>`).join('');
+  $('#upcoming').innerHTML = U.map(([k, t, l]) => `<div class="row">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}</span><span class="l">${l}</span></span><button class="btn" data-run style="min-height:34px;padding:0 12px;font-size:13px">Run now</button></div>`).join('');
   const R = [['tally', 'Monday fuel report', 'Failed · could not reach the sheet', 'failed', '1 h'], ['scout', 'Check agent CLI releases', 'Done · 2 updates found', '', '6 h'], ['tally', 'Daily standup digest', 'Done · sent to you', '', 'Yesterday']];
   $('#runs').innerHTML = R.map(([k, t, l, c, w]) => `<button class="row" data-open="${k}">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}<span class="when">${w}</span></span><span class="l" style="${c ? 'color:var(--failed)' : ''}">${l}</span></span></button>`).join('');
   const S = [['Read', 'tickets/2026-12-week-49.csv'], ['Search history', '"tab sleeps" · 7 chats'], ['Read', 'src/map/LiveLayer.tsx'], ['Bash', 'rg -c "fuel_per_km" reports/'], ['Edit', 'notes/fleet-themes.md', true], ['Remember', 'Finance asks for fuel by route on Mondays']];
@@ -409,6 +488,7 @@ function go(where) {
   if (tabs.includes(where)) {
     for (const t of tabs) $(`#s-${t}`).hidden = t !== where;
     $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.go === where));
+    if (typeof glide === 'function') requestAnimationFrame(glide);
   }
   $('#tabs').style.display = where === 'pair' ? 'none' : '';
   $$('.stagebar [data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === where));
@@ -423,23 +503,19 @@ function openChat(key) {
 }
 
 document.addEventListener('click', (e) => {
-  const settle = e.target.closest('[data-settle]');
-  if (settle) {
-    // One tap settles the card and locks it: the desktop may answer too.
-    const n = NEEDS.find((x) => x.id === settle.dataset.settle);
-    n.done = settle.dataset.say; navigator.vibrate?.(12); renderNeeds(); return;
+  const hit = e.target.closest('[data-settle]');
+  if (hit) {
+    settle(hit); return;
   }
   const open = e.target.closest('[data-open]');
   if (open) return openChat(open.dataset.open);
   const opt = e.target.closest('[data-opt]');
-  if (opt && !opt.disabled) {
-    $$('[data-opt]').forEach((o) => { o.disabled = true; }); opt.classList.add('picked'); navigator.vibrate?.(12);
-    $('#chatdot').className = 'dot'; $('#chatst').textContent = 'Working'; $('#send').classList.add('stop');
-    $('#send').innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
-    $('#after').innerHTML = '<div class="them"><span class="typing"><i></i><i></i><i></i></span></div>';
-    const n = NEEDS[0]; if (!n.done) { n.done = `You chose ${opt.textContent.slice(1).trim()}`; renderNeeds(); }
-    $('#msgs').scrollTop = 1e6; return;
-  }
+  if (opt && !opt.disabled) return pick(opt);
+  if (e.target.closest('#send')) return send();
+  const run = e.target.closest('[data-run]');
+  if (run) return runNow(run);
+  const demo = e.target.closest('[data-demo]');
+  if (demo) return demo.dataset.demo === 'load' ? load() : offline();
   const chip = e.target.closest('.chip');
   if (chip) { $$('.chip').forEach((c) => c.setAttribute('aria-pressed', c === chip)); return; }
   if (e.target.closest('#back')) return go($$('.tab').find((b) => b.getAttribute('aria-selected') === 'true').dataset.go);
@@ -451,7 +527,90 @@ document.addEventListener('click', (e) => {
   if (to) { if (to.dataset.go === 'chat') openChat('fleet'); else go(to.dataset.go); }
 });
 
-renderNeeds(); renderStatic(); $('#chatbot').innerHTML = bot(TEAM.fleet, 36, 'wait');
+const STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>';
+const bottom = () => { $('#msgs').scrollTo({ top: 1e6, behavior: 'smooth' }); };
+function working(on) {
+  $('#chatdot').className = on ? 'dot pulse' : 'dot idle'; $('#chatst').textContent = on ? 'Working' : 'Replied just now';
+  $('#send').classList.toggle('stop', on); $('#send').innerHTML = on ? STOP : UP;
+  $('#chatbot').innerHTML = bot(TEAM.fleet, 36, on ? 'work' : '');
+}
+
+/* A turn, start to end: thinking dots, steps counting up as they happen,
+   the reply written out, then the header and the button come back to rest. */
+async function turn(steps, text) {
+  working(true);
+  const box = document.createElement('div'); box.className = 'enter'; box.style.cssText = 'display:flex;flex-direction:column;gap:14px';
+  box.innerHTML = '<div class="them"><span class="typing"><i></i><i></i><i></i></span></div>';
+  $('#after').append(box); bottom();
+  await wait(900);
+  box.innerHTML = '<button class="steps enter"><span class="spin"></span><b>1 step</b> <span class="what"></span></button>';
+  for (let i = 0; i < steps.length; i++) { $('b', box).textContent = `${i + 1} step${i ? 's' : ''}`; $('.what', box).textContent = `· ${steps[i]}`; await wait(700); }
+  $('.steps', box).innerHTML = `${CHECK}<b>${steps.length} steps</b> · done <span style="color:var(--fg-3)">›</span>`;
+  const out = document.createElement('div'); out.className = 'them enter'; box.append(out);
+  const words = text.split(' ');
+  for (let i = 0; i < words.length; i++) { out.innerHTML = `${words.slice(0, i + 1).join(' ')}<span class="cursor"></span>`; bottom(); await wait(45); }
+  out.textContent = text; working(false);
+}
+
+async function pick(opt) {
+  $$('[data-opt]').forEach((o) => { o.disabled = true; });
+  const k = $('.k', opt), was = k.textContent; opt.classList.add('busy'); k.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
+  navigator.vibrate?.(12); await wait(650);
+  k.textContent = was; opt.classList.remove('busy'); opt.classList.add('picked');
+  const n = NEEDS[0]; if (!n.done) { n.done = 'answered'; n.gone = true; $(`#${n.id}`)?.remove(); count(); }
+  turn(['reading src/map/LiveLayer.tsx', 'searching "visibilitychange"', 'writing the plan'], 'Good. I wrote a three-step plan: keep the socket alive with a heartbeat, replay missed positions when the tab wakes, and show a "catching up" chip while it does. Want me to start on the heartbeat?');
+}
+
+/* Sending: the bubble is there at once, dim until the computer has it. */
+let sent = 0;
+async function send() {
+  if ($('#send').classList.contains('stop')) { working(false); $('#after').insertAdjacentHTML('beforeend', '<div class="settled enter" style="color:var(--fg-3)">Stopped</div>'); return; }
+  const texts = ['Yes, start on the heartbeat.', 'Keep it under 200 lines.'];
+  const b = document.createElement('div'); b.className = 'me pending enter'; b.innerHTML = `${texts[sent++ % 2]}<span class="tick">Sending…</span>`;
+  $('#after').append(b); bottom(); navigator.vibrate?.(8);
+  await wait(800); b.classList.remove('pending'); $('.tick', b).textContent = 'Delivered';
+  await wait(500); $('.tick', b).remove();
+  turn(['editing src/map/socket.ts', 'running the tests'], 'Done. The heartbeat is in and the 14 map tests pass.');
+}
+
+async function runNow(btn) {
+  btn.classList.add('busy'); btn.innerHTML = '<span class="spin" style="width:13px;height:13px"></span>Starting'; navigator.vibrate?.(12);
+  await wait(900); btn.innerHTML = `<span style="color:var(--working);display:inline-flex">${CHECK.replace('<svg', '<svg width="14" height="14"')}</span>Started`;
+  await wait(1600); btn.classList.remove('busy'); btn.textContent = 'Run now';
+}
+
+/* First paint and every refresh: bones in the shape of what is coming,
+   never a blank screen. */
+async function load() {
+  go('home'); $('#syncbar').classList.add('on');
+  $('#linkdot').className = 'dot needs pulse'; $('#linkname').textContent = 'Connecting…';
+  const keep = ['#needs', '#live', '#done'].map((q) => [$(q), $(q).innerHTML]);
+  $('#needs').innerHTML = '<div class="skel"></div><div class="skel"></div>'; $('#live').innerHTML = '<div class="skel s" style="width:210px;flex:none"></div><div class="skel s" style="width:210px;flex:none"></div>'; $('#done').innerHTML = '<div class="skel s" style="margin:0;border-radius:0"></div>';
+  await wait(1400);
+  $('#linkdot').className = 'dot'; $('#linkname').textContent = 'Studio Mac'; $('#syncbar').classList.remove('on');
+  for (const [el, html] of keep) el.innerHTML = html;
+  renderNeeds(); renderStatic();
+}
+
+/* The link dropping is said, and so is its return. Nothing freezes silently. */
+async function offline() {
+  const b = $('#banner');
+  b.innerHTML = '<span class="spin" style="width:13px;height:13px"></span>Reconnecting to Studio Mac…'; b.classList.add('on');
+  $('#linkdot').className = 'dot needs pulse'; $('#linkname').textContent = 'Reconnecting…';
+  await wait(2400);
+  b.innerHTML = `<span class="ok" style="display:inline-flex">${CHECK.replace('<svg', '<svg width="15" height="15"')}</span>Back online`;
+  $('#linkdot').className = 'dot'; $('#linkname').textContent = 'Studio Mac'; $('#syncbar').classList.add('on');
+  await wait(1100); b.classList.remove('on'); $('#syncbar').classList.remove('on');
+}
+
+function glide() {
+  const on = $('.tab[aria-selected="true"]'); if (!on) return;
+  const g = $('#glider'); g.style.width = `${on.offsetWidth}px`; g.style.transform = `translateX(${on.offsetLeft - 6}px)`;
+}
+
+renderNeeds(); renderStatic(); $('#chatbot').innerHTML = bot(TEAM.fleet, 36, 'wait'); glide();
+if (!location.hash) load();
 if (location.hash) { const w = location.hash.slice(1); w === 'chat' || w === 'steps' ? (openChat('fleet'), go(w)) : go(w); }
 </script>
 </body>
