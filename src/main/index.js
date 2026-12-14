@@ -95,6 +95,8 @@ const mcpRegistry = require('./mcp-registry');
 const { MCP_GALLERY } = require('../shared/mcp-gallery');
 const completed = require('./completed');
 const { phoneChat, phoneFolders } = require('./phone-folders');
+const { createPhoneTeam } = require('./phone-team');
+const { chatTitle } = require('../shared/chat-title');
 const prState = require('./pr-state');
 const pinned = require('./pinned');
 const chatTitles = require('./chat-titles');
@@ -141,8 +143,12 @@ let mobileGate = {
   card() { return { status: 'off', note: 'Phone link is off.' }; },
   follow() {},
   publish() {},
+  pushTeam() {},
   stop() {},
 };
+// The phone's view of the team (phone-team.js), made once the stores it
+// reads are up.
+let phoneTeam = null;
 // One preview per preview tab. The right column is a strip of tabs and a folder
 // can have several previews open at once, so the tab is what a page belongs to;
 // the folder it is filed under is only what decides whether it goes when that
@@ -461,8 +467,21 @@ function phoneMessages(messages, acp = () => false) {
   return mapped;
 }
 
+/* A teammate's chat is tagged by the window between turns, so one still on
+   its first turn, or one the phone started that the window never had, is
+   told by the live session's own teammate. */
+function withLiveTeammate(rows) {
+  const live = new Map();
+  for (const [key, agent] of sessions) {
+    const id = agent && !agent.closed ? agent.sessionId : null;
+    const mate = id ? chatPrefs.teammateOf(key) : null;
+    if (mate) live.set(recordOf(chatSegments.all(), id)?.head || id, mate);
+  }
+  return rows.map((r) => (r.teammate || !live.has(r.id) ? r : { ...r, teammate: live.get(r.id) }));
+}
+
 async function listChatsForPhone(dir) {
-  const sessions = await sessionsIn(dir);
+  const sessions = withLiveTeammate(await sessionsIn(dir));
   return {
     folder: path.basename(dir) || dir,
     chats: sessions.map(phoneChat),
@@ -568,7 +587,7 @@ async function listProjectsForPhone() {
     entries.push({
       dir,
       name: path.basename(dir) || dir,
-      sessions: await sessionsIn(dir),
+      sessions: withLiveTeammate(await sessionsIn(dir)),
     });
   }
   return {
@@ -721,8 +740,32 @@ function stopProject(dir) {
 }
 
 function send(channel, payload) {
+  // Before the window hears it, so the rail it refreshes on this finds the tag.
+  tagPhoneChat(channel, payload);
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   mobileGate.publish(channel, forPhone(payload));
+  phoneTeam?.note(channel, payload);
+}
+
+/* A teammate's chat the phone started has no tab in the window to tag it,
+   so main files it under the teammate by its first session once it has
+   one, and keeps its latest reply beside it as each turn ends. */
+function tagPhoneChat(channel, payload) {
+  const chat = payload?.chat;
+  if (typeof chat !== 'string' || !phoneChats.has(chat)) return;
+  const mateId = chatPrefs.teammateOf(chat);
+  if (!mateId || !teammates.get(mateId)) return;
+  try {
+    if (channel === 'agent:ready' && typeof payload.sessionId === 'string' && payload.sessionId) {
+      const sid = payload.sessionId;
+      const head = recordOf(chatSegments.all(), sid)?.head || sid;
+      if (!chatTeammates.get(head)) chatTeammates.record(head, { teammate: mateId, dir: cwdOfChat(chat) });
+    } else if (channel === 'agent:message' && payload.msg?.type === 'result') {
+      const head = headOfChat(chat);
+      const reply = typeof payload.msg.result === 'string' ? payload.msg.result : '';
+      if (head && reply.trim()) chatTeammates.record(head, { teammate: mateId, reply, dir: cwdOfChat(chat), at: Date.now() });
+    }
+  } catch {}
 }
 
 // The phone names a saved chat h:<provider>:<session>, and a chat it started
@@ -744,7 +787,10 @@ function phoneChatOf(chat) {
 function forPhone(payload) {
   if (!payload || typeof payload.chat !== 'string') return payload;
   const chat = phoneChatOf(payload.chat);
-  return chat === payload.chat ? payload : { ...payload, chat };
+  // A teammate's chat says whose it is, so the phone draws it as theirs.
+  const mate = teammateOfChat(payload.chat, sessions.get(payload.chat)?.sessionId || null);
+  if (chat === payload.chat && !mate) return payload;
+  return { ...payload, chat, ...(mate && { teammate: mate.id }) };
 }
 
 // One running agent per session: whichever side sends, the turn goes to the
@@ -2605,6 +2651,7 @@ function notifyMain(title, body, { chat = null, page = null, filter = null } = {
 // Straight to the window, not the phone: the schedule is the window's.
 function toWindow(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  if (/^(actions|routines|skills|work):/.test(channel)) phoneTeam?.dirty();
 }
 
 /* Routines (routines.js). The window owns the chats, so a run is handed to
@@ -2677,6 +2724,128 @@ const actions = createActions({
     }
   },
 });
+/* The phone's team view (phone-team.js) and the ops behind it. A chat is
+   named to the phone the way its live frames name it: a chat the phone
+   started by its own key, any other by h:<provider>:<first session>. */
+const providerOfSession = (session, fallback = null) => owners.get(session) || chatSegments.get(session)?.[0]?.provider || fallback || 'claude';
+const phoneTitle = (key, head) => (head && (chatTitles.get(head) || railTitles.get(head))) || turnTitles.get(key) || 'New chat';
+
+function phoneDescribe(key) {
+  const agent = sessions.get(key);
+  const named = typeof key === 'string' && key.startsWith('h:') ? key.split(':').slice(2).join(':') : null;
+  const session = agent?.sessionId || named || null;
+  const head = session ? (recordOf(chatSegments.all(), session)?.head || session) : null;
+  const mate = teammateOfChat(key, session);
+  return { chat: phoneChatOf(key), session: head, teammate: mate?.id || null, project: cwdOfChat(key), title: phoneTitle(key, head) };
+}
+
+function phoneHeadChat(head, mate = null) {
+  const live = liveChatFor(head);
+  if (live) return { chat: phoneChatOf(live), session: head };
+  return { chat: `h:${providerOfSession(head, mate?.provider)}:${head}`, session: head };
+}
+
+function phoneLiveChats() {
+  const out = [];
+  for (const [key, agent] of sessions) {
+    if (!agent || agent.closed) continue;
+    const waiting = (agent.pending?.size || 0) > 0 || [...bridgePending.values()].some((b) => b.chat === key);
+    const working = !!(agent.working ?? agent.busy);
+    out.push({ ...phoneDescribe(key), key, provider: agent.provider || chatPrefs.providerOf(key, provider), state: waiting ? 'waiting' : working ? 'working' : 'idle' });
+  }
+  return out;
+}
+
+phoneTeam = createPhoneTeam({
+  describe: phoneDescribe,
+  describeSession: (key, session, mateId) => {
+    if (key && sessions.has(key)) return phoneDescribe(key);
+    const head = session ? (recordOf(chatSegments.all(), session)?.head || session) : null;
+    const mate = mateId ? teammates.get(mateId) : null;
+    const tag = head ? chatTeammates.get(head) : null;
+    return head
+      ? { ...phoneHeadChat(head, mate), project: tag?.dir || mate?.dir || null }
+      : { chat: null, session: null, project: mate?.dir || null };
+  },
+  headChat: (head, mate) => phoneHeadChat(head, mate),
+  stillPending: (chat, id) => !!sessions.get(chat)?.pending?.has?.(id) || bridgePending.has(id),
+  openCards: () => actions.list({ state: 'open' }),
+  teammates: () => teammates.list(),
+  teammateTags: () => Object.entries(chatTeammates.all()).map(([head, v]) => ({ head, ...v })),
+  liveChats: phoneLiveChats,
+  routines: () => routines.list({}),
+  runById: (id) => routines.ledger().find((e) => e.id === id) || null,
+  projects: (live) => openDirs().filter((dir) => dir !== CHATS_DIR).map((dir) => ({
+    dir,
+    name: path.basename(dir) || dir,
+    branch: git.branch(dir),
+    working: live.filter((c) => c.project === dir && c.state === 'working').length,
+    waiting: live.filter((c) => c.project === dir && c.state === 'waiting').length,
+  })),
+});
+
+/* A card answered from the phone. actions.js takes the decision once under
+   its lock; a card answered elsewhere first comes back as `already`. */
+async function answerForPhone({ id, labels, other, dismissed }) {
+  if (!actions.get(id)) return { error: 'That card is gone.', gone: true };
+  const res = await actions.answer(id, { labels, other, dismissed, by: 'phone' });
+  phoneTeam.dirty();
+  if (res?.ok) return { delivered: !!res.delivered, ...(res.error && { warning: res.error }) };
+  const now = actions.get(id);
+  if (now && now.state !== 'open') return { error: res?.error || 'That card was already answered.', already: true, state: now.state, by: now.by || null };
+  return { error: res?.error || 'Could not save that answer. Try again.' };
+}
+
+/* A teammate's conversations, newest first: the chats filed under it, and
+   any still on a first turn the window has not tagged yet. Its folder is
+   opened in the background so the phone can read them (transcript). */
+async function conversationsForPhone(id) {
+  const mate = teammates.get(id);
+  if (!mate) return { error: 'That teammate is no longer on your team.' };
+  if (!known(mate.dir)) addProject(mate.dir, { focus: false, evict: false });
+  const tags = Object.entries(chatTeammates.all()).filter(([, v]) => v.teammate === id);
+  const rows = new Map();
+  for (const dir of new Set([mate.dir, ...tags.map(([, v]) => v.dir).filter(Boolean)])) {
+    if (!known(dir)) continue;
+    try { for (const r of await sessionsIn(dir)) rows.set(r.id, r); } catch {}
+  }
+  const live = phoneLive();
+  const chats = tags.map(([head, v]) => {
+    const r = rows.get(head);
+    const at = v.replyAt || v.at || r?.at || 0;
+    return {
+      id: head,
+      chat: phoneHeadChat(head, mate).chat,
+      provider: r?.provider || providerOfSession(head, mate.provider),
+      title: (r?.title && r.title.trim()) || chatTitles.get(head) || 'Chat',
+      at: Math.round(Math.max(at, r?.at || 0)),
+      reply: v.reply || '',
+      project: v.dir || mate.dir,
+      state: live[head] || 'idle',
+    };
+  });
+  for (const c of phoneLiveChats()) {
+    if (c.teammate !== id || (c.session && chats.some((x) => x.id === c.session))) continue;
+    chats.push({ id: c.session, chat: c.chat, provider: c.provider, title: c.title, at: Date.now(), reply: '', project: c.project, state: c.state });
+  }
+  chats.sort((a, b) => b.at - a.at);
+  return { chats };
+}
+
+// A folder's branch and what is not committed yet. A git status and a
+// numstat, so asked for when the phone opens the folder, not on every push.
+async function factsForPhone(dir) {
+  const res = await diff.status(dir);
+  const files = Array.isArray(res.files) ? res.files : [];
+  return {
+    branch: git.branch(dir),
+    repo: !!res.repo,
+    files: files.length,
+    added: files.reduce((n, f) => n + (Number(f.added) || 0), 0),
+    removed: files.reduce((n, f) => n + (Number(f.removed) || 0), 0),
+  };
+}
+
 const workRelay = createRelay({
   send: (payload) => {
     if (!win || win.isDestroyed()) return false;
@@ -3233,6 +3402,14 @@ async function sendWithHandoff(agent, text, images, handoff) {
    hears agent:rollover to open the new segment and draw its seam. An agent
    with no instruction channel of its own gets the teammate's preamble again,
    since the fresh session has never seen it. */
+// What an agent with no instruction channel of its own is told ahead of a
+// teammate chat's first message.
+async function preambleFor(chat, mate) {
+  const computer = mate.computer && (await offersComputer(mate)) ? computerInstructions('') : '';
+  const parts = memory.parts(mate.id, { prefix: '', recall: recall.isOn(mate) });
+  return [computer, teamNoteFor(chat, null, ''), routinesNoteFor(chat, null, ''), skillsNoteFor(chat, null, ''), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n');
+}
+
 async function rollOver(chat, { roll, text, session, provider: want }) {
   const resume = session || sessions.get(chat)?.sessionId || null;
   const mate = teammateOfChat(chat, resume);
@@ -3243,9 +3420,7 @@ async function rollOver(chat, { roll, text, session, provider: want }) {
   stopChat(chat);
   let said = text;
   if (mate && !takesInstructions(runs)) {
-    const computer = mate.computer && (await offersComputer(mate)) ? computerInstructions('') : '';
-    const parts = memory.parts(mate.id, { prefix: '', recall: recall.isOn(mate) });
-    const told = [computer, teamNoteFor(chat, null, ''), routinesNoteFor(chat, null, ''), skillsNoteFor(chat, null, ''), parts?.notes || '', (mate.instructions || '').trim(), parts?.blocks || ''].filter(Boolean).join('\n\n');
+    const told = await preambleFor(chat, mate);
     if (told) said = withInstructions(text, told);
   }
   send('agent:rollover', {
@@ -3253,6 +3428,50 @@ async function rollOver(chat, { roll, text, session, provider: want }) {
     tokens: roll.tokens, idleFor: roll.idleFor, before: roll.before,
   });
   return { text: said, session: null, handoff: { text: roll.packet, items: null, whole: null } };
+}
+
+// The first thing typed in a chat, its name until the window has one.
+const turnTitles = new Map();
+
+/* A message from the phone. One naming a teammate starts or carries on that
+   teammate's chat in its folder, opened in the background if the window has
+   not got it, on the teammate's agent, model and mode. A new chat takes the
+   mode and model the phone picked, if it picked one. */
+async function phoneTurn(turn) {
+  const { chat, session } = turn;
+  let { project, provider: runs, text } = turn;
+  let mate = null;
+  if (turn.teammate) {
+    mate = teammates.get(turn.teammate);
+    if (!mate) return { error: 'That teammate is no longer on your team.' };
+    project = mate.dir;
+    if (!known(project)) {
+      const res = addProject(project, { focus: false, evict: false });
+      if (res?.error || !known(project)) return { error: res?.error || `${mate.name}'s folder could not be opened.` };
+    }
+    if (!isProviderId(runs)) runs = mate.provider || 'claude';
+  }
+  if (!isProviderId(runs)) runs = 'claude';
+  const live = sessions.get(chat);
+  const fresh = !session && !(live && !live.closed) && !chatPrefs.teammateOf(chat);
+  if (fresh && mate) {
+    chatPrefs.setTeammate(chat, mate.id);
+    chatPrefs.setProvider(chat, runs);
+    chatPrefs.setMode(chat, turn.mode || mate.mode || 'ask');
+    // No model is the CLI's own pick, as on the desktop.
+    chatPrefs.setModel(chat, typeof turn.model === 'string' ? turn.model : mate.model || '');
+    chatPrefs.setEffort(chat, mate.effort || '');
+    if (!takesInstructions(runs)) {
+      const told = await preambleFor(chat, mate);
+      if (told) text = withInstructions(text, told);
+    }
+  } else if (fresh) {
+    if (turn.mode) chatPrefs.setMode(chat, turn.mode);
+    if (typeof turn.model === 'string') chatPrefs.setModel(chat, turn.model);
+  }
+  const res = await deliverTurn({ ...turn, text, project, provider: runs, from: 'phone' });
+  if (!res || res.error) return res;
+  return { ...res, project, ...(mate && { teammate: mate.id }) };
 }
 
 async function deliverTurn({ chat, text, images, project, session, provider, from, nonce, handoff: rawHandoff, team, routine, work }) {
@@ -3362,6 +3581,11 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
       if (run) asked = `${pre[1] || ''}${run}`;
     }
     const said = delta ? `${delta}\n\n${asked}` : asked;
+    if (!turnTitles.has(target)) {
+      const typed = splitInstructions(unwrapHandoff(text).text).text;
+      if (typed.trim()) turnTitles.set(target, chatTitle(typed));
+    }
+    if (idle) phoneTeam?.began(target);
     // A review waiting for this chat to go idle waits for this turn instead.
     reviewer.busy(target);
     sessionSize.busy(target);
@@ -3393,7 +3617,7 @@ async function deliverTurn({ chat, text, images, project, session, provider, fro
 /* The person's answer to a card, from the window or the phone, for the chat
    it names: only that chat's own cards can be answered by it, bridge cards
    included. Nothing an agent sends reaches here. */
-function deliverDecision({ chat, id, decision, input }) {
+function deliverDecision({ chat, id, decision, input, from = null }) {
   const named = typeof chat === 'string' && chat.startsWith('h:') && !sessions.has(chat)
     ? chat.split(':').slice(2).join(':')
     : null;
@@ -3404,6 +3628,10 @@ function deliverDecision({ chat, id, decision, input }) {
   if (settleBridge(id, decision, owner)) return true;
   const ok = sessions.get(owner)?.decide(id, decision, input) === true;
   if (ok) settleWaiting(owner);
+  // The window draws its own answers; one from the phone it has to be told,
+  // or its copy of the card would wait for an answer already given.
+  if (ok && from === 'phone') send('agent:decided', { chat: owner, id, decision });
+  if (ok) phoneTeam?.dirty();
   // A project session's card answered anywhere: the relayed copy in its
   // teammate's chat goes, and the work line is no longer amber (phase 6c).
   if (ok && delegations.waiting(owner, false)) send('work:askGone', { chat: owner, id });
@@ -4261,7 +4489,10 @@ function registerIpc() {
   // Each with `workProjects`, its projects with its own folder when that is a
   // repo, which the window needs for the ACP agents' first-message notes.
   const withWork = (list) => list.map((t) => ({ ...t, workProjects: projectsOf(t) }));
-  teammates.on('changed', (list) => { if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', withWork(list)); });
+  teammates.on('changed', (list) => {
+    if (win && !win.isDestroyed()) win.webContents.send('teammates:changed', withWork(list));
+    phoneTeam?.dirty();
+  });
   const refused = (e) => (e instanceof Refusal ? { error: e.message, fields: e.fields } : { error: e.message });
   ipcMain.handle('teammates:list', () => withWork(teammates.list()));
   ipcMain.handle('teammates:create', (_e, { teammate } = {}) => {
@@ -5302,12 +5533,26 @@ app.whenReady().then(async () => {
   mobileGate = await startMobileGate({
     focused: () => focused,
     knownProject: known,
-    deliverTurn: (turn) => deliverTurn({ ...turn, from: 'phone' }),
-    deliverDecision,
+    deliverTurn: phoneTurn,
+    deliverDecision: (d) => deliverDecision({ ...d, from: 'phone' }),
     listChats: listChatsForPhone,
     listProjects: listProjectsForPhone,
     readTranscript: transcriptForPhone,
+    teamSnapshot: () => phoneTeam.snapshot(),
+    answerCard: answerForPhone,
+    runRoutine: (id) => {
+      const res = routines.runNow(id);
+      return res.error ? res : { run: res.run };
+    },
+    dismissNeed: (id) => phoneTeam.dismiss(id),
+    listConversations: conversationsForPhone,
+    listModels: () => ({
+      models: allModels().map((m) => ({ value: m.value, name: m.displayName || m.value, provider: m.provider })),
+      modes: ['plan', 'ask', 'auto'],
+    }),
+    projectFacts: factsForPhone,
   });
+  phoneTeam.onPush(() => mobileGate.pushTeam());
   registerIpc();
   await createWindow();
   console.log(`[conn] bridge listening on ${bridge.url}`);

@@ -15,7 +15,7 @@ const conn = {
   dir: '/work/conn',
   name: 'conn',
   sessions: [
-    { id: 'aaaabbbb-cccc-4ddd-8eee-fffffffffff3', title: 'Phone list', at: 40, provider: 'claude' },
+    { id: 'aaaabbbb-cccc-4ddd-8eee-fffffffffff3', title: 'Phone list', at: 40, provider: 'claude', teammate: 'tm_ad9f1951a505' },
   ],
 };
 
@@ -34,6 +34,9 @@ const folders = phoneFolders([shop, conn], {
 assert.deepEqual(folders.map((folder) => folder.name), ['conn', 'shop']);
 assert.equal(folders[0].chats[0].state, 'working');
 assert.equal(folders[0].chats[0].title, 'Phone list');
+// A teammate's chat names the teammate; a plain chat has no teammate key.
+assert.equal(folders[0].chats[0].teammate, 'tm_ad9f1951a505');
+assert.equal(Object.hasOwn(folders[1].chats[0], 'teammate'), false);
 assert.deepEqual(folders[1].chats.map((chat) => chat.title), ['Cart total', 'Needs a look']);
 assert.equal(folders[1].chats[0].pinAt, 50);
 assert.equal(folders[1].chats[1].state, 'waiting');
