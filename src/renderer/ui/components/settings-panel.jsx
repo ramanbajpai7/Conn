@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  BellIcon, CheckIcon, ChevronRightIcon, CircleAlertIcon, EyeIcon, EyeOffIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
+  BellIcon, CheckIcon, ChevronRightIcon, CircleAlertIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon,
   InfoIcon, KeyboardIcon, LockKeyholeIcon, MessageSquareIcon, MonitorIcon, MonitorCogIcon, MoonIcon, PaletteIcon, PowerIcon,
   RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, SparklesIcon, SquareTerminalIcon, SunIcon, UsersIcon,
 } from 'lucide-react';
@@ -1748,25 +1748,65 @@ function PhoneQr({ text }) {
 
   // Scanners need a white quiet zone around the finder patterns even in a dark theme.
   return (
-    <div>
-      <svg
-        viewBox={`-4 -4 ${size + 8} ${size + 8}`}
-        shapeRendering="crispEdges"
-        aria-label="Phone connection QR code"
-        className="size-44 rounded-lg border bg-white text-black">
-        <path d={d} fill="currentColor" />
-      </svg>
-    </div>
+    <svg
+      viewBox={`-4 -4 ${size + 8} ${size + 8}`}
+      shapeRendering="crispEdges"
+      aria-label="Phone connection QR code"
+      className="size-48 shrink-0 rounded-[14px] bg-white text-black shadow-[0_1px_2px_rgb(0_0_0/.12)] ring-1 ring-line">
+      <path d={d} fill="currentColor" />
+    </svg>
   );
 }
 
-const masked = (value) => `${String(value).slice(0, 4)}${'•'.repeat(12)}`;
+const PHONE_STEPS = ['Open Conn on your phone', 'Tap Scan on the pairing screen', 'Point the camera at this code'];
+
+const folderName = (dir) => String(dir || '').split(/[\\/]/).filter(Boolean).pop() || dir;
+
+/* Whether a phone is on the link right now. Main sends the card again when one
+   joins or leaves, so this is the gate's own answer and not a guess. */
+function PhoneStatus({ linked }) {
+  return (
+    <span
+      data-slot="phone-status"
+      data-linked={linked ? '' : undefined}
+      className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-muted px-2.5 font-medium text-[12px] text-fg-2 data-[linked]:border-emerald-500/30 data-[linked]:bg-emerald-500/10 data-[linked]:text-emerald-600 dark:data-[linked]:text-emerald-400">
+      <span className={`size-1.5 rounded-full ${linked ? 'bg-emerald-500' : 'animate-pulse bg-fg-3'}`} />
+      {linked ? 'Phone connected' : 'Waiting for a phone'}
+    </span>
+  );
+}
+
+// A value that is also a key to this computer: shown as dots until asked for.
+function PhoneSecret({ label, value, secret = false }) {
+  const [shown, setShown] = useState(!secret);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return undefined;
+    const t = setTimeout(() => setDone(false), 1400);
+    return () => clearTimeout(t);
+  }, [done]);
+  return (
+    <Row label={label}>
+      <span className="max-w-[34ch] truncate font-mono text-[12.5px] text-fg-2" title={shown ? value : undefined}>
+        {shown ? value : '•'.repeat(Math.min(24, value.length))}
+      </span>
+      {secret && (
+        <Button variant="ghost" size="sm" onClick={() => setShown((v) => !v)}>{shown ? 'Hide' : 'Show'}</Button>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        className="min-w-[68px]"
+        onClick={() => { navigator.clipboard?.writeText(value); setDone(true); }}>
+        {done ? <><CheckIcon className="size-3.5" />Copied</> : 'Copy'}
+      </Button>
+    </Row>
+  );
+}
 
 function Phone() {
   const [card, setCard] = useState(null);
-  // The code and the token let a phone drive this computer, so they stay
-  // covered until asked for. The QR is the same secret, drawn.
-  const [shown, setShown] = useState(false);
+  const [manual, setManual] = useState(false);
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     const api = window.conn?.phone;
@@ -1781,42 +1821,71 @@ function Phone() {
   }, []);
 
   if (!card) return null;
-  if (card.status === 'off') return <Section title="Pair a phone" note={card.note} />;
-  const secret = (line) => line.label === 'Token';
+
+  if (card.status === 'off') {
+    return (
+      <section data-slot="phone-off" className="mb-7 flex flex-col items-center rounded-[14px] border border-dashed border-line bg-sheet px-6 py-12 text-center">
+        <span className="mb-4 grid size-11 place-items-center rounded-full bg-muted text-fg-3"><SmartphoneIcon className="size-5" /></span>
+        <h3 className="font-medium text-[15px]">The phone link is off</h3>
+        <p className="mt-1.5 max-w-[42ch] text-[13px] text-fg-2 leading-relaxed">{card.note}</p>
+      </section>
+    );
+  }
+
+  const line = (label) => card.lines.find((l) => l.label === label)?.value || '';
+  const folder = line('Folder');
   const unpair = async () => {
     setAsking(false);
     const next = await window.conn.phone.renew().catch(() => null);
     if (next) setCard(next);
     toast('Phone unpaired', 'The old code no longer works. Scan the new one to pair again.');
   };
+
   return (
     <>
-      <Section title="Pair a phone" note="Scan this with Conn on your phone. A new scan replaces the link. Anyone with this code can drive your chats, so keep it to yourself.">
-        <div className="py-4">
+      <section data-slot="phone-pair" className="mb-7 rounded-[14px] border border-line bg-sheet p-6">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-6">
           <PhoneQr text={card.ticket} />
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <FieldLabel className="font-medium text-[14px]">Code</FieldLabel>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" data-slot="phone-reveal" onClick={() => setShown((v) => !v)}>
-                {shown ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
-                {shown ? 'Hide' : 'Show'}
-              </Button>
-              <Button variant="outline" onClick={() => copy(card.ticket)}>Copy</Button>
-            </div>
-          </div>
-          {shown && (
-            <p data-slot="phone-code" className="mt-2 break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px] leading-relaxed text-muted-foreground">
-              {card.ticket}
+          <div className="min-w-[240px] flex-1">
+            <PhoneStatus linked={!!card.paired} />
+            <h3 className="mt-3 font-semibold text-[19px] tracking-[-0.01em]">
+              {card.paired ? 'Your phone is connected' : 'Connect your phone'}
+            </h3>
+            <p className="mt-1 text-[13px] text-fg-2 leading-relaxed">
+              {card.paired
+                ? 'Chats, teammates and anything that needs you show up on it. Scan again to move the link to another phone.'
+                : 'Follow your chats, answer what needs you and start new work from your phone.'}
             </p>
-          )}
+            <ol className="mt-4 flex flex-col gap-2.5">
+              {PHONE_STEPS.map((step, i) => (
+                <li key={step} className="flex items-center gap-2.5 text-[13.5px]">
+                  <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-muted font-medium text-[11.5px] text-fg-2 tabular-nums">{i + 1}</span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
-        {card.lines.map((line) => (
-          <Row key={line.label} label={line.label}>
-            <Mono title={secret(line) && !shown ? 'Hidden' : undefined}>{secret(line) && !shown ? masked(line.value) : line.value}</Mono>
-            <Button variant="outline" onClick={() => copy(line.value)}>Copy</Button>
-          </Row>
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-line border-t pt-4 text-[12.5px] text-fg-3">
+          <span className="inline-flex min-w-0 items-center gap-1.5" title={folder}>
+            <FolderOpenIcon className="size-3.5 shrink-0" />
+            <span className="truncate">Sharing <span className="font-medium text-fg-2">{folderName(folder)}</span></span>
+          </span>
+          <span>Phone and computer on the same network</span>
+          <span>One phone at a time</span>
+        </div>
+      </section>
+
+      <Section title="Can't scan?" note="Paste this code on the phone's pairing screen instead. Anyone with it can reach this computer's chats, so treat it like a password.">
+        <PhoneSecret label="Pairing code" value={card.ticket} secret />
+        <Row label="Connection details" hint="The address, token and folder the code is made of.">
+          <Button variant="outline" size="sm" onClick={() => setManual((v) => !v)}>{manual ? 'Hide' : 'Show'}</Button>
+        </Row>
+        {manual && card.lines.map((l) => (
+          <PhoneSecret key={l.label} label={l.label} value={l.value} secret={l.label === 'Token'} />
         ))}
       </Section>
+
       <Section title="Paired phone">
         <Row
           label={card.paired ? 'A phone is connected' : 'No phone connected'}

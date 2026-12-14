@@ -1,46 +1,88 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { onLink, type LinkState } from '../conn-live';
-import { radius, space, themed, type, zinc } from '../theme/zinc';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLink } from '../model';
+import { Check, springy, Spinner, useLoop, useOpen } from '../motion';
+import { themed, zinc } from '../theme/zinc';
+import { Icon } from './icons';
 
-// Shown only while a paired phone has lost Conn. A phone that was never
-// paired gets the empty state on the chat list instead.
-export function LinkBanner({ paired }: { paired: boolean }) {
-  const [link, setLink] = useState<LinkState>({ online: true, reason: '' });
-  useEffect(() => onLink(setLink), []);
-  if (!paired || link.online || link.reason === '') return null;
-  const retrying = link.reason.startsWith('Reconnecting');
+/* The link dropping is said, and so is its return: a pill slides down
+   with "Reconnecting…" and a spinner, turns into "Back online" with a tick,
+   then slides away. A thin bar runs along the top while the phone catches
+   up. Nothing freezes silently. */
+
+export function LinkBanner() {
+  const link = useLink();
+  const insets = useSafeAreaInsets();
+  const down = link.phase === 'reconnecting' || link.phase === 'offline';
+  const show = down || link.back;
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (link.phase === 'reconnecting') setText(`Reconnecting to ${link.computer}…`);
+    else if (link.phase === 'offline') setText(link.reason || 'Offline');
+    else if (link.back) setText('Back online');
+  }, [link]);
+  const t = useOpen(show, 350, springy);
   return (
-    <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      {retrying ? (
-        <ActivityIndicator size="small" color={zinc.waiting} />
-      ) : (
-        <Ionicons name="cloud-offline-outline" size={17} color={zinc.waiting} />
-      )}
-      <Text style={styles.text}>{link.reason}</Text>
-    </View>
+    <Animated.View
+      pointerEvents="none"
+      accessibilityLiveRegion="polite"
+      style={[
+        styles.wrap,
+        { top: insets.top + 8, opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }] },
+      ]}
+    >
+      <View style={styles.banner}>
+        {link.phase === 'reconnecting' ? (
+          <Spinner size={13} color={zinc.fg} />
+        ) : link.phase === 'offline' ? (
+          <Icon name="close" size={14} color={zinc.failed} />
+        ) : (
+          <Check size={15} />
+        )}
+        <Text style={styles.text} numberOfLines={1}>
+          {text}
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+export function SyncBar({ on }: { on: boolean }) {
+  const insets = useSafeAreaInsets();
+  const t = useLoop(1000, on);
+  const shown = useOpen(on, 200);
+  const [w, setW] = useState(390);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={[styles.sync, { top: insets.top, opacity: shown }]}
+    >
+      <Animated.View
+        style={[
+          styles.syncFill,
+          { width: w * 0.3, transform: [{ translateX: t.interpolate({ inputRange: [0, 1], outputRange: [-w * 0.3, w * 1.05] }) }] },
+        ]}
+      />
+    </Animated.View>
   );
 }
 
 const styles = themed(() => StyleSheet.create({
+  wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm + 2,
-    borderRadius: radius.md,
-    borderCurve: 'continuous',
-    backgroundColor: zinc.waitingFill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: zinc.waitingBorder,
+    gap: 8,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 99,
+    backgroundColor: zinc.bar,
+    boxShadow: zinc.shadow,
+    maxWidth: '92%',
   },
-  text: {
-    ...type.subhead,
-    flex: 1,
-    color: zinc.text,
-  },
+  text: { color: zinc.fg, fontSize: 13, fontWeight: '600' },
+  sync: { position: 'absolute', left: 0, right: 0, height: 2, overflow: 'hidden' },
+  syncFill: { height: 2, borderRadius: 9, backgroundColor: zinc.brand },
 }));

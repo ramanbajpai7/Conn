@@ -149,11 +149,11 @@ const leaves = texts(React.createElement(ChatItemView, {
 const joined = leaves.map((leaf) => leaf.text).join('');
 assert.equal(joined.includes('**See**'), false, 'bold markers stay visible');
 assert.ok(
-  leaves.some((leaf) => leaf.text === 'See' && (leaf.style.fontWeight === 'bold' || leaf.style.fontWeight === '700') && leaf.style.color === '#F2F2F3'),
+  leaves.some((leaf) => leaf.text === 'See' && (leaf.style.fontWeight === 'bold' || leaf.style.fontWeight === '700') && leaf.style.color === '#EDEDED'),
   'See is bold',
 );
 assert.ok(
-  leaves.some((leaf) => leaf.text === 'code' && leaf.style.backgroundColor === '#232326'),
+  leaves.some((leaf) => leaf.text === 'code' && leaf.style.backgroundColor === '#1C1C1E'),
   'inline code text',
 );
 assert.ok(

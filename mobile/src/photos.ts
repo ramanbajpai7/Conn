@@ -141,3 +141,13 @@ export async function takePhotos(source: PhotoSource, room: number): Promise<Pho
     }
   }
 }
+
+// An image copied on the phone, as a photo for the draft. The clipboard
+// hands it over as a data URL; a too-big one is left out like a picked one.
+export function photoFromDataUrl(dataUrl: string, width: number, height: number): Photo | null {
+  const match = /^data:image\/jpeg;base64,(.+)$/.exec(dataUrl);
+  if (!match) return null;
+  const data = match[1];
+  if (data.length > PHOTO_CHARS) return null;
+  return { name: 'pasted.jpg', media: 'image/jpeg', data, uri: dataUrl, width, height };
+}

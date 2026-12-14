@@ -1,9 +1,26 @@
 import { useSyncExternalStore } from 'react';
-import { Appearance, type TextStyle } from 'react-native';
+import { Appearance, Platform, type TextStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type Palette = {
+  // The prototype's names (docs/plans/phone/prototype).
   ground: string;
+  sheet: string;
+  raisedFill: string;
+  hover: string;
+  line: string;
+  line2: string;
+  fg: string;
+  fg2: string;
+  fg3: string;
+  brand: string;
+  needs: string;
+  failed: string;
+  info: string;
+  bar: string;
+  code: string;
+  shadow: string;
+  // Older names, still read by the transcript, markdown and question card.
   text: string;
   muted: string;
   faint: string;
@@ -28,53 +45,83 @@ type Palette = {
 };
 
 const dark: Palette = {
-  ground: '#0F0F10',
-  text: '#F2F2F3',
+  ground: '#0B0B0C',
+  sheet: '#141415',
+  raisedFill: '#1C1C1E',
+  hover: '#232326',
+  line: '#262629',
+  line2: '#323236',
+  fg: '#EDEDED',
+  fg2: '#A1A1A6',
+  fg3: '#6E6E73',
+  brand: '#FF5A1F',
+  needs: '#F6B04A',
+  failed: '#F2555A',
+  info: '#5B9DFF',
+  bar: 'rgba(28, 28, 30, 0.92)',
+  code: '#0F0F10',
+  shadow: '0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05)',
+  text: '#EDEDED',
   muted: '#A1A1A6',
   faint: '#6E6E73',
-  border: '#2A2A2D',
-  secondary: '#232326',
-  input: '#18181A',
+  border: '#262629',
+  secondary: '#1C1C1E',
+  input: '#141415',
   chrome: '#141415',
-  raised: '#1A1A1C',
-  accent: '#E8743B',
+  raised: '#141415',
+  accent: '#FF5A1F',
   accentText: '#FFFFFF',
-  send: '#F2F2F3',
-  sendGlyph: '#111112',
-  working: '#3DD598',
-  workingFill: 'rgba(61, 213, 152, 0.12)',
-  waiting: '#F5B544',
-  waitingBorder: 'rgba(245, 181, 68, 0.32)',
-  waitingFill: 'rgba(245, 181, 68, 0.08)',
-  finished: '#2DD4AE',
-  danger: '#F05252',
-  dangerFill: 'rgba(240, 82, 82, 0.10)',
+  send: '#EDEDED',
+  sendGlyph: '#0B0B0C',
+  working: '#4CC38A',
+  workingFill: 'rgba(76, 195, 138, 0.14)',
+  waiting: '#F6B04A',
+  waitingBorder: 'rgba(246, 176, 74, 0.38)',
+  waitingFill: 'rgba(246, 176, 74, 0.16)',
+  finished: '#4CC38A',
+  danger: '#F2555A',
+  dangerFill: 'rgba(242, 85, 90, 0.12)',
   scrim: 'rgba(0, 0, 0, 0.55)',
 };
 
 const light: Palette = {
-  ground: '#F6F6F4',
-  text: '#18181B',
-  muted: '#55555C',
-  faint: '#8A8A90',
-  border: '#E3E3E0',
-  secondary: '#ECECE9',
+  ground: '#EFEFED',
+  sheet: '#FFFFFF',
+  raisedFill: '#F3F3F2',
+  hover: '#ECECEA',
+  line: '#E6E6E3',
+  line2: '#D9D9D5',
+  fg: '#18181A',
+  fg2: '#5F5F64',
+  fg3: '#8E8E93',
+  brand: '#F04D12',
+  needs: '#D97706',
+  failed: '#DC2626',
+  info: '#2563EB',
+  bar: 'rgba(255, 255, 255, 0.94)',
+  code: '#F7F7F6',
+  shadow: '0 12px 32px rgba(20, 20, 20, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.06)',
+  text: '#18181A',
+  muted: '#5F5F64',
+  faint: '#8E8E93',
+  border: '#E6E6E3',
+  secondary: '#F3F3F2',
   input: '#FFFFFF',
   chrome: '#FFFFFF',
   raised: '#FFFFFF',
-  accent: '#D9622B',
+  accent: '#F04D12',
   accentText: '#FFFFFF',
-  send: '#18181B',
+  send: '#18181A',
   sendGlyph: '#FFFFFF',
-  working: '#12A36E',
-  workingFill: 'rgba(18, 163, 110, 0.10)',
-  waiting: '#B87400',
-  waitingBorder: 'rgba(184, 116, 0, 0.30)',
-  waitingFill: 'rgba(245, 181, 68, 0.12)',
-  finished: '#0F9C7B',
-  danger: '#D93636',
-  dangerFill: 'rgba(217, 54, 54, 0.08)',
-  scrim: 'rgba(0, 0, 0, 0.35)',
+  working: '#16A34A',
+  workingFill: 'rgba(22, 163, 74, 0.12)',
+  waiting: '#D97706',
+  waitingBorder: 'rgba(217, 119, 6, 0.38)',
+  waitingFill: 'rgba(217, 119, 6, 0.14)',
+  finished: '#16A34A',
+  danger: '#DC2626',
+  dangerFill: 'rgba(220, 38, 38, 0.08)',
+  scrim: 'rgba(24, 24, 26, 0.28)',
 };
 
 export type Appearance = 'system' | 'light' | 'dark';
@@ -190,6 +237,7 @@ export const radius = {
 export const type = themed(
   () =>
     ({
+      h1: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: zinc.fg, letterSpacing: -0.56 },
       title: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: zinc.text, letterSpacing: -0.6 },
       headline: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: zinc.text, letterSpacing: -0.2 },
       body: { fontSize: 16, lineHeight: 23, fontWeight: '400', color: zinc.text },
@@ -215,10 +263,10 @@ export const layout = {
 // One hue per provider, so a chat is recognisable before its title is read.
 const PROVIDER_HUES: Record<string, string> = {
   claude: '#D97757',
-  codex: '#10A37F',
+  codex: '#8A8A96',
   cursor: '#6E6EF7',
   grok: '#8B8B93',
-  opencode: '#3B82F6',
+  opencode: '#5B9DFF',
   copilot: '#A855F7',
 };
 
@@ -238,4 +286,27 @@ const PROVIDER_NAMES: Record<string, string> = {
 export function providerName(id: string): string {
   if (id === '') return '';
   return PROVIDER_NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+export const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
+
+function channels(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6);
+  const n = Number.parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// A hex colour at some opacity, for tints of a teammate's or a state's hue.
+export function alpha(hex: string, a: number): string {
+  const [r, g, b] = channels(hex);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+// color-mix(in srgb, a t, b): t of the first colour, the rest the second.
+export function mix(a: string, b: string, t: number): string {
+  const x = channels(a);
+  const y = channels(b);
+  const out = x.map((v, i) => Math.round(v * t + y[i] * (1 - t)));
+  return `#${out.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }

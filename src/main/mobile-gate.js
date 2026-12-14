@@ -20,7 +20,11 @@ const FANOUT = new Set([
 ]);
 
 const DECISIONS = new Set(['allow', 'deny', 'always']);
-const SEND_KEYS = new Set(['op', 'chat', 'text', 'project', 'session', 'nonce', 'provider', 'images']);
+const SEND_KEYS = new Set(['op', 'chat', 'text', 'project', 'session', 'nonce', 'provider', 'images', 'teammate', 'mode', 'model']);
+// Bypass is left to the desktop: the phone cannot start a chat that asks nothing.
+const PHONE_MODES = new Set(['plan', 'ask', 'auto']);
+const MODEL_MAX = 200;
+const TEAMMATE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const IMAGE_KEYS = new Set(['media', 'data']);
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const DECIDE_KEYS = new Set(['op', 'chat', 'id', 'decision', 'input']);
@@ -28,6 +32,18 @@ const AUTH_KEYS = new Set(['op', 'token']);
 const CHATS_KEYS = new Set(['op', 'project', 'nonce']);
 const PROJECTS_KEYS = new Set(['op', 'nonce']);
 const TRANSCRIPT_KEYS = new Set(['op', 'project', 'id', 'provider', 'nonce']);
+const SNAPSHOT_KEYS = new Set(['op', 'nonce']);
+const ANSWER_KEYS = new Set(['op', 'id', 'labels', 'other', 'dismissed', 'nonce']);
+const RUN_KEYS = new Set(['op', 'routine', 'nonce']);
+const DISMISS_KEYS = new Set(['op', 'id', 'nonce']);
+const CONVERSATIONS_KEYS = new Set(['op', 'teammate', 'nonce']);
+const FACTS_KEYS = new Set(['op', 'project', 'nonce']);
+const MODELS_KEYS = new Set(['op', 'nonce']);
+const LABELS_MAX = 20;
+const OTHER_MAX = 4000;
+// Acks kept by nonce for the ops that change something, so a resend after a
+// dropped link gets the first answer back rather than a second attempt.
+const ACKS_KEPT = 64;
 
 function idle(note) {
   const off = { status: 'off', note };
@@ -35,7 +51,9 @@ function idle(note) {
     publish() {},
     stop() {},
     follow() {},
+    pushTeam() {},
     card() { return off; },
+    renew() { return off; },
   };
 }
 
@@ -111,8 +129,23 @@ function parseImages(value) {
 function parseSend(value) {
   const keys = keysOf(value);
   if (!keys || value.op !== 'send' || hasExtra(keys, SEND_KEYS)) return { error: 'bad send' };
-  if (!nonEmpty(value.chat) || typeof value.text !== 'string' || !nonEmpty(value.project)) {
-    return { error: 'bad send' };
+  let teammate = null;
+  if (Object.hasOwn(value, 'teammate') && value.teammate !== null) {
+    if (typeof value.teammate !== 'string' || !TEAMMATE_ID.test(value.teammate)) return { error: 'bad send' };
+    teammate = value.teammate;
+  }
+  if (!nonEmpty(value.chat) || typeof value.text !== 'string') return { error: 'bad send' };
+  if (!teammate && !nonEmpty(value.project)) return { error: 'bad send' };
+  if (Object.hasOwn(value, 'project') && !nonEmpty(value.project)) return { error: 'bad send' };
+  let mode = null;
+  if (Object.hasOwn(value, 'mode') && value.mode !== null) {
+    if (!PHONE_MODES.has(value.mode)) return { error: 'bad send' };
+    mode = value.mode;
+  }
+  let model = null;
+  if (Object.hasOwn(value, 'model') && value.model !== null) {
+    if (typeof value.model !== 'string' || value.model.length > MODEL_MAX) return { error: 'bad send' };
+    model = value.model;
   }
   if (value.text.trim() === '') return { error: 'blank text' };
   let session = null;
@@ -126,7 +159,7 @@ function parseSend(value) {
     if (!nonEmpty(value.nonce)) return { error: 'bad send' };
     nonce = value.nonce;
   }
-  let provider = 'claude';
+  let provider = teammate ? null : 'claude';
   if (Object.hasOwn(value, 'provider')) {
     if (!isProviderId(value.provider)) return { error: 'bad send' };
     provider = value.provider;
@@ -140,12 +173,40 @@ function parseSend(value) {
   return {
     chat: value.chat,
     text: value.text,
-    project: value.project,
+    project: nonEmpty(value.project) ? value.project : null,
     session,
     provider,
     images,
     nonce,
+    teammate,
+    mode,
+    model,
   };
+}
+
+// The new ops share one shape: an object with only the keys allowed, a
+// nonce, and the fields each names. `fields` checks the rest.
+function parseWith(value, op, allowed, fields) {
+  const nonce = value && nonEmpty(value.nonce) ? value.nonce : undefined;
+  const keys = keysOf(value);
+  if (!keys || value.op !== op || hasExtra(keys, allowed) || !nonce) return { error: `bad ${op}`, nonce };
+  const got = fields(value);
+  if (!got) return { error: `bad ${op}`, nonce };
+  return { ...got, nonce };
+}
+
+function parseAnswer(value) {
+  return parseWith(value, 'answer', ANSWER_KEYS, (v) => {
+    if (!nonEmpty(v.id)) return null;
+    let labels = [];
+    if (Object.hasOwn(v, 'labels')) {
+      if (!Array.isArray(v.labels) || v.labels.length > LABELS_MAX || !v.labels.every((l) => typeof l === 'string')) return null;
+      labels = v.labels;
+    }
+    if (Object.hasOwn(v, 'other') && (typeof v.other !== 'string' || v.other.length > OTHER_MAX)) return null;
+    if (Object.hasOwn(v, 'dismissed') && typeof v.dismissed !== 'boolean') return null;
+    return { id: v.id, labels, other: typeof v.other === 'string' ? v.other : '', dismissed: v.dismissed === true };
+  });
 }
 
 function parseDecide(value) {
@@ -229,6 +290,14 @@ async function startMobileGate({
   listChats,
   listProjects,
   readTranscript,
+  teamSnapshot,
+  answerCard,
+  runRoutine,
+  dismissNeed,
+  listConversations,
+  listModels,
+  projectFacts,
+  onLink,
 }) {
   const plan = portPlan();
   if (plan.invalid) {
@@ -275,9 +344,10 @@ async function startMobileGate({
 
     if (nonce) nonces.set(chat, { nonce, pending: true, ack: null });
 
-    const dir = path.resolve(parsed.project);
+    // A teammate's chat runs in the teammate's folder, which main opens.
+    const dir = parsed.project ? path.resolve(parsed.project) : null;
     let ack;
-    if (!knownProject(dir)) {
+    if (!parsed.teammate && !knownProject(dir)) {
       ack = sendAck(chat, nonce, { error: 'That folder is not open in Conn.' });
     } else {
       let result;
@@ -290,13 +360,21 @@ async function startMobileGate({
           session: parsed.session,
           provider: parsed.provider,
           nonce,
+          ...(parsed.teammate && { teammate: parsed.teammate }),
+          ...(parsed.mode && { mode: parsed.mode }),
+          ...(parsed.model !== null && { model: parsed.model }),
         });
       } catch (err) {
         result = { error: failure(err) };
       }
       ack = result && result.error
         ? sendAck(chat, nonce, { error: result.error })
-        : sendAck(chat, nonce, { ok: true, sessionId: result.sessionId ?? null });
+        : sendAck(chat, nonce, {
+          ok: true,
+          sessionId: result.sessionId ?? null,
+          ...(result.teammate && { teammate: result.teammate }),
+          ...(result.project && { project: result.project }),
+        });
     }
 
     if (nonce) {
@@ -437,12 +515,116 @@ async function startMobileGate({
     }));
   }
 
+  // Acks of the ops that change something, by op and nonce, newest last.
+  const kept = new Map();
+  function keep(key, ack) {
+    kept.set(key, ack);
+    while (kept.size > ACKS_KEPT) kept.delete(kept.keys().next().value);
+  }
+
+  /* One new op: parse, answer a repeat from the kept acks, call main, ack.
+     `call` returns the body of the ack, or { error }. */
+  async function handle(frame, { op, parse, call, echo = () => ({}), once = false }) {
+    const parsed = parse(frame);
+    const nonce = parsed.nonce;
+    const head = { op: 'ack', of: op, ...(nonce && { nonce }) };
+    if (parsed.error) {
+      writeClient({ ...head, ...echo(frame), error: parsed.error });
+      return;
+    }
+    const key = `${op}\0${nonce}`;
+    if (once && kept.has(key)) {
+      const prior = kept.get(key);
+      if (prior) writeClient(prior);
+      return;
+    }
+    if (once) kept.set(key, null);
+    let body;
+    try {
+      body = typeof call.fn === 'function' ? await call.run(parsed) : { error: 'unavailable' };
+    } catch (err) {
+      body = { error: failure(err) };
+    }
+    if (!body || typeof body !== 'object') body = { error: 'unavailable' };
+    const ack = body.error
+      ? { ...head, ...echo(parsed), ...body, error: String(body.error) }
+      : { ...head, ...echo(parsed), ok: true, ...body };
+    if (once) keep(key, ack);
+    writeClient(ack);
+  }
+
+  const OPS = {
+    snapshot: {
+      parse: (v) => parseWith(v, 'snapshot', SNAPSHOT_KEYS, () => ({})),
+      call: { fn: teamSnapshot, run: async () => ({ team: await teamSnapshot() }) },
+    },
+    answer: {
+      once: true,
+      parse: parseAnswer,
+      echo: (v) => (nonEmpty(v?.id) ? { id: v.id } : {}),
+      call: { fn: answerCard, run: (p) => answerCard({ id: p.id, labels: p.labels, other: p.other, dismissed: p.dismissed }) },
+    },
+    run: {
+      once: true,
+      parse: (v) => parseWith(v, 'run', RUN_KEYS, (x) => (nonEmpty(x.routine) ? { routine: x.routine } : null)),
+      echo: (v) => (nonEmpty(v?.routine) ? { routine: v.routine } : {}),
+      call: { fn: runRoutine, run: (p) => runRoutine(p.routine) },
+    },
+    dismiss: {
+      once: true,
+      parse: (v) => parseWith(v, 'dismiss', DISMISS_KEYS, (x) => (nonEmpty(x.id) ? { id: x.id } : null)),
+      echo: (v) => (nonEmpty(v?.id) ? { id: v.id } : {}),
+      call: { fn: dismissNeed, run: (p) => dismissNeed(p.id) },
+    },
+    conversations: {
+      parse: (v) => parseWith(v, 'conversations', CONVERSATIONS_KEYS, (x) => (nonEmpty(x.teammate) ? { teammate: x.teammate } : null)),
+      echo: (v) => (nonEmpty(v?.teammate) ? { teammate: v.teammate } : {}),
+      call: { fn: listConversations, run: (p) => listConversations(p.teammate) },
+    },
+    models: {
+      parse: (v) => parseWith(v, 'models', MODELS_KEYS, () => ({})),
+      call: { fn: listModels, run: () => listModels() },
+    },
+    facts: {
+      parse: (v) => parseWith(v, 'facts', FACTS_KEYS, (x) => (nonEmpty(x.project) ? { project: path.resolve(x.project) } : null)),
+      echo: (v) => (nonEmpty(v?.project) ? { project: path.resolve(v.project) } : {}),
+      call: {
+        fn: projectFacts,
+        run: (p) => (knownProject(p.project) ? projectFacts(p.project) : { error: 'That folder is not open in Conn.' }),
+      },
+    },
+  };
+
+  // The team as it is now, to the phone, if one is linked, and only when
+  // it reads differently from the last one that phone was sent.
+  let lastTeam = null;
+  let lastTeamSocket = null;
+  async function pushTeam() {
+    if (stopped || typeof teamSnapshot !== 'function' || !client || !authed.has(client)) return;
+    const socket = client;
+    let team;
+    try {
+      team = await teamSnapshot();
+    } catch {
+      return;
+    }
+    if (!team || socket !== client) return;
+    const { at: _at, ...rest } = team;
+    const same = JSON.stringify(rest);
+    if (socket === lastTeamSocket && same === lastTeam) return;
+    lastTeam = same;
+    lastTeamSocket = socket;
+    writeClient({ op: 'team', team });
+  }
+
   function take(socket) {
     if (client && client !== socket) client.close(4000, 'replaced');
     client = socket;
     socket.on('error', () => {});
     socket.on('close', () => {
       if (client === socket) client = null;
+      // Settings shows whether a phone is on the link right now.
+      if (authed.has(socket)) linkChanged();
     });
     socket.on('message', (data, isBinary) => {
       if (socket !== client) return;
@@ -467,8 +649,10 @@ async function startMobileGate({
           return;
         }
         authed.add(socket);
+        linkChanged();
         write(socket, { op: 'ack', of: 'auth' });
         follow();
+        pushTeam();
         return;
       }
       if (!keys || typeof frame.op !== 'string') {
@@ -514,6 +698,10 @@ async function startMobileGate({
             { error: failure(err) },
           ));
         });
+        return;
+      }
+      if (Object.hasOwn(OPS, frame.op)) {
+        handle(frame, { op: frame.op, ...OPS[frame.op] }).catch(() => {});
         return;
       }
       if (frame.op === 'auth') {
@@ -568,7 +756,7 @@ async function startMobileGate({
     return {
       status: 'ready',
       // A phone is on the link right now.
-      paired: !!client && authed.has(client),
+      paired: linked(),
       ticket: encodeTicket(ticket),
       lines: [
         { label: 'Address', value: ticket.url },
@@ -588,6 +776,11 @@ async function startMobileGate({
       return { status: 'off', note: 'Open a folder to put it on the phone link.' };
     }
     return present({ url: `ws://${dialHost}:${bound}`, token, project });
+  }
+
+  const linked = () => !!client && authed.has(client) && client.readyState === WebSocket.OPEN;
+  function linkChanged() {
+    try { onLink?.(); } catch { /* the window may be gone */ }
   }
 
   function follow() {
@@ -620,6 +813,7 @@ async function startMobileGate({
     },
     follow,
     card,
+    pushTeam,
     /* Unpair: a new token, and the phone on the old one is dropped. It has
        to scan again to come back. */
     renew() {
