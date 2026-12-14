@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Conn phone · prototype</title>
+<style>
+:root, [data-theme="dark"] {
+  --ground: #0b0b0c; --sheet: #141415; --raised: #1c1c1e; --hover: #232326;
+  --line: #262629; --line-2: #323236; --fg: #ededed; --fg-2: #a1a1a6; --fg-3: #6e6e73;
+  --brand: #ff5a1f; --on-brand: #fff; --working: #4cc38a; --needs: #f6b04a; --failed: #f2555a; --info: #5b9dff;
+  --bar: rgba(28,28,30,.82); --scrim: rgba(0,0,0,.55); --code: #0f0f10;
+  --shadow: 0 12px 32px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.05);
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --ground: #efefed; --sheet: #ffffff; --raised: #f3f3f2; --hover: #ececea;
+  --line: #e6e6e3; --line-2: #d9d9d5; --fg: #18181a; --fg-2: #5f5f64; --fg-3: #8e8e93;
+  --brand: #f04d12; --working: #16a34a; --needs: #d97706; --failed: #dc2626; --info: #2563eb;
+  --bar: rgba(255,255,255,.86); --scrim: rgba(24,24,26,.28); --code: #f7f7f6;
+  --shadow: 0 12px 32px rgba(20,20,20,.12), 0 0 0 1px rgba(0,0,0,.06);
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body { background: #050505; color: var(--fg); font: 15px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; align-items: center; }
+[data-theme="light"] body { background: #dcdcd8; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.mono { font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", monospace; }
+
+/* The page round the phone */
+.stagebar { display: flex; gap: 8px; padding: 14px; flex-wrap: wrap; justify-content: center; }
+.stagebar button { height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--fg-2); font-size: 12.5px; }
+.stagebar button[aria-pressed="true"] { background: var(--fg); color: var(--ground); border-color: transparent; }
+.phone { position: relative; width: 390px; height: 844px; max-height: calc(100vh - 70px); background: var(--ground); border-radius: 44px; overflow: clip; box-shadow: 0 0 0 10px #1b1b1d, 0 30px 80px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+@media (max-width: 430px) { body { overflow: hidden; } .stagebar { display: none; } .phone { width: 100vw; height: 100vh; max-height: none; border-radius: 0; box-shadow: none; } }
+.status { height: 44px; flex: none; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 28px 6px; font-size: 13px; font-weight: 600; }
+.screen { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 120px; scrollbar-width: none; }
+.screen::-webkit-scrollbar { display: none; }
+.screen[hidden] { display: none; }
+
+/* Type */
+.h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+.sub { color: var(--fg-2); font-size: 13.5px; margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 99px; background: var(--working); flex: none; }
+.dot.needs { background: var(--needs); } .dot.idle { background: var(--fg-3); } .dot.failed { background: var(--failed); }
+.label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--fg-3); margin: 22px 4px 8px; }
+.label .n { font-weight: 500; }
+.label .more { margin-left: auto; font-weight: 500; color: var(--fg-2); }
+.head { display: flex; align-items: flex-start; gap: 10px; padding: 8px 4px 4px; }
+.head .grow { flex: 1; min-width: 0; }
+.round { width: 38px; height: 38px; border-radius: 99px; background: var(--raised); display: grid; place-items: center; flex: none; }
+.round svg { width: 19px; height: 19px; }
+
+/* Cards */
+.card { background: var(--sheet); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+.card + .card { margin-top: 10px; }
+.need { border-color: color-mix(in srgb, var(--needs) 38%, var(--line)); }
+.need.done { border-color: var(--line); opacity: .7; }
+.who { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+.who .when { margin-left: auto; font-weight: 400; color: var(--fg-3); font-size: 12px; }
+.who .kind { color: var(--fg-3); font-weight: 400; }
+.ask { margin: 10px 0 12px; font-size: 15.5px; line-height: 1.35; }
+.cmd { background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; color: var(--fg-2); margin: -2px 0 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { min-height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line-2); font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; transition: transform .12s, background .15s; }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--tm, var(--brand)); border-color: transparent; color: #fff; }
+.btn.quiet { border-color: transparent; color: var(--fg-2); padding: 0 10px; }
+.btn.wide { flex: 1; justify-content: center; }
+.settled { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: 13.5px; min-height: 40px; }
+.settled svg { width: 16px; height: 16px; color: var(--working); }
+
+/* Rows */
+.rows { background: var(--sheet); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; width: 100%; text-align: left; }
+.row + .row { border-top: 1px solid var(--line); }
+.row:active { background: var(--hover); }
+.row .body { flex: 1; min-width: 0; display: block; }
+.row .t > :first-child { min-width: 0; }
+.row .t { display: flex; align-items: baseline; gap: 6px; font-weight: 600; font-size: 15px; }
+.row .t .role { font-weight: 400; font-size: 12px; color: var(--fg-3); }
+.row .t .when { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--fg-3); flex: none; }
+.row .l { display: block; color: var(--fg-2); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.row .l.needs { color: var(--needs); font-weight: 500; } .row .l.working { color: var(--working); }
+.pill { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: color-mix(in srgb, var(--needs) 18%, transparent); color: var(--needs); flex: none; }
+.chips { display: flex; gap: 8px; overflow-x: auto; margin: 14px -16px 4px; padding: 0 16px; scrollbar-width: none; }
+.chip { height: 34px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--fg-2); font-size: 13.5px; font-weight: 500; white-space: nowrap; flex: none; }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--ground); border-color: transparent; }
+.strip { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+.live { flex: none; width: 210px; background: var(--sheet); border: 1px solid var(--line); border-radius: 18px; padding: 12px; text-align: left; }
+.live .step { margin-top: 8px; font-size: 12.5px; color: var(--fg-2); display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; }
+.live .bar { height: 3px; border-radius: 9px; background: var(--raised); margin-top: 10px; overflow: hidden; }
+.live .bar i { display: block; height: 100%; width: 40%; border-radius: 9px; background: var(--tm); animation: slide 1.6s ease-in-out infinite; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+
+/* Bots */
+.bot { flex: none; display: block; }
+.bot.work .ant { animation: pulse 1.2s ease-in-out infinite; transform-origin: 32px 6px; }
+@keyframes pulse { 50% { transform: scale(1.5); opacity: .6; } }
+.bot.wait { animation: hop 2.4s ease-in-out infinite; }
+@keyframes hop { 0%, 80%, 100% { transform: translateY(0); } 88% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .bot, .bot *, .live .bar i, .typing i { animation: none !important; } }
+
+/* Tab bar */
+.tabs { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 2px; padding: 6px; border-radius: 99px; background: var(--bar); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); box-shadow: var(--shadow); z-index: 5; }
+.tab { position: relative; height: 46px; min-width: 76px; padding: 0 14px; border-radius: 99px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--fg-3); font-size: 10.5px; font-weight: 600; }
+.tab svg { width: 21px; height: 21px; }
+.tab[aria-selected="true"] { background: var(--hover); color: var(--fg); }
+.tab .badge { position: absolute; top: 4px; right: 20px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--needs); color: #1a1205; font-size: 10px; line-height: 16px; text-align: center; }
+.tab .badge:empty { display: none; }
+
+/* Chat */
+.chat { position: absolute; inset: 0; background: var(--ground); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); z-index: 10; }
+.chat.open { transform: none; }
+.chead { display: flex; align-items: center; gap: 10px; padding: 50px 12px 10px; border-bottom: 1px solid var(--line); }
+.chead .name { font-weight: 600; font-size: 16px; line-height: 1.2; }
+.chead .st { font-size: 12.5px; color: var(--fg-2); display: flex; align-items: center; gap: 5px; }
+.msgs { flex: 1; overflow-y: auto; padding: 16px 16px 20px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; }
+.me { align-self: flex-end; max-width: 84%; background: var(--raised); border-radius: 20px 20px 6px 20px; padding: 10px 14px; }
+.them { max-width: 100%; line-height: 1.5; }
+.them code { font-family: ui-monospace, monospace; font-size: .88em; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+.steps { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); color: var(--fg-2); font-size: 13px; }
+.steps svg { width: 14px; height: 14px; }
+.steps b { color: var(--fg); font-weight: 600; }
+.typing { display: inline-flex; gap: 4px; align-items: center; height: 20px; }
+.typing i { width: 6px; height: 6px; border-radius: 9px; background: var(--fg-3); animation: blink 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+.qcard { background: var(--sheet); border: 1px solid color-mix(in srgb, var(--tm) 45%, var(--line)); border-radius: 18px; padding: 14px; }
+.qcard .q { font-weight: 600; font-size: 15.5px; margin: 2px 0 4px; }
+.qcard .ctx { color: var(--fg-2); font-size: 13.5px; margin-bottom: 12px; }
+.opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-2); text-align: left; font-weight: 500; margin-top: 8px; }
+.opt .k { width: 22px; height: 22px; border-radius: 7px; background: var(--raised); display: grid; place-items: center; font-size: 12px; color: var(--fg-2); flex: none; }
+.opt.picked { border-color: var(--tm); background: color-mix(in srgb, var(--tm) 14%, transparent); }
+.opt[disabled] { opacity: .5; } .opt.picked[disabled] { opacity: 1; }
+.composer { margin: 0 12px 26px; background: var(--sheet); border: 1px solid var(--line-2); border-radius: 26px; padding: 10px 10px 8px 16px; }
+.composer .field { color: var(--fg-3); padding: 4px 0 10px; font-size: 15.5px; }
+.composer .bar { display: flex; align-items: center; gap: 6px; }
+.cchip { height: 30px; padding: 0 10px; border-radius: 99px; background: var(--raised); color: var(--fg-2); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
+.cchip svg { width: 14px; height: 14px; }
+.send { margin-left: auto; width: 38px; height: 38px; border-radius: 99px; background: var(--fg); color: var(--ground); display: grid; place-items: center; }
+.send.stop { background: var(--failed); color: #fff; }
+.send svg { width: 18px; height: 18px; }
+
+#after { display: flex; flex-direction: column; gap: 14px; } #after:empty { display: none; }
+
+/* Sheet */
+.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
+.scrim.open { opacity: 1; pointer-events: auto; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--sheet); border-radius: 26px 26px 0 0; padding: 10px 16px 34px; transform: translateY(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); z-index: 21; max-height: 78%; overflow-y: auto; }
+.sheet.open { transform: none; }
+.grab { width: 38px; height: 5px; border-radius: 9px; background: var(--line-2); margin: 0 auto 14px; }
+.sheet h3 { font-size: 17px; margin-bottom: 10px; }
+.steprow { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13.5px; align-items: flex-start; }
+.steprow svg { width: 16px; height: 16px; color: var(--working); margin-top: 2px; flex: none; }
+.steprow .n { font-weight: 600; } .steprow .d { color: var(--fg-2); font-size: 12.5px; word-break: break-all; }
+.diff { background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+.diff .a { color: var(--working); } .diff .r { color: var(--failed); }
+.set { display: flex; align-items: center; gap: 12px; padding: 13px 14px; }
+.set + .set { border-top: 1px solid var(--line); }
+.set .v { margin-left: auto; color: var(--fg-2); font-size: 13.5px; }
+.seg { display: inline-flex; background: var(--raised); border-radius: 99px; padding: 3px; }
+.seg button { height: 30px; padding: 0 12px; border-radius: 99px; font-size: 13px; color: var(--fg-2); }
+.seg button[aria-pressed="true"] { background: var(--sheet); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+
+/* A project, and a plain session chat in it */
+.project { position: absolute; inset: 0; background: var(--ground); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); z-index: 9; }
+.project.open { transform: none; }
+.project .screen { padding-top: 12px; }
+.facts { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 2px; }
+.fact { height: 30px; padding: 0 10px; border-radius: 99px; background: var(--raised); color: var(--fg-2); font-size: 12.500px; display: inline-flex; align-items: center; gap: 6px; }
+.fact svg { width: 14px; height: 14px; }
+.agent { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--ag) 16%, var(--raised)); color: var(--ag); font-weight: 700; font-size: 15px; }
+.agent.sm { width: 36px; height: 36px; border-radius: 11px; }
+.agent svg { width: 20px; height: 20px; }
+.newchat { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border-radius: 16px; border: 1px dashed var(--line-2); color: var(--fg-2); font-weight: 600; margin-top: 14px; transition: transform .12s, background .15s; }
+.newchat:active { transform: scale(.98); background: var(--hover); }
+.newchat svg { width: 18px; height: 18px; }
+pre.code { background: var(--code); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: 12.500px/1.55 ui-monospace, monospace; overflow-x: auto; margin-top: 8px; color: var(--fg-2); }
+pre.code .k { color: var(--info); } pre.code .s { color: var(--working); }
+.changes { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--sheet); text-align: left; }
+.changes .plus { color: var(--working); font-weight: 600; } .changes .minus { color: var(--failed); font-weight: 600; }
+.changes svg { width: 18px; height: 18px; color: var(--fg-2); flex: none; }
+.pcard { background: var(--sheet); border: 1px solid color-mix(in srgb, var(--needs) 40%, var(--line)); border-radius: 18px; padding: 14px; transition: border-color .3s; }
+.pcard .q { font-weight: 600; font-size: 15.500px; margin: 2px 0 10px; }
+.pick { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; text-align: left; border-radius: 12px; transition: transform .12s, background .15s; }
+.pick:active { transform: scale(.98); background: var(--hover); }
+.pick .body { flex: 1; min-width: 0; } .pick b { display: block; font-size: 15px; } .pick small { color: var(--fg-2); font-size: 12.500px; }
+.sheet h4 { font-size: 12.500px; color: var(--fg-3); margin: 14px 0 4px; font-weight: 600; }
+.menu { position: absolute; left: 14px; bottom: 96px; width: 230px; background: var(--raised); border-radius: 18px; box-shadow: var(--shadow); padding: 6px; z-index: 22; transform-origin: 20px 100%; transform: scale(.6); opacity: 0; pointer-events: none; transition: transform .22s cubic-bezier(.2,.9,.2,1.1), opacity .15s; }
+.menu.open { transform: none; opacity: 1; pointer-events: auto; }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 12px; border-radius: 12px; font-weight: 500; }
+.menu button:active { background: var(--hover); }
+.menu svg { width: 19px; height: 19px; color: var(--fg-2); }
+.thumbs { display: flex; gap: 8px; padding-bottom: 8px; }
+.thumbs:empty { display: none; }
+.thumb { position: relative; width: 58px; height: 58px; border-radius: 12px; background: linear-gradient(135deg, #3a5bd9, #9b7bff); animation: pop .3s ease-out; }
+.thumb:nth-child(2) { background: linear-gradient(135deg, #22b8b0, #34c779); }
+.thumb button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 99px; background: var(--fg); color: var(--ground); font-size: 12px; line-height: 20px; }
+
+/* Motion: every state says it is alive. Entering, loading, sending,
+   waiting on the computer, settling, leaving. */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes breathe { 50% { opacity: .35; } }
+@keyframes sync { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+.screen:not([hidden]) > * { animation: rise .32s cubic-bezier(.2,.8,.2,1) both; }
+.screen:not([hidden]) > :nth-child(2) { animation-delay: .04s; } .screen:not([hidden]) > :nth-child(3) { animation-delay: .08s; }
+.screen:not([hidden]) > :nth-child(4) { animation-delay: .12s; } .screen:not([hidden]) > :nth-child(5) { animation-delay: .16s; }
+.screen:not([hidden]) > :nth-child(n+6) { animation-delay: .2s; }
+.enter { animation: rise .3s cubic-bezier(.2,.8,.2,1) both; }
+.row, .live, .chip, .tab, .round, .opt, .cchip { transition: transform .12s, background .15s, color .15s, border-color .15s, opacity .2s; }
+.row:active, .live:active, .chip:active, .round:active, .opt:active, .cchip:active, .tab:active { transform: scale(.97); }
+.spin { width: 16px; height: 16px; border-radius: 99px; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; flex: none; display: inline-block; }
+.btn.busy, .opt.busy { pointer-events: none; }
+.acts.locked .btn:not(.busy) { opacity: .35; pointer-events: none; }
+.settled svg path { stroke-dasharray: 24; animation: draw .35s .05s ease-out both; }
+.card.need { transition: opacity .3s, transform .3s, max-height .4s ease, margin .4s ease, padding .4s ease, border-width .4s; max-height: 320px; overflow: hidden; }
+.card.need.leaving { opacity: 0; transform: translateX(40px); max-height: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
+.badge.pop, .n.pop { animation: pop .35s ease-out; display: inline-block; }
+.skel { border-radius: 18px; height: 132px; margin-bottom: 10px; background: linear-gradient(90deg, var(--sheet) 25%, var(--raised) 50%, var(--sheet) 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+.skel.s { height: 64px; }
+.syncbar { position: absolute; top: 44px; left: 0; right: 0; height: 2px; overflow: hidden; opacity: 0; transition: opacity .2s; z-index: 6; }
+.syncbar.on { opacity: 1; }
+.syncbar i { display: block; width: 30%; height: 100%; background: var(--brand); border-radius: 9px; animation: sync 1s ease-in-out infinite; }
+.dot.pulse { animation: breathe 1s ease-in-out infinite; }
+.banner { position: absolute; top: 48px; left: 50%; transform: translate(-50%, -80px); display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 99px; background: var(--bar); backdrop-filter: blur(20px); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; z-index: 40; transition: transform .35s cubic-bezier(.2,.9,.2,1.1); white-space: nowrap; }
+.banner.on { transform: translate(-50%, 0); }
+.banner .ok { color: var(--working); }
+.allclear { text-align: center; padding: 22px 0 6px; color: var(--fg-2); animation: rise .4s both; }
+.allclear b { display: block; color: var(--fg); font-size: 16px; margin-top: 6px; }
+.me.pending { opacity: .55; } .me { transition: opacity .3s; }
+.me .tick { display: block; text-align: right; font-size: 11px; color: var(--fg-3); margin-top: 2px; }
+.steps .spin { width: 13px; height: 13px; }
+.cursor { display: inline-block; width: 7px; height: 15px; background: var(--tm); border-radius: 2px; vertical-align: -2px; animation: breathe .9s infinite; margin-left: 2px; }
+.send { transition: background .2s, transform .15s; } .send:active { transform: scale(.9); }
+.send svg { animation: pop .25s ease-out; }
+.tabs .glider { position: absolute; top: 6px; left: 6px; height: 46px; border-radius: 99px; background: var(--hover); transition: transform .3s cubic-bezier(.2,.8,.2,1), width .3s; z-index: 0; }
+.tab { z-index: 1; } .tab[aria-selected="true"] { background: none; }
+.tab[aria-selected="true"] svg { animation: pop .3s ease-out; }
+.finder .scanline { position: absolute; left: 30px; right: 30px; height: 2px; background: var(--brand); box-shadow: 0 0 12px var(--brand); border-radius: 9px; animation: scan 2s ease-in-out infinite; }
+@keyframes scan { 0%, 100% { top: 34px; } 50% { top: 194px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* Pairing */
+.pair { position: absolute; inset: 0; background: var(--ground); z-index: 30; display: flex; flex-direction: column; align-items: center; padding: 90px 28px 40px; text-align: center; }
+.pair[hidden] { display: none; }
+.finder { width: 230px; height: 230px; border-radius: 34px; margin: 34px 0; position: relative; background: var(--sheet); border: 1px solid var(--line); display: grid; place-items: center; }
+.finder::before, .finder::after { content: ''; position: absolute; inset: 22px; border: 3px solid var(--brand); border-radius: 22px; clip-path: polygon(0 0, 30% 0, 30% 8%, 70% 8%, 70% 0, 100% 0, 100% 30%, 92% 30%, 92% 70%, 100% 70%, 100% 100%, 70% 100%, 70% 92%, 30% 92%, 30% 100%, 0 100%, 0 70%, 8% 70%, 8% 30%, 0 30%); }
+.pair p { color: var(--fg-2); max-width: 280px; }
+.stepper { text-align: left; margin-top: 6px; display: grid; gap: 10px; }
+.stepper div { display: flex; gap: 10px; align-items: center; color: var(--fg-2); font-size: 14px; }
+.stepper b { width: 24px; height: 24px; border-radius: 99px; background: var(--raised); color: var(--fg); display: grid; place-items: center; font-size: 12px; flex: none; }
+</style>
+</head>
+<body>
+<div class="stagebar">
+  <button data-go="home" aria-pressed="true">Home</button>
+  <button data-go="team">Team</button>
+  <button data-go="schedule">Schedule</button>
+  <button data-go="chat">Teammate chat</button>
+  <button data-demo="project">Project</button>
+  <button data-demo="session">Session chat</button>
+  <button data-demo="new">New chat sheet</button>
+  <button data-demo="attach">Attach menu</button>
+  <button data-go="steps">Steps sheet</button>
+  <button data-go="you">You</button>
+  <button data-go="pair">Pairing</button>
+  <button data-demo="load">Replay loading</button>
+  <button data-demo="offline">Lose the link</button>
+  <button data-theme-flip>Light / dark</button>
+</div>
+
+<div class="phone" id="phone">
+  <div class="status"><span>9:41</span><span>5G ▮▮▮</span></div>
+  <div class="syncbar" id="syncbar"><i></i></div>
+  <div class="banner" id="banner"></div>
+
+  <!-- HOME -->
+  <div class="screen" id="s-home">
+    <div class="head">
+      <div class="grow">
+        <div class="h1">Home</div>
+        <div class="sub"><span class="dot" id="linkdot"></span> <span id="linkname">Studio Mac</span> · <span id="needcount">3 need you</span></div>
+      </div>
+      <button class="round" data-go="you" aria-label="You"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></button>
+    </div>
+
+    <div class="label">Needs you <span class="n" id="needn">3</span></div>
+    <div id="needs"></div>
+
+    <div class="label">Working now <span class="n">2</span></div>
+    <div class="strip" id="live"></div>
+
+    <div class="label">Recently done <button class="more" data-go="team">All chats</button></div>
+    <div class="rows" id="done"></div>
+  </div>
+
+  <!-- TEAM -->
+  <div class="screen" id="s-team" hidden>
+    <div class="head">
+      <div class="grow"><div class="h1">Team</div><div class="sub">5 teammates · 2 projects</div></div>
+      <button class="round" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      <button class="round" data-demo="new" aria-label="New chat" style="background:var(--fg);color:var(--ground)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <div class="chips" id="filters"></div>
+    <div class="label">Teammates</div>
+    <div class="rows" id="mates"></div>
+    <div class="label">Projects</div>
+    <div class="rows" id="projects"></div>
+  </div>
+
+  <!-- SCHEDULE -->
+  <div class="screen" id="s-schedule" hidden>
+    <div class="head"><div class="grow"><div class="h1">Schedule</div><div class="sub">4 routines · next in 22 min</div></div></div>
+    <div class="label">Coming up</div>
+    <div class="rows" id="upcoming"></div>
+    <div class="label">Last runs</div>
+    <div class="rows" id="runs"></div>
+  </div>
+
+  <!-- YOU -->
+  <div class="screen" id="s-you" hidden>
+    <div class="head"><div class="grow"><div class="h1">You</div><div class="sub">This phone and the computer it drives</div></div></div>
+    <div class="label">Computer</div>
+    <div class="rows">
+      <div class="set"><span class="dot"></span><div><b>Studio Mac</b><div style="color:var(--fg-2);font-size:12.5px">Connected on Wi-Fi · Conn 0.29</div></div><button class="btn quiet v" data-go="pair">Pair again</button></div>
+      <div class="set">Folder on the link <span class="v">shop</span></div>
+    </div>
+    <div class="label">Look</div>
+    <div class="rows">
+      <div class="set">Theme <span class="v"><span class="seg"><button data-theme-set="system">System</button><button data-theme-set="light">Light</button><button data-theme-set="dark" aria-pressed="true">Dark</button></span></span></div>
+      <div class="set">Text size <span class="v">Default</span></div>
+    </div>
+    <div class="label">Notifications</div>
+    <div class="rows">
+      <div class="set">When a teammate needs you <span class="v">On</span></div>
+      <div class="set">When a turn finishes <span class="v">Off</span></div>
+      <div class="set">Haptics <span class="v">On</span></div>
+    </div>
+  </div>
+
+  <!-- TAB BAR -->
+  <nav class="tabs" id="tabs" role="tablist">
+    <span class="glider" id="glider"></span>
+    <button class="tab" role="tab" data-go="home" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>Home<span class="badge" id="badge">3</span></button>
+    <button class="tab" role="tab" data-go="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.7-3.5 3-5.5 6.5-5.5s5.800 2 6.500 5.500M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.800c1.700.8 2.700 2.500 3 5.200"/></svg>Team</button>
+    <button class="tab" role="tab" data-go="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.500 10.500h17"/></svg>Schedule</button>
+  </nav>
+
+  <!-- PROJECT -->
+  <section class="project" id="project">
+    <div class="chead">
+      <button class="round" id="pback" aria-label="Back" style="background:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
+      <div style="flex:1;min-width:0"><div class="name">shop</div><div class="st">~/projects/shop</div></div>
+    </div>
+    <div class="screen">
+      <div class="facts">
+        <span class="fact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7" cy="6" r="2.500"/><circle cx="7" cy="18" r="2.500"/><circle cx="17" cy="9" r="2.500"/><path d="M7 8.500v7M17 11.500c0 3-4 3-7 4"/></svg>feat/coupons</span>
+        <span class="fact"><span class="plus" style="color:var(--working)">+42</span><span style="color:var(--failed)">−7</span> uncommitted</span>
+        <span class="fact"><span class="dot"></span>1 working</span>
+      </div>
+      <button class="newchat" data-demo="newhere"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat in shop</button>
+      <div class="label">Chats <span class="n">4</span></div>
+      <div class="rows" id="sessions"></div>
+      <div class="label">Done <span class="n">2</span></div>
+      <div class="rows" id="sessionsdone"></div>
+    </div>
+  </section>
+
+  <!-- CHAT -->
+  <section class="chat" id="chat" style="--tm:#4f8cff">
+    <div class="chead">
+      <button class="round" id="back" aria-label="Back" style="background:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span id="chatbot"></span>
+      <div class="grow" style="flex:1;min-width:0"><div class="name" id="chatname">Fleetwise</div><div class="st"><span class="dot needs" id="chatdot"></span><span id="chatst">Asked you a question</span></div></div>
+      <button class="round" aria-label="More" style="background:none"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="19" cy="12" r="1.800"/></svg></button>
+    </div>
+    <div class="msgs" id="msgs">
+      <div class="me">Look at last week's fleet tickets and tell me what to build next.</div>
+      <button class="steps" data-go="steps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><b>6 steps</b> · read 41 tickets, searched history <span style="color:var(--fg-3)">›</span></button>
+      <div class="them">Three themes cover most of last week's tickets: dispatchers lose vehicles on the map when the tab sleeps, drivers want to message dispatch without calling, and finance asks for <code>fuel_per_km</code> by route every Monday.</div>
+      <div class="qcard" id="qcard">
+        <div class="who"><span class="kind">Fleetwise asks</span><span class="when">2 min</span></div>
+        <div class="q">Which Fleet feature should we build next?</div>
+        <div class="ctx">I can start a plan for whichever you pick.</div>
+        <button class="opt" data-opt><span class="k">1</span>Live map that survives a sleeping tab</button>
+        <button class="opt" data-opt><span class="k">2</span>Driver chat</button>
+        <button class="opt" data-opt><span class="k">3</span>Fuel reports</button>
+        <button class="opt" data-opt><span class="k">…</span>Something else</button>
+      </div>
+      <div id="after"></div>
+    </div>
+    <div class="composer">
+      <div class="thumbs" id="thumbs"></div>
+      <div class="field" id="field">Message Fleetwise</div>
+      <div class="bar">
+        <button class="cchip" data-demo="attach" aria-label="Attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="cchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 11V6a2 2 0 0 1 4 0v5m0-6a2 2 0 0 1 4 0v6m0-4a2 2 0 0 1 4 0v7a7 7 0 0 1-13 3.500L4 14a1.800 1.800 0 0 1 3-2"/></svg>Ask</button>
+        <button class="cchip" id="modelchip">Opus 5.5</button>
+        <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEPS SHEET -->
+  <div class="scrim" id="scrim"></div>
+  <div class="sheet" id="sheet">
+    <div class="grab"></div>
+    <div id="sheetbody"></div>
+  </div>
+  <div class="menu" id="menu">
+    <button data-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.500"/></svg>Take photo</button>
+    <button data-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.500" y="4.500" width="17" height="15" rx="3"/><path d="m4 16 5-5 4 4 3-3 4 4"/><circle cx="15.500" cy="9" r="1.500"/></svg>Choose photos</button>
+    <button data-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="12" height="16" rx="2.500"/><path d="M9 5a3 3 0 0 1 6 0"/></svg>Paste from clipboard</button>
+  </div>
+
+  <!-- PAIRING -->
+  <section class="pair" id="pair" hidden>
+    <div class="h1">Pair with your computer</div>
+    <div class="finder"><span class="scanline"></span><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--fg-3)" stroke-width="1.500"><rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M14 14h3v3h-3zM19 19h2v2h-2zM19 14h2M14 19v2"/></svg></div>
+    <div class="stepper">
+      <div><b>1</b>Open Conn on your computer</div>
+      <div><b>2</b>Settings › Phone</div>
+      <div><b>3</b>Point this at the code</div>
+    </div>
+    <div style="flex:1"></div>
+    <button class="btn primary wide" style="width:100%;min-height:50px" data-go="home">Scan the code</button>
+    <button class="btn quiet" style="margin-top:8px" data-go="home">Paste a code instead</button>
+  </section>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+/* A teammate's bot, after the desktop's: a body in its colour, two eyes, an
+   antenna and feet. */
+const BODY = {
+  round: 'M32 9a25 25 0 1 1 0 50a25 25 0 1 1 0-50Z',
+  dome: 'M7 38C7 21 18 9 32 9s25 12 25 29v11c0 7-4 10-11 10H18c-7 0-11-3-11-10Z',
+  tall: 'M14 27c0-12 8-19 18-19s18 7 18 19v13c0 12-8 19-18 19s-18-7-18-19Z',
+  box: 'M9 17c0-5 3-8 8-8h30c5 0 8 3 8 8v32c0 7-4 10-10 10H19c-6 0-10-3-10-10Z',
+  gem: 'M27 9a7 7 0 0 1 10 0l18 18a7 7 0 0 1 0 10L37 55a7 7 0 0 1-10 0L9 37a7 7 0 0 1 0-10Z',
+};
+function bot(t, size = 40, pose = '') {
+  return `<svg class="bot ${pose}" width="${size}" height="${size}" viewBox="0 0 64 68" aria-hidden="true">
+    <path d="M32 9V3" stroke="${t.hex}" stroke-width="3" stroke-linecap="round"/><circle class="ant" cx="32" cy="3.500" r="3" fill="${t.hex}"/>
+    <ellipse cx="24" cy="62" rx="6" ry="3.500" fill="${t.hex}" opacity=".7"/><ellipse cx="40" cy="62" rx="6" ry="3.500" fill="${t.hex}" opacity=".7"/>
+    <path d="${BODY[t.body]}" fill="${t.hex}"/>
+    <circle cx="24" cy="31" r="6" fill="#fff"/><circle cx="40" cy="31" r="6" fill="#fff"/>
+    <circle cx="${pose === 'wait' ? 24 : 25.500}" cy="${pose === 'wait' ? 29 : 32}" r="2.800" fill="#17171a"/><circle cx="${pose === 'wait' ? 40 : 41.500}" cy="${pose === 'wait' ? 29 : 32}" r="2.800" fill="#17171a"/>
+    <path d="M28 43q4 3.500 8 0" stroke="#17171a" stroke-width="2" fill="none" stroke-linecap="round" opacity=".55"/></svg>`;
+}
+
+const TEAM = {
+  fleet: { name: 'Fleetwise', role: 'Fleet planner', hex: '#4f8cff', body: 'gem' },
+  scout: { name: 'Scout', role: 'Researcher', hex: '#9b7bff', body: 'round' },
+  tally: { name: 'Tally', role: 'Reports', hex: '#22b8b0', body: 'dome' },
+  press: { name: 'Press', role: 'Writer', hex: '#f0629c', body: 'tall' },
+  build: { name: 'Builder', role: 'Writes the code', hex: '#34c779', body: 'box' },
+};
+
+const NEEDS = [
+  { id: 'n1', who: 'fleet', kind: 'asks', when: '2 min', ask: 'Which Fleet feature should we build next?', opts: ['Live map', 'Driver chat', 'Fuel reports'], open: true },
+  { id: 'n2', who: 'build', kind: 'wants to run', when: '5 min', ask: 'Run the migration on the staging database?', cmd: 'php spark migrate --env=staging', perm: true },
+  { id: 'n3', who: 'tally', kind: 'routine failed', when: '1 h', ask: 'Monday fuel report could not reach the sheet.', retry: true },
+];
+
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const pop = (el) => { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); };
+
+function count() {
+  const open = NEEDS.filter((n) => !n.done).length;
+  $('#needn').textContent = open; $('#badge').textContent = open || '';
+  $('#needcount').textContent = open ? `${open} need${open === 1 ? 's' : ''} you` : 'All clear';
+  pop($('#needn')); if (open) pop($('#badge'));
+  if (!open && !$('.allclear')) $('#needs').insertAdjacentHTML('beforeend', `<div class="allclear">${bot(TEAM.fleet, 54, 'wait')}<b>All clear</b>Nobody is waiting on you.</div>`);
+}
+
+function renderNeeds() {
+  $('#needs').innerHTML = NEEDS.filter((n) => !n.gone).map((n, i) => {
+    const t = TEAM[n.who];
+    const acts = n.perm ? `<button class="btn primary wide" data-settle="${n.id}" data-say="Allowed">Allow</button><button class="btn wide" data-settle="${n.id}" data-say="Denied">Deny</button><button class="btn quiet" data-open="${n.who}">Open</button>`
+      : n.retry ? `<button class="btn primary" data-settle="${n.id}" data-say="Running again">Run again</button><button class="btn quiet" data-open="${n.who}">Open</button><button class="btn quiet" data-settle="${n.id}" data-say="Dismissed">Dismiss</button>`
+      : n.opts.map((o, j) => `<button class="btn ${j ? '' : 'primary'}" data-settle="${n.id}" data-say="You chose ${o}">${o}</button>`).join('') + `<button class="btn quiet" data-open="${n.who}">Open</button>`;
+    return `<div class="card need enter" id="${n.id}" style="--tm:${t.hex};animation-delay:${i * 60}ms">
+      <div class="who">${bot(t, 26, 'wait')}${t.name} <span class="kind">${n.kind}</span><span class="when">${n.when}</span></div>
+      <div class="ask">${n.ask}</div>${n.cmd ? `<div class="cmd mono">$ ${n.cmd}</div>` : ''}
+      <div class="acts">${acts}</div></div>`;
+  }).join('');
+  count();
+}
+
+/* One tap: the button spins while the computer takes the answer, the card
+   says what was decided, then it leaves and the list closes up. */
+async function settle(btn) {
+  const n = NEEDS.find((x) => x.id === btn.dataset.settle);
+  if (!n || n.done) return;
+  const card = $(`#${n.id}`), acts = $('.acts', card), say = btn.dataset.say;
+  n.done = say; navigator.vibrate?.(12);
+  acts.classList.add('locked'); btn.classList.add('busy'); btn.innerHTML = `<span class="spin"></span>${btn.textContent}`;
+  await wait(750);
+  acts.outerHTML = `<div class="settled enter">${CHECK}${say}</div>`;
+  card.querySelector('.bot')?.classList.remove('wait'); card.style.borderColor = 'var(--line)';
+  count(); navigator.vibrate?.([8, 40, 8]);
+  await wait(1300);
+  card.classList.add('leaving');
+  await wait(420); n.gone = true; card.remove();
+}
+
+let STEPS_HTML = '';
+const AGENTS = { claude: { name: 'Claude', hex: '#d97757', glyph: '✳' }, codex: { name: 'Codex', hex: '#8a8a96', glyph: '◎' }, opencode: { name: 'OpenCode', hex: '#5b9dff', glyph: '▣' } };
+const agentBadge = (id, sm) => `<span class="agent ${sm ? 'sm' : ''}" style="--ag:${AGENTS[id].hex}">${AGENTS[id].glyph}</span>`;
+const SESSIONS = [
+  { id: 's1', agent: 'claude', title: 'Coupon field rejects lowercase codes', line: 'Wants to run npm test', cls: 'needs', when: 'now', pill: true },
+  { id: 's2', agent: 'codex', title: 'Cart total rounding', line: 'Editing cart.js', cls: 'working', when: 'now' },
+  { id: 's3', agent: 'claude', title: 'Add free-shipping banner', line: 'Claude · Opus 5.5', when: '2 h' },
+  { id: 's4', agent: 'opencode', title: 'Why is the build 4 MB?', line: 'OpenCode · Big Pickle', when: 'Yesterday' },
+];
+const SESSIONS_DONE = [
+  { id: 's5', agent: 'claude', title: 'Rename SAVE10 to WELCOME10', line: 'Claude · Completed', when: 'Mon' },
+  { id: 's6', agent: 'codex', title: 'Bump the server to Node 24', line: 'Codex · Completed', when: 'Sun' },
+];
+const srow = (c) => `<button class="row" data-session="${c.id}">${agentBadge(c.agent)}<span class="body"><span class="t"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.title}</span><span class="when">${c.when}</span></span><span class="l ${c.cls || ''}">${c.line}</span></span>${c.pill ? '<span class="pill">1</span>' : ''}</button>`;
+
+const LIVE = [
+  { who: 'scout', title: 'Competitor pricing', step: 'Reading 3 of 9 pages' },
+  { who: 'press', title: 'Release notes 0.29', step: 'Editing CHANGELOG.md' },
+];
+const DONE = [
+  { who: 'build', line: 'Fixed the divider drag at full width', when: '12 min' },
+  { who: 'scout', line: 'OpenRouter free models: 21 found', when: '1 h' },
+  { who: 'tally', line: 'Weekly cost report sent', when: '3 h' },
+];
+const row = (t, title, line, when, cls = '', extra = '', key = '') => `<button class="row" data-open="${key}">${bot(t, 40, cls === 'working' ? 'work' : cls === 'needs' ? 'wait' : '')}
+  <span class="body"><span class="t">${title}<span class="when">${when}</span></span><span class="l ${cls}">${line}</span></span>${extra}</button>`;
+
+function renderStatic() {
+  $('#live').innerHTML = LIVE.map((l) => { const t = TEAM[l.who]; return `<button class="live" style="--tm:${t.hex}" data-open="${l.who}"><div class="who">${bot(t, 26, 'work')}${t.name}</div><div style="margin-top:8px;font-weight:600;font-size:14.500px">${l.title}</div><div class="step"><span class="dot"></span>${l.step}</div><div class="bar"><i></i></div></button>`; }).join('');
+  $('#done').innerHTML = DONE.map((d) => row(TEAM[d.who], TEAM[d.who].name, d.line, d.when, '', '', d.who)).join('');
+  const F = ['All', 'Needs you · 2', 'Working · 2', 'Idle'];
+  $('#filters').innerHTML = F.map((f, i) => `<button class="chip" aria-pressed="${!i}">${f}</button>`).join('');
+  const M = [['fleet', 'Asks: Which Fleet feature should we build next?', '2 min', 'needs', '<span class="pill">1</span>'], ['build', 'Wants to run a migration', '5 min', 'needs', '<span class="pill">1</span>'], ['scout', 'Reading 3 of 9 pages', 'now', 'working', ''], ['press', 'Editing CHANGELOG.md', 'now', 'working', ''], ['tally', 'Weekly cost report sent', '3 h', '', '']];
+  $('#mates').innerHTML = M.map(([k, line, when, cls, extra]) => row(TEAM[k], `${TEAM[k].name} <span class="role">${TEAM[k].role}</span>`, line, when, cls, extra, k)).join('');
+  const P = [['shop', '4 chats · 1 working'], ['api', '9 chats'], ['site', '2 chats']];
+  $('#sessions').innerHTML = SESSIONS.map(srow).join(''); $('#sessionsdone').innerHTML = SESSIONS_DONE.map(srow).join('');
+  $('#projects').innerHTML = P.map(([n, l]) => `<button class="row" data-demo="project"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><span class="t">${n}</span><span class="l">${l}</span></span><span style="color:var(--fg-3)">›</span></button>`).join('');
+  const U = [['tally', 'Daily standup digest', 'In 22 min · every weekday 10:00'], ['press', 'Draft the changelog', 'Today 18:00 · every Friday'], ['scout', 'Check agent CLI releases', 'Tomorrow 09:00 · daily']];
+  $('#upcoming').innerHTML = U.map(([k, t, l]) => `<div class="row">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}</span><span class="l">${l}</span></span><button class="btn" data-run style="min-height:34px;padding:0 12px;font-size:13px">Run now</button></div>`).join('');
+  const R = [['tally', 'Monday fuel report', 'Failed · could not reach the sheet', 'failed', '1 h'], ['scout', 'Check agent CLI releases', 'Done · 2 updates found', '', '6 h'], ['tally', 'Daily standup digest', 'Done · sent to you', '', 'Yesterday']];
+  $('#runs').innerHTML = R.map(([k, t, l, c, w]) => `<button class="row" data-open="${k}">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}<span class="when">${w}</span></span><span class="l" style="${c ? 'color:var(--failed)' : ''}">${l}</span></span></button>`).join('');
+  const S = [['Read', 'tickets/2026-12-week-49.csv'], ['Search history', '"tab sleeps" · 7 chats'], ['Read', 'src/map/LiveLayer.tsx'], ['Bash', 'rg -c "fuel_per_km" reports/'], ['Edit', 'notes/fleet-themes.md', true], ['Remember', 'Finance asks for fuel by route on Mondays']];
+  STEPS_HTML = '<h3>6 steps</h3>' + S.map(([n, d, diff]) => `<div class="steprow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><div style="min-width:0;flex:1"><div class="n">${n}</div><div class="d mono">${d}</div>${diff ? '<div class="diff mono"><div class="r">- Themes: TBD</div><div class="a">+ Themes: live map, driver chat, fuel reports</div></div>' : ''}</div></div>`).join('');
+}
+
+function sheet(html) {
+  $('#sheetbody').innerHTML = html || ''; $('#sheet').classList.toggle('open', !!html); $('#scrim').classList.toggle('open', !!html || $('#menu').classList.contains('open'));
+}
+function menu(on) { $('#menu').classList.toggle('open', on); $('#scrim').classList.toggle('open', on); }
+
+function go(where) {
+  const tabs = ['home', 'team', 'schedule', 'you'];
+  $('#pair').hidden = where !== 'pair';
+  menu(false); sheet(where === 'steps' ? STEPS_HTML : '');
+  if (where === 'steps' || where === 'chat') $('#chat').classList.add('open');
+  else $('#chat').classList.remove('open');
+  if (where !== 'steps' && where !== 'chat' && where !== 'project') $('#project').classList.remove('open');
+  if (tabs.includes(where)) {
+    for (const t of tabs) $(`#s-${t}`).hidden = t !== where;
+    $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.go === where));
+    if (typeof glide === 'function') requestAnimationFrame(glide);
+  }
+  $('#tabs').style.display = where === 'pair' ? 'none' : '';
+  $$('.stagebar [data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === where));
+}
+
+/* The chat on screen: who it is with, and how its header draws them. */
+let cur = null;
+let FLEET_HTML = '';
+function show(c) {
+  cur = c;
+  $('#chat').style.setProperty('--tm', c.hex);
+  $('#chatbot').innerHTML = c.avatar(c.pose || '');
+  $('#chatname').textContent = c.name;
+  $('#chatdot').className = `dot ${c.dot || 'idle'}`; $('#chatst').textContent = c.status;
+  $('#field').textContent = c.hint; $('#modelchip').textContent = c.model;
+  $('#msgs').innerHTML = `${c.html}<div id="after"></div>`; $('#thumbs').innerHTML = '';
+  $('#send').classList.remove('stop'); $('#send').innerHTML = UP;
+  go('chat');
+}
+
+function openChat(key) {
+  const t = TEAM[key] || TEAM.fleet;
+  const fleet = t === TEAM.fleet && !NEEDS[0].done;
+  show({
+    kind: 'teammate', name: t.name, hex: t.hex, avatar: (pose) => bot(t, 36, pose), pose: fleet ? 'wait' : '',
+    dot: fleet ? 'needs' : 'idle', status: fleet ? 'Asked you a question' : t.role, hint: `Message ${t.name}`, model: 'Opus 5.5',
+    html: t === TEAM.fleet ? FLEET_HTML : `<div class="them" style="color:var(--fg-2);text-align:center;margin-top:40px">${bot(t, 72)}<br>Start a conversation with ${t.name}.</div>`,
+  });
+}
+
+/* A plain chat in a project: no teammate, the agent it runs on named
+   instead, and what it changed in the folder. */
+function openSession(id) {
+  const c = [...SESSIONS, ...SESSIONS_DONE].find((x) => x.id === id) || SESSIONS[0];
+  const a = AGENTS[c.agent];
+  const first = c.id === 's1';
+  show({
+    kind: 'session', name: c.title, hex: a.hex, avatar: () => agentBadge(c.agent, true), dot: first ? 'needs' : c.cls === 'working' ? 'pulse' : 'idle',
+    status: first ? `${a.name} · shop · waiting on you` : `${a.name} · shop`, hint: `Message ${a.name}`, model: c.agent === 'claude' ? 'Opus 5.5' : c.agent === 'codex' ? 'GPT-6.2-Sol' : 'Big Pickle',
+    html: first ? `
+      <div class="me">The coupon box says SAVE10 is invalid when I type it in lowercase. Fix it and add a test.</div>
+      <button class="steps" data-go="steps">${CHECK}<b>4 steps</b> · read cart.js, searched "coupon" <span style="color:var(--fg-3)">›</span></button>
+      <div class="them">The check compares the typed code to <code>SAVE10</code> exactly. I normalised it before the lookup:
+        <pre class="code"><span class="k">const</span> code = input.value.<span class="k">trim</span>().<span class="k">toUpperCase</span>();
+<span class="k">if</span> (COUPONS[code]) apply(COUPONS[code]);</pre></div>
+      <button class="changes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12a3 3 0 0 0 3 3h6M18 21V9a3 3 0 0 0-3-3H9"/><circle cx="6" cy="3" r="0"/></svg><span style="flex:1"><b>2 files changed</b><br><small style="color:var(--fg-2)">cart.js, cart.test.js</small></span><span class="plus">+18</span><span class="minus">−2</span><span style="color:var(--fg-3)">›</span></button>
+      <div class="pcard" id="pcard">
+        <div class="who"><span class="kind">${a.name} wants to run a command</span><span class="when">now</span></div>
+        <div class="q">Run the tests?</div>
+        <div class="cmd mono">$ npm test -- cart</div>
+        <div class="acts"><button class="btn primary wide" data-perm="Allowed" style="--tm:var(--working)">Allow</button><button class="btn wide" data-perm="Always allowed">Always</button><button class="btn wide" data-perm="Denied">Deny</button></div>
+      </div>` : `<div class="me">${c.title}</div><div class="them">${c.cls === 'working' ? '<span class="typing"><i></i><i></i><i></i></span>' : 'Done. Ask a follow-up to carry on from here.'}</div>`,
+  });
+}
+
+const NEW_HTML = () => `<h3>New chat</h3><h4>With a teammate</h4>${Object.entries(TEAM).map(([k, t]) => `<button class="pick" data-open="${k}">${bot(t, 38)}<span class="body"><b>${t.name}</b><small>${t.role}</small></span></button>`).join('')}
+  <h4>In a project</h4>${['shop', 'api', 'site'].map((n) => `<button class="pick" data-demo="newhere"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><b>${n}</b><small>Plain chat on Claude</small></span></button>`).join('')}`;
+
+function newHere() {
+  $('#project').classList.add('open');
+  show({ kind: 'session', name: 'New chat', hex: AGENTS.claude.hex, avatar: () => agentBadge('claude', true), dot: 'idle', status: 'Claude · shop', hint: 'Plan, build, or ask about shop', model: 'Opus 5.5',
+    html: `<div class="them" style="color:var(--fg-2);text-align:center;margin-top:60px"><span style="display:inline-block">${agentBadge('claude')}</span><br><br>A new chat in <b style="color:var(--fg)">shop</b>.<br>It starts on the computer when you send.</div>` });
+}
+
+async function perm(btn) {
+  const card = $('#pcard'), say = btn.dataset.perm; navigator.vibrate?.(12);
+  $('.acts', card).classList.add('locked'); btn.classList.add('busy'); btn.innerHTML = `<span class="spin"></span>${btn.textContent}`;
+  await wait(700);
+  $('.acts', card).outerHTML = `<div class="settled enter">${CHECK}${say}</div>`; card.style.borderColor = 'var(--line)';
+  SESSIONS[0].pill = false; SESSIONS[0].cls = 'working'; SESSIONS[0].line = 'Running npm test'; $('#sessions').innerHTML = SESSIONS.map(srow).join('');
+  if (say === 'Denied') { $('#chatdot').className = 'dot idle'; $('#chatst').textContent = 'Claude · shop'; return; }
+  turn(['running npm test -- cart', 'reading the output'], 'All 9 cart tests pass, including the new one for lowercase codes. Nothing is committed yet.');
+}
+
+document.addEventListener('click', (e) => {
+  const hit = e.target.closest('[data-settle]');
+  if (hit) {
+    settle(hit); return;
+  }
+  const open = e.target.closest('[data-open]');
+  if (open) return openChat(open.dataset.open);
+  const ses = e.target.closest('[data-session]');
+  if (ses) return openSession(ses.dataset.session);
+  const pm = e.target.closest('[data-perm]');
+  if (pm) return perm(pm);
+  if (e.target.closest('[data-attach]')) { menu(false); if ($$('.thumb').length < 4) $('#thumbs').insertAdjacentHTML('beforeend', '<span class="thumb"><button aria-label="Remove">×</button></span>'); return; }
+  if (e.target.closest('.thumb button')) { e.target.closest('.thumb').remove(); return; }
+  if (e.target.closest('#pback')) return go('team');
+  const opt = e.target.closest('[data-opt]');
+  if (opt && !opt.disabled) return pick(opt);
+  if (e.target.closest('#send')) return send();
+  const run = e.target.closest('[data-run]');
+  if (run) return runNow(run);
+  const demo = e.target.closest('[data-demo]');
+  if (demo) {
+    const d = demo.dataset.demo;
+    if (d === 'load') return load();
+    if (d === 'offline') return offline();
+    if (d === 'project') { go('team'); $('#project').classList.add('open'); return; }
+    if (d === 'session') { go('team'); $('#project').classList.add('open'); return openSession('s1'); }
+    if (d === 'new') { if ($('#chat').classList.contains('open')) go('team'); return sheet(NEW_HTML()); }
+    if (d === 'newhere') return newHere();
+    if (d === 'attach') { if (!$('#chat').classList.contains('open')) openChat('fleet'); return menu(true); }
+  }
+  const chip = e.target.closest('.chip');
+  if (chip) { $$('.chip').forEach((c) => c.setAttribute('aria-pressed', c === chip)); return; }
+  if (e.target.closest('#back')) { if ($('#project').classList.contains('open')) { $('#chat').classList.remove('open'); return; } return go($$('.tab').find((b) => b.getAttribute('aria-selected') === 'true').dataset.go); }
+  if (e.target.closest('#scrim')) { menu(false); sheet(''); return; }
+  const set = e.target.closest('[data-theme-set]');
+  if (set) { const v = set.dataset.themeSet; document.documentElement.dataset.theme = v === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : v; $$('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', b === set)); return; }
+  if (e.target.closest('[data-theme-flip]')) { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; return; }
+  const to = e.target.closest('[data-go]');
+  if (to) { if (to.dataset.go === 'chat') openChat('fleet'); else go(to.dataset.go); }
+});
+
+const STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>';
+const bottom = () => { $('#msgs').scrollTo({ top: 1e6, behavior: 'smooth' }); };
+function working(on) {
+  $('#chatdot').className = on ? 'dot pulse' : 'dot idle'; $('#chatst').textContent = on ? 'Working' : 'Replied just now';
+  $('#send').classList.toggle('stop', on); $('#send').innerHTML = on ? STOP : UP;
+  $('#chatbot').innerHTML = cur.avatar(on ? 'work' : '');
+}
+
+/* A turn, start to end: thinking dots, steps counting up as they happen,
+   the reply written out, then the header and the button come back to rest. */
+async function turn(steps, text) {
+  working(true);
+  const box = document.createElement('div'); box.className = 'enter'; box.style.cssText = 'display:flex;flex-direction:column;gap:14px';
+  box.innerHTML = '<div class="them"><span class="typing"><i></i><i></i><i></i></span></div>';
+  $('#after').append(box); bottom();
+  await wait(900);
+  box.innerHTML = '<button class="steps enter"><span class="spin"></span><b>1 step</b> <span class="what"></span></button>';
+  for (let i = 0; i < steps.length; i++) { $('b', box).textContent = `${i + 1} step${i ? 's' : ''}`; $('.what', box).textContent = `· ${steps[i]}`; await wait(700); }
+  $('.steps', box).innerHTML = `${CHECK}<b>${steps.length} steps</b> · done <span style="color:var(--fg-3)">›</span>`;
+  const out = document.createElement('div'); out.className = 'them enter'; box.append(out);
+  const words = text.split(' ');
+  for (let i = 0; i < words.length; i++) { out.innerHTML = `${words.slice(0, i + 1).join(' ')}<span class="cursor"></span>`; bottom(); await wait(45); }
+  out.textContent = text; working(false);
+}
+
+async function pick(opt) {
+  $$('[data-opt]').forEach((o) => { o.disabled = true; });
+  const k = $('.k', opt), was = k.textContent; opt.classList.add('busy'); k.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
+  navigator.vibrate?.(12); await wait(650);
+  k.textContent = was; opt.classList.remove('busy'); opt.classList.add('picked');
+  const n = NEEDS[0]; if (!n.done) { n.done = 'answered'; n.gone = true; $(`#${n.id}`)?.remove(); count(); }
+  turn(['reading src/map/LiveLayer.tsx', 'searching "visibilitychange"', 'writing the plan'], 'Good. I wrote a three-step plan: keep the socket alive with a heartbeat, replay missed positions when the tab wakes, and show a "catching up" chip while it does. Want me to start on the heartbeat?');
+}
+
+/* Sending: the bubble is there at once, dim until the computer has it. */
+let sent = 0;
+async function send() {
+  if ($('#send').classList.contains('stop')) { working(false); $('#after').insertAdjacentHTML('beforeend', '<div class="settled enter" style="color:var(--fg-3)">Stopped</div>'); return; }
+  const texts = ['Yes, start on the heartbeat.', 'Keep it under 200 lines.'];
+  const b = document.createElement('div'); b.className = 'me pending enter'; b.innerHTML = `${texts[sent++ % 2]}<span class="tick">Sending…</span>`;
+  $('#after').append(b); $('#thumbs').innerHTML = ''; bottom(); navigator.vibrate?.(8);
+  await wait(800); b.classList.remove('pending'); $('.tick', b).textContent = 'Delivered';
+  await wait(500); $('.tick', b).remove();
+  turn(['editing src/map/socket.ts', 'running the tests'], 'Done. The heartbeat is in and the 14 map tests pass.');
+}
+
+async function runNow(btn) {
+  btn.classList.add('busy'); btn.innerHTML = '<span class="spin" style="width:13px;height:13px"></span>Starting'; navigator.vibrate?.(12);
+  await wait(900); btn.innerHTML = `<span style="color:var(--working);display:inline-flex">${CHECK.replace('<svg', '<svg width="14" height="14"')}</span>Started`;
+  await wait(1600); btn.classList.remove('busy'); btn.textContent = 'Run now';
+}
+
+/* First paint and every refresh: bones in the shape of what is coming,
+   never a blank screen. */
+async function load() {
+  go('home'); $('#syncbar').classList.add('on');
+  $('#linkdot').className = 'dot needs pulse'; $('#linkname').textContent = 'Connecting…';
+  const keep = ['#needs', '#live', '#done'].map((q) => [$(q), $(q).innerHTML]);
+  $('#needs').innerHTML = '<div class="skel"></div><div class="skel"></div>'; $('#live').innerHTML = '<div class="skel s" style="width:210px;flex:none"></div><div class="skel s" style="width:210px;flex:none"></div>'; $('#done').innerHTML = '<div class="skel s" style="margin:0;border-radius:0"></div>';
+  await wait(1400);
+  $('#linkdot').className = 'dot'; $('#linkname').textContent = 'Studio Mac'; $('#syncbar').classList.remove('on');
+  for (const [el, html] of keep) el.innerHTML = html;
+  renderNeeds(); renderStatic();
+}
+
+/* The link dropping is said, and so is its return. Nothing freezes silently. */
+async function offline() {
+  const b = $('#banner');
+  b.innerHTML = '<span class="spin" style="width:13px;height:13px"></span>Reconnecting to Studio Mac…'; b.classList.add('on');
+  $('#linkdot').className = 'dot needs pulse'; $('#linkname').textContent = 'Reconnecting…';
+  await wait(2400);
+  b.innerHTML = `<span class="ok" style="display:inline-flex">${CHECK.replace('<svg', '<svg width="15" height="15"')}</span>Back online`;
+  $('#linkdot').className = 'dot'; $('#linkname').textContent = 'Studio Mac'; $('#syncbar').classList.add('on');
+  await wait(1100); b.classList.remove('on'); $('#syncbar').classList.remove('on');
+}
+
+function glide() {
+  const on = $('.tab[aria-selected="true"]'); if (!on) return;
+  const g = $('#glider'); g.style.width = `${on.offsetWidth}px`; g.style.transform = `translateX(${on.offsetLeft - 6}px)`;
+}
+
+FLEET_HTML = $('#msgs').innerHTML.replace('<div id="after"></div>', '');
+renderNeeds(); renderStatic(); cur = { avatar: (pose) => bot(TEAM.fleet, 36, pose) }; $('#chatbot').innerHTML = bot(TEAM.fleet, 36, 'wait'); glide();
+if (!location.hash) load();
+if (location.hash) { const w = location.hash.slice(1); if (w === 'session') { go('team'); $('#project').classList.add('open'); openSession('s1'); } else if (w === 'project') { go('team'); $('#project').classList.add('open'); } else if (w === 'chat' || w === 'steps') { openChat('fleet'); go(w); } else go(w); }
+</script>
+</body>
+</html>
