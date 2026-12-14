@@ -43,10 +43,19 @@ async function main() {
     })()`, { main: true, awaitPromise: true });
     const pill = () => overlay(`({ mode: document.body.dataset.mode, opacity: getComputedStyle(document.getElementById('bar')).opacity,
       veil: getComputedStyle(document.body).backgroundColor, give: !document.getElementById('give').hidden,
-      bar: document.getElementById('bar').getBoundingClientRect().toJSON() })`);
+      bar: document.getElementById('bar').getBoundingClientRect().toJSON(),
+      take: document.getElementById('take').getBoundingClientRect().toJSON(),
+      watch: document.getElementById('give').getBoundingClientRect().toJSON(),
+      wide: innerWidth, tall: innerHeight })`);
     const chip = () => js(`[...document.querySelectorAll('button')].some((b) => b.innerText.includes('You have control'))`);
     const strip = () => js(`!!document.querySelector('[data-slot="hand-back-strip"]')`);
-    const centre = (o) => `xy=${Math.round(o.box.x + o.page.bar.x + o.page.bar.width - 60)},${Math.round(o.box.y + o.page.bar.y + o.page.bar.height / 2)}`;
+    // Take control itself: in a narrow pane the pill stacks, and the middle of
+    // the pill is the gap between its line and its buttons.
+    // A native click is given in the window's own CSS pixels, which the
+    // shell's zoom makes smaller than the screen pixels a view is placed in.
+    const zoom = await evaluate(s, 'electron.BrowserWindow.getAllWindows()[0].webContents.getZoomFactor()', { main: true });
+    const at = (x, y) => `xy=${Math.round(x / zoom)},${Math.round(y / zoom)}`;
+    const centre = (o) => at(o.box.x + o.page.take.x + o.page.take.width / 2, o.box.y + o.page.take.y + o.page.take.height / 2);
 
     await click(s, 'Later').catch(() => {});
     await key(s, 'Ctrl+Shift+T');
@@ -65,9 +74,12 @@ async function main() {
     check('take-control-is-hidden-until-you-reach-for-it', driving?.page.opacity === '0', J(driving?.page.opacity));
     await shot(s, path.join(SHOTS, 'hand-back-agent-driving.png'));
     // A click on the page goes nowhere, and shows the pill.
-    await click(s, `xy=${Math.round(driving.box.x + driving.box.width / 2)},${Math.round(driving.box.y + driving.box.height / 3)}`, { native: true });
+    await click(s, at(driving.box.x + driving.box.width / 2, driving.box.y + driving.box.height / 3), { native: true });
     const reached = await until(async () => { const o = await pill(); return o?.page.opacity === '1' && o; });
     check('reaching-for-the-page-shows-take-control', !!reached, J(await pill()));
+    const mid = reached && { x: reached.page.bar.x + reached.page.bar.width / 2, y: reached.page.bar.y + reached.page.bar.height / 2 };
+    check('the-pill-is-in-the-middle-of-the-page', !!mid && Math.abs(mid.x - reached.page.wide / 2) < 2 && Math.abs(mid.y - reached.page.tall / 2) < 8, J(reached?.page));
+    check('and-fits-inside-the-page', !!reached && reached.page.bar.x >= 0 && reached.page.bar.x + reached.page.bar.width <= reached.page.wide, J(reached?.page.bar));
     await shot(s, path.join(SHOTS, 'hand-back-take-control.png'));
 
     await click(s, centre(reached), { native: true });
@@ -100,7 +112,7 @@ async function main() {
     // The floating pill alone, without telling the agent anything.
     await js(`window.conn.browser.seize()`);
     const again = await until(async () => { const o = await pill(); return o?.page.mode === 'human' && o; });
-    await click(s, centre(again), { native: true });
+    await click(s, at(again.box.x + again.page.watch.x + again.page.watch.width / 2, again.box.y + again.page.watch.y + again.page.watch.height / 2), { native: true });
     check('the-floating-pill-hands-it-back', !!(await until(async () => !(await pill()) && !(await chip()))), J(await pill()));
   } finally {
     await stop(s);

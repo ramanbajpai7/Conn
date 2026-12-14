@@ -6,7 +6,7 @@
 // while the agent's own input goes to the page's webContents directly and never
 // passes through this. Screenshots and recordings read the page alone.
 const path = require('path');
-const { WebContentsView } = require('electron');
+const { WebContentsView, webContents } = require('electron');
 
 const DIR = path.join(__dirname, '..', 'overlay');
 
@@ -18,6 +18,7 @@ class ControlOverlay {
     this.caption = '';
     this.mode = 'agent';
     this.look = { theme: 'dark', brand: '' };
+    this.step = null;
   }
 
   #make() {
@@ -28,7 +29,19 @@ class ControlOverlay {
     const wc = this.view.webContents;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', (e) => e.preventDefault());
-    wc.on('did-finish-load', () => this.#tell());
+    // A document committing its first load takes the keyboard. This one has
+    // no use for it, so whatever the person was typing in gets it back.
+    let prior = webContents.getFocusedWebContents();
+    wc.on('focus', () => {
+      const to = prior;
+      if (to) setTimeout(() => { if (!to.isDestroyed() && !wc.isDestroyed() && wc.isFocused()) to.focus(); }, 0);
+    });
+    wc.on('did-finish-load', () => {
+      setTimeout(() => { prior = null; }, 200);
+      this.#tell();
+      // The step that put this overlay up was sent before its document loaded.
+      if (this.step && Date.now() - this.step.at < 2000) wc.send('overlay:act', { text: this.step.text });
+    });
     wc.loadFile(path.join(DIR, 'overlay.html'));
   }
 
@@ -64,6 +77,13 @@ class ControlOverlay {
       this.mode = mode;
       this.#tell();
     }
+  }
+
+  // The agent's step on this page, shown on the page for a moment.
+  act(text) {
+    if (this.mode !== 'agent' || !this.view || this.view.webContents.isDestroyed()) return;
+    this.step = { text, at: Date.now() };
+    this.view.webContents.send('overlay:act', { text });
   }
 
   hide() {

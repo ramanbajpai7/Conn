@@ -73,7 +73,7 @@ import { SkillProposalCard } from '@/components/skill-proposal-card';
 import { boardState, getBoardVersion, lastSpace, rememberSpace, setPage, showPage, subscribeBoard } from './shell/board-store.js';
 import { closeSheet, getSheet, openSheet, publish, subscribeAgents, toggleSheetFull } from './shell/agents-store.js';
 import { setLayout } from './shell/layout-store.js';
-import { Activity, ChatMenu, PanelToggle, SessionToggle, SidebarButton } from './shell/HeaderTools';
+import { ChatMenu, PanelToggle, SessionToggle, SidebarButton } from './shell/HeaderTools';
 import { ComposerFloat, focusFloat } from './shell/composer-float.js';
 import { PortalHost } from './lib/portal-host.js';
 import { canvasState, onSelection, select, setBoard } from './shell/canvas-store.js';
@@ -1071,7 +1071,6 @@ export default function App() {
         <div className="flex shrink-0 items-center justify-end gap-1">
           {/* Session details: the column on the chat's right. */}
           {!empty && <SessionToggle />}
-          <Activity />
           {/* Stays for as long as there is a newer Conn, so a toast waved away
               or never seen is not the only place the news was. */}
           {updates.app.behind && (
