@@ -239,7 +239,7 @@ function rows(dir, sessions) {
 /* Every folder worth a section, whether or not claude has written anything in
    it yet: open a folder, type once, and it has a live chat and no history. */
 function folders() {
-  const out = state.projects.map((p) => ({ dir: p.dir, name: p.name, folderless: !!p.folderless, sessions: p.sessions || [] }));
+  const out = state.projects.map((p) => ({ dir: p.dir, name: p.name, folderless: !!p.folderless, own: !!p.own, sessions: p.sessions || [] }));
   const byDir = new Map(out.map((p) => [p.dir, p]));
 
   for (const c of state.live) {
@@ -304,6 +304,9 @@ export function grouped(filter = '', { teammates = true } = {}) {
       dir: folder.dir,
       name: folder.name,
       folderless: folder.folderless,
+      // A teammate's own folder: its chats are here for the Board, the
+      // palette and the pipelines, but the rail does not draw it as a project.
+      own: folder.own,
       rows: open,
       done,
       at: newest(list),

@@ -892,6 +892,8 @@ function NewChatDialog({ open, onOpenChange }) {
   const window_ = useProject();
   const here = new Set((window_.projects || []).map((p) => p.dir));
   const recents = (window_.recents || []).filter((r) => !here.has(r.path)).slice(0, 8);
+  // A teammate's own folder is the teammate's, not a place to start a chat of yours.
+  const listed = (window_.projects || []).filter((p) => !p.own);
 
   /* Picking a folder here is choosing where to work, not only where to file the
      chat, so the window goes with it and the terminal, the files and the preview
@@ -945,9 +947,9 @@ function NewChatDialog({ open, onOpenChange }) {
           </CommandGroup>
         )}
 
-        {!!window_.projects?.length && (
+        {!!listed.length && (
           <CommandGroup heading="Open in this window">
-            {window_.projects.map((p) => (
+            {listed.map((p) => (
               <CommandItem key={p.dir} value={`${p.name} ${p.dir}`} onSelect={() => start(p.dir)}>
                 <FolderIcon />
                 <span className="truncate">{p.name}</span>
@@ -1149,10 +1151,11 @@ export default function Rail() {
     for (const id of withComputer.split(',').filter(Boolean)) if (!computerOf(id)) loadComputer(id);
   }, [withComputer]);
 
-  // A teammate's chats are drawn under the teammate, not under the folder.
+  // A teammate's chats are drawn under the teammate, not under the folder,
+  // and a teammate's own folder is not drawn at all: it is not a project.
   const all = grouped('', { teammates: false });
   const chats = all.find((f) => f.folderless);
-  const folders = all.filter((f) => !f.folderless);
+  const folders = all.filter((f) => !f.folderless && !f.own);
   const active = activeKey();
   /* The folder holding the chat you are in. Its heading brightens, which is the
      one thing the rail was not saying: with three folders open and a chat from

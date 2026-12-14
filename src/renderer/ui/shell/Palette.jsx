@@ -187,7 +187,7 @@ export default function Palette() {
     .slice(0, 8);
   const titleOnly = bodies.titleOnly.map((p) => p.label);
 
-  const folderRows = (window_.projects || []).filter((p) => hit(`${p.name} ${p.dir}`));
+  const folderRows = (window_.projects || []).filter((p) => !p.own && hit(`${p.name} ${p.dir}`));
   const recentRows = recents.filter((r) => hit(`${r.name} ${r.path}`));
   /* In a teammate's chat, two more: review it for memories now, and open
      that teammate's memory in its Profile. */

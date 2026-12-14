@@ -340,10 +340,12 @@ export function LookStep({ settings, set, guide, Footer }) {
 
 /* --------------------------------------------------------------- Folders */
 
+// Teammates' own folders are left out where it is read: filtering here would
+// hand the store a new array on every read.
 const getProjects = () => project.projects;
 
 export function FoldersStep({ guide, Footer }) {
-  const projects = useSyncExternalStore(onProject, getProjects, getProjects) || [];
+  const projects = (useSyncExternalStore(onProject, getProjects, getProjects) || []).filter((p) => !p.own);
   const [found, setFound] = useState(null);
   // A folder added: the guide names it.
   const seen = useRef(null);
@@ -415,7 +417,7 @@ export function FoldersStep({ guide, Footer }) {
 /* ----------------------------------------------------------------- Ready */
 
 export function ReadyStep({ settings, guide, Footer }) {
-  const projects = useSyncExternalStore(onProject, getProjects, getProjects) || [];
+  const projects = (useSyncExternalStore(onProject, getProjects, getProjects) || []).filter((p) => !p.own);
   useSyncExternalStore(subscribeTeammates, getTeammatesVersion, getTeammatesVersion);
   const mate = teammateById(settings.onboarding?.teammate);
   // Skipped the teammate step with a team already: no "first" teammate.
