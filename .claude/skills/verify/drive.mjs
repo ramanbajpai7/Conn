@@ -270,6 +270,13 @@ export async function boot({ root = ROOT, xvfb = false, claude = false, onboardi
   const [cmd, argv] = xvfb ? ['xvfb-run', ['-a', '-s', '-screen 0 1600x1000x24', electron, ...args]] : [electron, args];
   const env = { ...process.env, HOME: s.home, CONN_CWD: s.project };
   delete env.ELECTRON_RUN_AS_NODE;
+  // Electron picks Wayland whenever the session offers it, so on a Wayland
+  // desktop a hidden run opened its window on the person's screen and left
+  // xvfb's display empty. Without these it has only the X display to use.
+  if (xvfb) {
+    delete env.WAYLAND_DISPLAY;
+    env.XDG_SESSION_TYPE = 'x11';
+  }
   // Every agent CLI installs under the real home, so leaving those folders off
   // PATH is a machine with none of them: setup's empty agent step.
   if (noAgents) env.PATH = (env.PATH || '').split(path.delimiter).filter((d) => d && !d.startsWith(os.homedir())).join(path.delimiter);
