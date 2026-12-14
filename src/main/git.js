@@ -39,6 +39,21 @@ function branch(dir) {
   return m ? m[1] : (head ? head.slice(0, 7) : null);
 }
 
+// The repository's page on GitHub, from origin's URL, or null when origin is
+// somewhere else or missing. Read from the config file, like the branch.
+function githubUrl(dir) {
+  const g = gitDir(dir);
+  if (!g) return null;
+  let common = g;
+  try { common = path.resolve(g, fs.readFileSync(path.join(g, 'commondir'), 'utf8').trim()); } catch {}
+  let config = '';
+  try { config = fs.readFileSync(path.join(common, 'config'), 'utf8'); } catch { return null; }
+  const origin = /\[remote "origin"\]([^[]*)/.exec(config)?.[1] || '';
+  const url = /^\s*url\s*=\s*(\S+)/m.exec(origin)?.[1] || '';
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?|git@|ssh:\/\/git@)github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url);
+  return m ? `https://github.com/${m[1]}/${m[2]}` : null;
+}
+
 // Every local branch, loose refs and packed ones. A name git would refuse is
 // left out rather than offered as something to check out.
 function branches(dir) {
@@ -348,4 +363,4 @@ async function pushToMain(dir, target) {
   return { ...pushed, merged: commits };
 }
 
-module.exports = { addWorktree, mergeWorktree, pushBase, pushToMain, branch, branches, gitDir, listWorktrees, removeWorktree, useBranch };
+module.exports = { githubUrl, addWorktree, mergeWorktree, pushBase, pushToMain, branch, branches, gitDir, listWorktrees, removeWorktree, useBranch };

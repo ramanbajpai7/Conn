@@ -1070,6 +1070,7 @@ const oneProject = (dir) => ({
   dir,
   name: path.basename(dir) || dir,
   branch: git.branch(dir),
+  repo: git.githubUrl(dir),
   chosen: open.get(dir)?.chosen ?? true,
 });
 

@@ -225,10 +225,6 @@
      composer, the scroll button off the floor. */
   .conn-rise { animation: conn-rise var(--dur-base) var(--ease-out) both; }
 
-  /* The chat's centred strips, slid left of centre while Session details
-     are open over the right gutter (see useColumnSeat in SessionView.jsx). */
-  .conn-seat { translate: calc(var(--chat-shift, 0px) * -1) 0; transition: translate var(--dur-base) var(--ease-out); }
-
   /* A row a teammate's line jumped to, picked out for a moment so the eye
      lands on it rather than hunting the screen. */
   [data-flash] {
@@ -610,7 +606,3 @@
   .onb-confetti { display: none; }
   .onb-dots > span { animation: none; }
 }
-
-/* A pane too narrow to slide the strips clear of Session details also narrows
-   them. Outside the layers so it wins over each strip's own max-w-[792px]. */
-#agent-root[style*="--chat-narrow"] .conn-seat { max-width: var(--chat-narrow); }
