@@ -54,7 +54,7 @@ import ComputerViewer from './ComputerViewer';
 import TeammatePanel from './TeammatePanel';
 import FilesView from './FilesView';
 import Palette from './Palette';
-import Rail from './Rail';
+import Rail, { RemoveTeammate } from './Rail';
 import Welcome from './Welcome';
 import Onboarding from '@/components/onboarding/onboarding';
 import TourLayer from '../tours/TourLayer';
@@ -605,6 +605,7 @@ export default function Shell() {
       {/* Making and editing a teammate. Once, here, because the rail, the
           chat header and the peek's second rail all open it. */}
       <TeammateEditor />
+      <RemoveTeammate />
 
       {/* Guided tours: the spotlight and the guide's bubble, portalled above
           every dialog, and the tour picker. */}
