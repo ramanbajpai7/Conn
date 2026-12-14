@@ -32,7 +32,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .stagebar { display: flex; gap: 8px; padding: 14px; flex-wrap: wrap; justify-content: center; }
 .stagebar button { height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--fg-2); font-size: 12.5px; }
 .stagebar button[aria-pressed="true"] { background: var(--fg); color: var(--ground); border-color: transparent; }
-.phone { position: relative; width: 390px; height: 844px; max-height: calc(100vh - 70px); background: var(--ground); border-radius: 44px; overflow: hidden; box-shadow: 0 0 0 10px #1b1b1d, 0 30px 80px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+.phone { position: relative; width: 390px; height: 844px; max-height: calc(100vh - 70px); background: var(--ground); border-radius: 44px; overflow: clip; box-shadow: 0 0 0 10px #1b1b1d, 0 30px 80px rgba(0,0,0,.5); display: flex; flex-direction: column; }
 @media (max-width: 430px) { body { overflow: hidden; } .stagebar { display: none; } .phone { width: 100vw; height: 100vh; max-height: none; border-radius: 0; box-shadow: none; } }
 .status { height: 44px; flex: none; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 28px 6px; font-size: 13px; font-weight: 600; }
 .screen { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 120px; scrollbar-width: none; }
@@ -164,6 +164,41 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .seg button { height: 30px; padding: 0 12px; border-radius: 99px; font-size: 13px; color: var(--fg-2); }
 .seg button[aria-pressed="true"] { background: var(--sheet); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
 
+/* A project, and a plain session chat in it */
+.project { position: absolute; inset: 0; background: var(--ground); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); z-index: 9; }
+.project.open { transform: none; }
+.project .screen { padding-top: 12px; }
+.facts { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 2px; }
+.fact { height: 30px; padding: 0 10px; border-radius: 99px; background: var(--raised); color: var(--fg-2); font-size: 12.500px; display: inline-flex; align-items: center; gap: 6px; }
+.fact svg { width: 14px; height: 14px; }
+.agent { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--ag) 16%, var(--raised)); color: var(--ag); font-weight: 700; font-size: 15px; }
+.agent.sm { width: 36px; height: 36px; border-radius: 11px; }
+.agent svg { width: 20px; height: 20px; }
+.newchat { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border-radius: 16px; border: 1px dashed var(--line-2); color: var(--fg-2); font-weight: 600; margin-top: 14px; transition: transform .12s, background .15s; }
+.newchat:active { transform: scale(.98); background: var(--hover); }
+.newchat svg { width: 18px; height: 18px; }
+pre.code { background: var(--code); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: 12.500px/1.55 ui-monospace, monospace; overflow-x: auto; margin-top: 8px; color: var(--fg-2); }
+pre.code .k { color: var(--info); } pre.code .s { color: var(--working); }
+.changes { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--sheet); text-align: left; }
+.changes .plus { color: var(--working); font-weight: 600; } .changes .minus { color: var(--failed); font-weight: 600; }
+.changes svg { width: 18px; height: 18px; color: var(--fg-2); flex: none; }
+.pcard { background: var(--sheet); border: 1px solid color-mix(in srgb, var(--needs) 40%, var(--line)); border-radius: 18px; padding: 14px; transition: border-color .3s; }
+.pcard .q { font-weight: 600; font-size: 15.500px; margin: 2px 0 10px; }
+.pick { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; text-align: left; border-radius: 12px; transition: transform .12s, background .15s; }
+.pick:active { transform: scale(.98); background: var(--hover); }
+.pick .body { flex: 1; min-width: 0; } .pick b { display: block; font-size: 15px; } .pick small { color: var(--fg-2); font-size: 12.500px; }
+.sheet h4 { font-size: 12.500px; color: var(--fg-3); margin: 14px 0 4px; font-weight: 600; }
+.menu { position: absolute; left: 14px; bottom: 96px; width: 230px; background: var(--raised); border-radius: 18px; box-shadow: var(--shadow); padding: 6px; z-index: 22; transform-origin: 20px 100%; transform: scale(.6); opacity: 0; pointer-events: none; transition: transform .22s cubic-bezier(.2,.9,.2,1.1), opacity .15s; }
+.menu.open { transform: none; opacity: 1; pointer-events: auto; }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 12px; border-radius: 12px; font-weight: 500; }
+.menu button:active { background: var(--hover); }
+.menu svg { width: 19px; height: 19px; color: var(--fg-2); }
+.thumbs { display: flex; gap: 8px; padding-bottom: 8px; }
+.thumbs:empty { display: none; }
+.thumb { position: relative; width: 58px; height: 58px; border-radius: 12px; background: linear-gradient(135deg, #3a5bd9, #9b7bff); animation: pop .3s ease-out; }
+.thumb:nth-child(2) { background: linear-gradient(135deg, #22b8b0, #34c779); }
+.thumb button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 99px; background: var(--fg); color: var(--ground); font-size: 12px; line-height: 20px; }
+
 /* Motion: every state says it is alive. Entering, loading, sending,
    waiting on the computer, settling, leaving. */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -227,7 +262,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <button data-go="home" aria-pressed="true">Home</button>
   <button data-go="team">Team</button>
   <button data-go="schedule">Schedule</button>
-  <button data-go="chat">Chat</button>
+  <button data-go="chat">Teammate chat</button>
+  <button data-demo="project">Project</button>
+  <button data-demo="session">Session chat</button>
+  <button data-demo="new">New chat sheet</button>
+  <button data-demo="attach">Attach menu</button>
   <button data-go="steps">Steps sheet</button>
   <button data-go="you">You</button>
   <button data-go="pair">Pairing</button>
@@ -266,7 +305,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     <div class="head">
       <div class="grow"><div class="h1">Team</div><div class="sub">5 teammates · 2 projects</div></div>
       <button class="round" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
-      <button class="round" aria-label="New chat" style="background:var(--fg);color:var(--ground)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="round" data-demo="new" aria-label="New chat" style="background:var(--fg);color:var(--ground)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
     <div class="chips" id="filters"></div>
     <div class="label">Teammates</div>
@@ -313,6 +352,27 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     <button class="tab" role="tab" data-go="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.500 10.500h17"/></svg>Schedule</button>
   </nav>
 
+  <!-- PROJECT -->
+  <section class="project" id="project">
+    <div class="chead">
+      <button class="round" id="pback" aria-label="Back" style="background:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
+      <div style="flex:1;min-width:0"><div class="name">shop</div><div class="st">~/projects/shop</div></div>
+    </div>
+    <div class="screen">
+      <div class="facts">
+        <span class="fact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7" cy="6" r="2.500"/><circle cx="7" cy="18" r="2.500"/><circle cx="17" cy="9" r="2.500"/><path d="M7 8.500v7M17 11.500c0 3-4 3-7 4"/></svg>feat/coupons</span>
+        <span class="fact"><span class="plus" style="color:var(--working)">+42</span><span style="color:var(--failed)">−7</span> uncommitted</span>
+        <span class="fact"><span class="dot"></span>1 working</span>
+      </div>
+      <button class="newchat" data-demo="newhere"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat in shop</button>
+      <div class="label">Chats <span class="n">4</span></div>
+      <div class="rows" id="sessions"></div>
+      <div class="label">Done <span class="n">2</span></div>
+      <div class="rows" id="sessionsdone"></div>
+    </div>
+  </section>
+
   <!-- CHAT -->
   <section class="chat" id="chat" style="--tm:#4f8cff">
     <div class="chead">
@@ -337,11 +397,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
       <div id="after"></div>
     </div>
     <div class="composer">
+      <div class="thumbs" id="thumbs"></div>
       <div class="field" id="field">Message Fleetwise</div>
       <div class="bar">
-        <button class="cchip" aria-label="Attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="cchip" data-demo="attach" aria-label="Attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
         <button class="cchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 11V6a2 2 0 0 1 4 0v5m0-6a2 2 0 0 1 4 0v6m0-4a2 2 0 0 1 4 0v7a7 7 0 0 1-13 3.500L4 14a1.800 1.800 0 0 1 3-2"/></svg>Ask</button>
-        <button class="cchip">Opus 5.5</button>
+        <button class="cchip" id="modelchip">Opus 5.5</button>
         <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
       </div>
     </div>
@@ -351,8 +412,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <div class="scrim" id="scrim"></div>
   <div class="sheet" id="sheet">
     <div class="grab"></div>
-    <h3>6 steps</h3>
-    <div id="steplist"></div>
+    <div id="sheetbody"></div>
+  </div>
+  <div class="menu" id="menu">
+    <button data-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.500"/></svg>Take photo</button>
+    <button data-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.500" y="4.500" width="17" height="15" rx="3"/><path d="m4 16 5-5 4 4 3-3 4 4"/><circle cx="15.500" cy="9" r="1.500"/></svg>Choose photos</button>
+    <button data-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="12" height="16" rx="2.500"/><path d="M9 5a3 3 0 0 1 6 0"/></svg>Paste from clipboard</button>
   </div>
 
   <!-- PAIRING -->
@@ -450,6 +515,21 @@ async function settle(btn) {
   await wait(420); n.gone = true; card.remove();
 }
 
+let STEPS_HTML = '';
+const AGENTS = { claude: { name: 'Claude', hex: '#d97757', glyph: '✳' }, codex: { name: 'Codex', hex: '#8a8a96', glyph: '◎' }, opencode: { name: 'OpenCode', hex: '#5b9dff', glyph: '▣' } };
+const agentBadge = (id, sm) => `<span class="agent ${sm ? 'sm' : ''}" style="--ag:${AGENTS[id].hex}">${AGENTS[id].glyph}</span>`;
+const SESSIONS = [
+  { id: 's1', agent: 'claude', title: 'Coupon field rejects lowercase codes', line: 'Wants to run npm test', cls: 'needs', when: 'now', pill: true },
+  { id: 's2', agent: 'codex', title: 'Cart total rounding', line: 'Editing cart.js', cls: 'working', when: 'now' },
+  { id: 's3', agent: 'claude', title: 'Add free-shipping banner', line: 'Claude · Opus 5.5', when: '2 h' },
+  { id: 's4', agent: 'opencode', title: 'Why is the build 4 MB?', line: 'OpenCode · Big Pickle', when: 'Yesterday' },
+];
+const SESSIONS_DONE = [
+  { id: 's5', agent: 'claude', title: 'Rename SAVE10 to WELCOME10', line: 'Claude · Completed', when: 'Mon' },
+  { id: 's6', agent: 'codex', title: 'Bump the server to Node 24', line: 'Codex · Completed', when: 'Sun' },
+];
+const srow = (c) => `<button class="row" data-session="${c.id}">${agentBadge(c.agent)}<span class="body"><span class="t"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.title}</span><span class="when">${c.when}</span></span><span class="l ${c.cls || ''}">${c.line}</span></span>${c.pill ? '<span class="pill">1</span>' : ''}</button>`;
+
 const LIVE = [
   { who: 'scout', title: 'Competitor pricing', step: 'Reading 3 of 9 pages' },
   { who: 'press', title: 'Release notes 0.29', step: 'Editing CHANGELOG.md' },
@@ -470,21 +550,28 @@ function renderStatic() {
   const M = [['fleet', 'Asks: Which Fleet feature should we build next?', '2 min', 'needs', '<span class="pill">1</span>'], ['build', 'Wants to run a migration', '5 min', 'needs', '<span class="pill">1</span>'], ['scout', 'Reading 3 of 9 pages', 'now', 'working', ''], ['press', 'Editing CHANGELOG.md', 'now', 'working', ''], ['tally', 'Weekly cost report sent', '3 h', '', '']];
   $('#mates').innerHTML = M.map(([k, line, when, cls, extra]) => row(TEAM[k], `${TEAM[k].name} <span class="role">${TEAM[k].role}</span>`, line, when, cls, extra, k)).join('');
   const P = [['shop', '4 chats · 1 working'], ['api', '9 chats'], ['site', '2 chats']];
-  $('#projects').innerHTML = P.map(([n, l]) => `<button class="row"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><span class="t">${n}</span><span class="l">${l}</span></span><span style="color:var(--fg-3)">›</span></button>`).join('');
+  $('#sessions').innerHTML = SESSIONS.map(srow).join(''); $('#sessionsdone').innerHTML = SESSIONS_DONE.map(srow).join('');
+  $('#projects').innerHTML = P.map(([n, l]) => `<button class="row" data-demo="project"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><span class="t">${n}</span><span class="l">${l}</span></span><span style="color:var(--fg-3)">›</span></button>`).join('');
   const U = [['tally', 'Daily standup digest', 'In 22 min · every weekday 10:00'], ['press', 'Draft the changelog', 'Today 18:00 · every Friday'], ['scout', 'Check agent CLI releases', 'Tomorrow 09:00 · daily']];
   $('#upcoming').innerHTML = U.map(([k, t, l]) => `<div class="row">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}</span><span class="l">${l}</span></span><button class="btn" data-run style="min-height:34px;padding:0 12px;font-size:13px">Run now</button></div>`).join('');
   const R = [['tally', 'Monday fuel report', 'Failed · could not reach the sheet', 'failed', '1 h'], ['scout', 'Check agent CLI releases', 'Done · 2 updates found', '', '6 h'], ['tally', 'Daily standup digest', 'Done · sent to you', '', 'Yesterday']];
   $('#runs').innerHTML = R.map(([k, t, l, c, w]) => `<button class="row" data-open="${k}">${bot(TEAM[k], 36)}<span class="body"><span class="t">${t}<span class="when">${w}</span></span><span class="l" style="${c ? 'color:var(--failed)' : ''}">${l}</span></span></button>`).join('');
   const S = [['Read', 'tickets/2026-12-week-49.csv'], ['Search history', '"tab sleeps" · 7 chats'], ['Read', 'src/map/LiveLayer.tsx'], ['Bash', 'rg -c "fuel_per_km" reports/'], ['Edit', 'notes/fleet-themes.md', true], ['Remember', 'Finance asks for fuel by route on Mondays']];
-  $('#steplist').innerHTML = S.map(([n, d, diff]) => `<div class="steprow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><div style="min-width:0;flex:1"><div class="n">${n}</div><div class="d mono">${d}</div>${diff ? '<div class="diff mono"><div class="r">- Themes: TBD</div><div class="a">+ Themes: live map, driver chat, fuel reports</div></div>' : ''}</div></div>`).join('');
+  STEPS_HTML = '<h3>6 steps</h3>' + S.map(([n, d, diff]) => `<div class="steprow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><div style="min-width:0;flex:1"><div class="n">${n}</div><div class="d mono">${d}</div>${diff ? '<div class="diff mono"><div class="r">- Themes: TBD</div><div class="a">+ Themes: live map, driver chat, fuel reports</div></div>' : ''}</div></div>`).join('');
 }
+
+function sheet(html) {
+  $('#sheetbody').innerHTML = html || ''; $('#sheet').classList.toggle('open', !!html); $('#scrim').classList.toggle('open', !!html || $('#menu').classList.contains('open'));
+}
+function menu(on) { $('#menu').classList.toggle('open', on); $('#scrim').classList.toggle('open', on); }
 
 function go(where) {
   const tabs = ['home', 'team', 'schedule', 'you'];
   $('#pair').hidden = where !== 'pair';
-  $('#sheet').classList.toggle('open', where === 'steps'); $('#scrim').classList.toggle('open', where === 'steps');
+  menu(false); sheet(where === 'steps' ? STEPS_HTML : '');
   if (where === 'steps' || where === 'chat') $('#chat').classList.add('open');
   else $('#chat').classList.remove('open');
+  if (where !== 'steps' && where !== 'chat' && where !== 'project') $('#project').classList.remove('open');
   if (tabs.includes(where)) {
     for (const t of tabs) $(`#s-${t}`).hidden = t !== where;
     $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.go === where));
@@ -494,12 +581,73 @@ function go(where) {
   $$('.stagebar [data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === where));
 }
 
+/* The chat on screen: who it is with, and how its header draws them. */
+let cur = null;
+let FLEET_HTML = '';
+function show(c) {
+  cur = c;
+  $('#chat').style.setProperty('--tm', c.hex);
+  $('#chatbot').innerHTML = c.avatar(c.pose || '');
+  $('#chatname').textContent = c.name;
+  $('#chatdot').className = `dot ${c.dot || 'idle'}`; $('#chatst').textContent = c.status;
+  $('#field').textContent = c.hint; $('#modelchip').textContent = c.model;
+  $('#msgs').innerHTML = `${c.html}<div id="after"></div>`; $('#thumbs').innerHTML = '';
+  $('#send').classList.remove('stop'); $('#send').innerHTML = UP;
+  go('chat');
+}
+
 function openChat(key) {
   const t = TEAM[key] || TEAM.fleet;
-  $('#chat').style.setProperty('--tm', t.hex);
-  $('#chatbot').innerHTML = bot(t, 36, key === 'fleet' ? 'wait' : '');
-  $('#chatname').textContent = t.name;
-  go('chat');
+  const fleet = t === TEAM.fleet && !NEEDS[0].done;
+  show({
+    kind: 'teammate', name: t.name, hex: t.hex, avatar: (pose) => bot(t, 36, pose), pose: fleet ? 'wait' : '',
+    dot: fleet ? 'needs' : 'idle', status: fleet ? 'Asked you a question' : t.role, hint: `Message ${t.name}`, model: 'Opus 5.5',
+    html: t === TEAM.fleet ? FLEET_HTML : `<div class="them" style="color:var(--fg-2);text-align:center;margin-top:40px">${bot(t, 72)}<br>Start a conversation with ${t.name}.</div>`,
+  });
+}
+
+/* A plain chat in a project: no teammate, the agent it runs on named
+   instead, and what it changed in the folder. */
+function openSession(id) {
+  const c = [...SESSIONS, ...SESSIONS_DONE].find((x) => x.id === id) || SESSIONS[0];
+  const a = AGENTS[c.agent];
+  const first = c.id === 's1';
+  show({
+    kind: 'session', name: c.title, hex: a.hex, avatar: () => agentBadge(c.agent, true), dot: first ? 'needs' : c.cls === 'working' ? 'pulse' : 'idle',
+    status: first ? `${a.name} · shop · waiting on you` : `${a.name} · shop`, hint: `Message ${a.name}`, model: c.agent === 'claude' ? 'Opus 5.5' : c.agent === 'codex' ? 'GPT-6.2-Sol' : 'Big Pickle',
+    html: first ? `
+      <div class="me">The coupon box says SAVE10 is invalid when I type it in lowercase. Fix it and add a test.</div>
+      <button class="steps" data-go="steps">${CHECK}<b>4 steps</b> · read cart.js, searched "coupon" <span style="color:var(--fg-3)">›</span></button>
+      <div class="them">The check compares the typed code to <code>SAVE10</code> exactly. I normalised it before the lookup:
+        <pre class="code"><span class="k">const</span> code = input.value.<span class="k">trim</span>().<span class="k">toUpperCase</span>();
+<span class="k">if</span> (COUPONS[code]) apply(COUPONS[code]);</pre></div>
+      <button class="changes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12a3 3 0 0 0 3 3h6M18 21V9a3 3 0 0 0-3-3H9"/><circle cx="6" cy="3" r="0"/></svg><span style="flex:1"><b>2 files changed</b><br><small style="color:var(--fg-2)">cart.js, cart.test.js</small></span><span class="plus">+18</span><span class="minus">−2</span><span style="color:var(--fg-3)">›</span></button>
+      <div class="pcard" id="pcard">
+        <div class="who"><span class="kind">${a.name} wants to run a command</span><span class="when">now</span></div>
+        <div class="q">Run the tests?</div>
+        <div class="cmd mono">$ npm test -- cart</div>
+        <div class="acts"><button class="btn primary wide" data-perm="Allowed" style="--tm:var(--working)">Allow</button><button class="btn wide" data-perm="Always allowed">Always</button><button class="btn wide" data-perm="Denied">Deny</button></div>
+      </div>` : `<div class="me">${c.title}</div><div class="them">${c.cls === 'working' ? '<span class="typing"><i></i><i></i><i></i></span>' : 'Done. Ask a follow-up to carry on from here.'}</div>`,
+  });
+}
+
+const NEW_HTML = () => `<h3>New chat</h3><h4>With a teammate</h4>${Object.entries(TEAM).map(([k, t]) => `<button class="pick" data-open="${k}">${bot(t, 38)}<span class="body"><b>${t.name}</b><small>${t.role}</small></span></button>`).join('')}
+  <h4>In a project</h4>${['shop', 'api', 'site'].map((n) => `<button class="pick" data-demo="newhere"><span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span class="body"><b>${n}</b><small>Plain chat on Claude</small></span></button>`).join('')}`;
+
+function newHere() {
+  $('#project').classList.add('open');
+  show({ kind: 'session', name: 'New chat', hex: AGENTS.claude.hex, avatar: () => agentBadge('claude', true), dot: 'idle', status: 'Claude · shop', hint: 'Plan, build, or ask about shop', model: 'Opus 5.5',
+    html: `<div class="them" style="color:var(--fg-2);text-align:center;margin-top:60px"><span style="display:inline-block">${agentBadge('claude')}</span><br><br>A new chat in <b style="color:var(--fg)">shop</b>.<br>It starts on the computer when you send.</div>` });
+}
+
+async function perm(btn) {
+  const card = $('#pcard'), say = btn.dataset.perm; navigator.vibrate?.(12);
+  $('.acts', card).classList.add('locked'); btn.classList.add('busy'); btn.innerHTML = `<span class="spin"></span>${btn.textContent}`;
+  await wait(700);
+  $('.acts', card).outerHTML = `<div class="settled enter">${CHECK}${say}</div>`; card.style.borderColor = 'var(--line)';
+  SESSIONS[0].pill = false; SESSIONS[0].cls = 'working'; SESSIONS[0].line = 'Running npm test'; $('#sessions').innerHTML = SESSIONS.map(srow).join('');
+  if (say === 'Denied') { $('#chatdot').className = 'dot idle'; $('#chatst').textContent = 'Claude · shop'; return; }
+  turn(['running npm test -- cart', 'reading the output'], 'All 9 cart tests pass, including the new one for lowercase codes. Nothing is committed yet.');
 }
 
 document.addEventListener('click', (e) => {
@@ -509,17 +657,33 @@ document.addEventListener('click', (e) => {
   }
   const open = e.target.closest('[data-open]');
   if (open) return openChat(open.dataset.open);
+  const ses = e.target.closest('[data-session]');
+  if (ses) return openSession(ses.dataset.session);
+  const pm = e.target.closest('[data-perm]');
+  if (pm) return perm(pm);
+  if (e.target.closest('[data-attach]')) { menu(false); if ($$('.thumb').length < 4) $('#thumbs').insertAdjacentHTML('beforeend', '<span class="thumb"><button aria-label="Remove">×</button></span>'); return; }
+  if (e.target.closest('.thumb button')) { e.target.closest('.thumb').remove(); return; }
+  if (e.target.closest('#pback')) return go('team');
   const opt = e.target.closest('[data-opt]');
   if (opt && !opt.disabled) return pick(opt);
   if (e.target.closest('#send')) return send();
   const run = e.target.closest('[data-run]');
   if (run) return runNow(run);
   const demo = e.target.closest('[data-demo]');
-  if (demo) return demo.dataset.demo === 'load' ? load() : offline();
+  if (demo) {
+    const d = demo.dataset.demo;
+    if (d === 'load') return load();
+    if (d === 'offline') return offline();
+    if (d === 'project') { go('team'); $('#project').classList.add('open'); return; }
+    if (d === 'session') { go('team'); $('#project').classList.add('open'); return openSession('s1'); }
+    if (d === 'new') { if ($('#chat').classList.contains('open')) go('team'); return sheet(NEW_HTML()); }
+    if (d === 'newhere') return newHere();
+    if (d === 'attach') { if (!$('#chat').classList.contains('open')) openChat('fleet'); return menu(true); }
+  }
   const chip = e.target.closest('.chip');
   if (chip) { $$('.chip').forEach((c) => c.setAttribute('aria-pressed', c === chip)); return; }
-  if (e.target.closest('#back')) return go($$('.tab').find((b) => b.getAttribute('aria-selected') === 'true').dataset.go);
-  if (e.target.closest('#scrim')) return go('chat');
+  if (e.target.closest('#back')) { if ($('#project').classList.contains('open')) { $('#chat').classList.remove('open'); return; } return go($$('.tab').find((b) => b.getAttribute('aria-selected') === 'true').dataset.go); }
+  if (e.target.closest('#scrim')) { menu(false); sheet(''); return; }
   const set = e.target.closest('[data-theme-set]');
   if (set) { const v = set.dataset.themeSet; document.documentElement.dataset.theme = v === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : v; $$('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', b === set)); return; }
   if (e.target.closest('[data-theme-flip]')) { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; return; }
@@ -533,7 +697,7 @@ const bottom = () => { $('#msgs').scrollTo({ top: 1e6, behavior: 'smooth' }); };
 function working(on) {
   $('#chatdot').className = on ? 'dot pulse' : 'dot idle'; $('#chatst').textContent = on ? 'Working' : 'Replied just now';
   $('#send').classList.toggle('stop', on); $('#send').innerHTML = on ? STOP : UP;
-  $('#chatbot').innerHTML = bot(TEAM.fleet, 36, on ? 'work' : '');
+  $('#chatbot').innerHTML = cur.avatar(on ? 'work' : '');
 }
 
 /* A turn, start to end: thinking dots, steps counting up as they happen,
@@ -568,7 +732,7 @@ async function send() {
   if ($('#send').classList.contains('stop')) { working(false); $('#after').insertAdjacentHTML('beforeend', '<div class="settled enter" style="color:var(--fg-3)">Stopped</div>'); return; }
   const texts = ['Yes, start on the heartbeat.', 'Keep it under 200 lines.'];
   const b = document.createElement('div'); b.className = 'me pending enter'; b.innerHTML = `${texts[sent++ % 2]}<span class="tick">Sending…</span>`;
-  $('#after').append(b); bottom(); navigator.vibrate?.(8);
+  $('#after').append(b); $('#thumbs').innerHTML = ''; bottom(); navigator.vibrate?.(8);
   await wait(800); b.classList.remove('pending'); $('.tick', b).textContent = 'Delivered';
   await wait(500); $('.tick', b).remove();
   turn(['editing src/map/socket.ts', 'running the tests'], 'Done. The heartbeat is in and the 14 map tests pass.');
@@ -609,9 +773,10 @@ function glide() {
   const g = $('#glider'); g.style.width = `${on.offsetWidth}px`; g.style.transform = `translateX(${on.offsetLeft - 6}px)`;
 }
 
-renderNeeds(); renderStatic(); $('#chatbot').innerHTML = bot(TEAM.fleet, 36, 'wait'); glide();
+FLEET_HTML = $('#msgs').innerHTML.replace('<div id="after"></div>', '');
+renderNeeds(); renderStatic(); cur = { avatar: (pose) => bot(TEAM.fleet, 36, pose) }; $('#chatbot').innerHTML = bot(TEAM.fleet, 36, 'wait'); glide();
 if (!location.hash) load();
-if (location.hash) { const w = location.hash.slice(1); w === 'chat' || w === 'steps' ? (openChat('fleet'), go(w)) : go(w); }
+if (location.hash) { const w = location.hash.slice(1); if (w === 'session') { go('team'); $('#project').classList.add('open'); openSession('s1'); } else if (w === 'project') { go('team'); $('#project').classList.add('open'); } else if (w === 'chat' || w === 'steps') { openChat('fleet'); go(w); } else go(w); }
 </script>
 </body>
 </html>
