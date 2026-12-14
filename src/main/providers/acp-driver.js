@@ -39,6 +39,10 @@ function probeVersion(bin, args = ['--version']) {
   });
 }
 
+// Which of spec.env's variables are set, never their values, since the
+// snapshot is written to disk.
+const envStamp = (spec) => Object.keys(spec.env?.() || {}).sort().join(',');
+
 function isAuth(err) {
   return err?.code === 'auth' || /auth|login|unauthor/i.test(err?.message || '');
 }
@@ -51,7 +55,9 @@ async function probeModels(bin, spec) {
     bin,
     argv: spec.argv || ['acp'],
     cwd,
-    env: spec.modes?.[DEFAULT_MODE].env,
+    // spec.env holds keys Conn keeps for the CLI, such as OpenCode's
+    // OpenRouter key, which decide what it lists.
+    env: { ...(spec.modes?.[DEFAULT_MODE].env || {}), ...(spec.env?.() || {}) },
   });
   let init = null;
   let ses = null;
@@ -92,7 +98,7 @@ class AcpDriver {
   }
 
   #write(snapshot) {
-    this.snapshot = { ...snapshot, binaryStamp: binaryStamp(snapshot.binaryPath) };
+    this.snapshot = { ...snapshot, binaryStamp: binaryStamp(snapshot.binaryPath), envStamp: envStamp(this.spec) };
     snapshot = this.snapshot;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -106,6 +112,8 @@ class AcpDriver {
     if ((this.spec.binary() || null) !== (this.snapshot.binaryPath || null)) return true;
     // The same path with a new build behind it: an update that brings models.
     if (binaryStamp(this.spec.binary()) !== (this.snapshot.binaryStamp ?? null)) return true;
+    // A key saved or deleted since, which adds or takes away models.
+    if (envStamp(this.spec) !== (this.snapshot.envStamp ?? '')) return true;
     return Date.now() - this.snapshot.checkedAt > TTL_MS;
   }
 

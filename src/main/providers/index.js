@@ -3,8 +3,8 @@
 const PROVIDER_IDS = ['claude', 'cursor', 'grok', 'opencode', 'codex', 'copilot'];
 const isProviderId = (id) => PROVIDER_IDS.includes(id);
 
-function createRegistry({ cacheDir, settings }) {
-  const ctx = { cacheDir, settings };
+function createRegistry({ cacheDir, settings, openrouterEnv }) {
+  const ctx = { cacheDir, settings, openrouterEnv };
   const rows = [
     require('./claude').create(ctx),
     require('./cursor').create(ctx),
