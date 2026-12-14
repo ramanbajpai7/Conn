@@ -1,4 +1,5 @@
-/* Session details: one chat at a glance, floating over the chat's top right.
+/* Session details: one chat at a glance, a column docked on the chat's right
+   (floating over its top right corner where a column has no room).
    Where it runs, its plan and running work, the MCP servers it has, the files
    it made or changed, its pull requests and open places, and what it has
    spent against the plan and on its own. It took over from the chat overview
@@ -11,12 +12,17 @@
 
    Buttons say what they do with `title` rather than a Tooltip, for the reason
    ChangesView gives: the preview is a native view over this document. */
-import { Component, useEffect, useState, useSyncExternalStore } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  BookOpenIcon, BrainIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, ChevronRightIcon, FileIcon, FilePenIcon, FolderIcon, GitBranchIcon, GitForkIcon, LaptopIcon, MonitorIcon, XIcon,
+  BookOpenIcon, BrainIcon, CheckIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, ChevronRightIcon, CodeXmlIcon, FileIcon, FilePenIcon, FolderIcon, GitBranchIcon, GitForkIcon, LaptopIcon, MonitorIcon,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { openLink } from '@/lib/links';
+import { chosenEditor, editors, getEditorsVersion, loadEditors, openEditor, subscribeEditors } from './editors-store';
 import { Background, Places, Prs, useOverview } from '@/components/chat-overview';
 import { useCatalog } from '../useCatalog';
 import { changedFiles } from '@/lib/overview';
@@ -28,7 +34,7 @@ import { project as focus } from '../../project.js';
 import { agentsState, getAgentsVersion, subscribeAgents } from './agents-store';
 import { isSession, metersOf, usePlans, used } from './plan-meters';
 import { usePaneCover } from './Shell';
-import { sessionFloatOpen, setSessionFloat, subscribeSessionFloat } from './session-float';
+import { dismissSessionFloat, sessionFits, sessionFloatOpen, setSessionFits, setSessionFloat, subscribeSessionFloat } from './session-float';
 import { getTeammatesVersion, subscribeTeammates, teammateById } from './teammates-store';
 import { useWorktrees } from './worktrees-store';
 
@@ -68,6 +74,34 @@ function Row({ icon: Icon, label, value, title, onClick, mono }) {
     : <div className={ROW}>{body}</div>;
 }
 
+/* An Environment row as Claude Desktop draws it: an icon and what it is, no
+   label. With children it is a button whose click drops a menu of what can be
+   done with it, as wide as the row. */
+function Fact({ icon: Icon, text, hint, title, slot, children }) {
+  const [open, setOpen] = useState(false);
+  usePaneCover(open);
+  const body = (
+    <>
+      <Icon className={ICON} />
+      <span className="min-w-0 flex-1 truncate">
+        {text}
+        {hint && <span className="text-fg-3"> · {hint}</span>}
+      </span>
+    </>
+  );
+  if (!children) return <div data-session-fact={slot} className={ROW} title={title}>{body}</div>;
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <button type="button" data-session-fact={slot} className={cn(ROW, LINK, 'data-[state=open]:bg-hover')} title={title}>{body}</button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" data-session-menu={slot} className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 // ------------------------------------------------------------- environment
 
 // Which of CLAUDE.md and AGENTS.md the folder has at its top, read once per folder.
@@ -100,36 +134,72 @@ function Environment({ agent, info, mine }) {
 
   const where = mate?.computer ? `${mate.name}'s computer` : tree && !tree.main ? 'Worktree' : 'Local';
   const WhereIcon = mate?.computer ? MonitorIcon : tree && !tree.main ? GitForkIcon : LaptopIcon;
-  // The Files and Worktrees tabs show the focused folder, so they only speak
-  // for this chat when it runs there.
-  const here = (fn) => (mine ? fn : undefined);
+  // Files, the terminal and the editors act on the focused folder, so the
+  // menus only offer them when this chat runs there.
+  useSyncExternalStore(subscribeEditors, getEditorsVersion, getEditorsVersion);
+  useEffect(() => { loadEditors(); }, []);
+  const pick = chosenEditor();
+  const copy = (text) => navigator.clipboard.writeText(text);
 
   return (
     <Section title="Environment" slot="environment">
-      <Row icon={WhereIcon} label="Runs" value={where} />
-      <Row
-        icon={FolderIcon}
-        label="Folder"
-        value={dir ? proj.name || dir.split('/').pop() : 'No folder'}
-        title={dir ? shortPath(dir, info.home) : undefined}
-        onClick={dir ? here(() => runCommand('files', true)) : undefined} />
+      <Fact icon={WhereIcon} text={where} slot="runs" />
+      {!dir && <Fact icon={FolderIcon} text="No folder" slot="folder" />}
       {dir && (
-        <Row
-          icon={GitBranchIcon}
-          label="Branch"
-          value={proj.branch || DASH}
-          onClick={proj.branch ? here(() => runCommand('worktrees', true)) : undefined} />
+        <Fact icon={FolderIcon} text={proj.name || dir.split('/').pop()} hint={shortPath(dir, info.home)} title={dir} slot="folder">
+          {mine && <DropdownMenuItem onSelect={() => window.conn.files.openExternal('')}>Show in file manager</DropdownMenuItem>}
+          {proj.repo && <DropdownMenuItem onSelect={() => openLink(proj.repo, false)}>Open repository on GitHub</DropdownMenuItem>}
+          {(mine || proj.repo) && <DropdownMenuSeparator />}
+          <DropdownMenuItem onSelect={() => copy(dir)}>Copy path</DropdownMenuItem>
+          {mine && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => runCommand('files', true)}>Show files</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => runCommand('newTerminal')}>Open in terminal pane</DropdownMenuItem>
+            </>
+          )}
+          {mine && editors.list.length > 0 && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Open in</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-56">
+                  {[...editors.list].sort((x, y) => (y.id === pick?.id) - (x.id === pick?.id)).map((e) => (
+                    <DropdownMenuItem key={e.id} title={e.bin} onSelect={() => openEditor(e.id)}>
+                      {e.icon ? <img src={e.icon} alt="" className="size-4 rounded-xs" /> : <CodeXmlIcon />}
+                      <span className="truncate">{e.name}</span>
+                      {e.id === pick?.id && <CheckIcon className="ml-auto size-3.5 text-fg-3" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </>
+          )}
+        </Fact>
       )}
-      {dir && (
-        <Row
-          icon={BookOpenIcon}
-          label="Instructions"
-          value={instructions || (instructions === '' ? 'None' : DASH)}
-          title={instructions ? `Open ${instructions}` : undefined}
-          onClick={instructions ? here(() => runCommand('openFile', instructions)) : undefined} />
+      {dir && proj.branch && (
+        <Fact icon={GitBranchIcon} text={proj.branch} slot="branch">
+          <DropdownMenuItem onSelect={() => copy(proj.branch)}>Copy branch name</DropdownMenuItem>
+          {mine && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => runCommand('newTerminal')}>Open in terminal</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => runCommand('worktrees', true)}>Show worktrees</DropdownMenuItem>
+            </>
+          )}
+        </Fact>
+      )}
+      {dir && instructions && (
+        <button type="button" data-session-fact="instructions" className={cn(ROW, LINK)} title={`Open ${instructions}`} disabled={!mine} onClick={() => runCommand('openFile', instructions)}>
+          <BookOpenIcon className={ICON} />
+          <span className="min-w-0 flex-1 truncate">{instructions}</span>
+        </button>
       )}
       {mate && (
-        <Row icon={BrainIcon} label="Memory" value={`${mate.name}'s memory`} onClick={() => runCommand('openMemory', mate.id)} />
+        <button type="button" data-session-fact="memory" className={cn(ROW, LINK)} onClick={() => runCommand('openMemory', mate.id)}>
+          <BrainIcon className={ICON} />
+          <span className="min-w-0 flex-1 truncate">{mate.name}'s memory</span>
+        </button>
       )}
     </Section>
   );
@@ -325,19 +395,49 @@ class Contained extends Component {
 // The chat pane is zoomed to the chat text size; this panel is chrome, as the
 // overview is, so it undoes that zoom.
 const UNSCALED = { zoom: 'calc(1 / var(--chat-scale, 1))' };
-// The overview panel's corner: below the chat header, short of the composer.
-const FLOAT = 'conn-rise absolute top-[52px] right-4 z-20 flex max-h-[calc(100%-52px-9rem)] w-[360px] flex-col overflow-hidden rounded-xl border border-line bg-card shadow-pop';
+// Floating: the chat's right corner, short of the composer.
+const FLOAT = 'conn-rise absolute right-4 z-20 flex flex-col overflow-hidden rounded-xl border border-line bg-card shadow-pop';
 // Clicks on these open or close the panel themselves, so they are not "outside".
 const OWN = '[data-slot=session-float],[data-slot=session-toggle],[data-slot=chat-menu],[data-slot=dropdown-menu-content]';
 
-/* Session details float over the chat's right corner, the way the chat
-   overview does, rather than taking a side panel tab. Escape or a click
-   outside puts them away. */
-export default function SessionFloat({ agent }) {
+// The panel's width, and the narrowest chat a docked panel may leave beside it.
+const WIDTH = 360;
+const CHAT_MIN = 480;
+
+/* Whether a docked column fits beside the chat: the row it would sit in is
+   wide enough to leave the chat CHAT_MIN. `row` is null where nothing docks. */
+function useFits(row) {
+  useLayoutEffect(() => {
+    if (!row) { setSessionFits(false); return undefined; }
+    const measure = () => {
+      // The pane is zoomed and the panel is not, so its pixels are the pane's over the scale.
+      const scale = parseFloat(getComputedStyle(row).getPropertyValue('--chat-scale')) || 1;
+      setSessionFits(row.clientWidth - WIDTH / scale >= CHAT_MIN);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(row);
+    return () => watch.disconnect();
+  }, [row]);
+}
+
+/* Session details. With `dock` (the chat's main view) they are a column on
+   the chat's right, open by default like the conversation list, and stay
+   until the header's button hides them. Without it, or in a pane too narrow
+   to share, they float over the chat's right corner and Escape or a click
+   outside puts them away. `top` is how far below its box's top the floating
+   panel starts. */
+export default function SessionPanel({ agent, dock = false, top = 52 }) {
+  const [row, setRow] = useState(null);
+  const anchor = useRef(null);
+  useLayoutEffect(() => { setRow(dock ? anchor.current?.parentElement || null : null); }, [dock]);
+  useFits(row);
   const open = useSyncExternalStore(subscribeSessionFloat, sessionFloatOpen, sessionFloatOpen);
-  usePaneCover(open);
+  const fits = useSyncExternalStore(subscribeSessionFloat, sessionFits, sessionFits);
+  const floating = open && !fits;
+  usePaneCover(floating);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!floating) return undefined;
     const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) setSessionFloat(false); };
     const onDown = (e) => { if (!e.target.closest?.(OWN)) setSessionFloat(false); };
     document.addEventListener('keydown', onKey);
@@ -346,21 +446,17 @@ export default function SessionFloat({ agent }) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
     };
-  }, [open]);
-  if (!open) return null;
+  }, [floating]);
+  if (!open) return dock ? <span ref={anchor} hidden /> : null;
+  if (fits) {
+    return (
+      <aside ref={anchor} data-slot="session-float" data-docked aria-label="Session details" style={{ ...UNSCALED, width: WIDTH }} className="flex min-h-0 flex-none flex-col border-line border-l pt-1">
+        <Contained><SessionBody agent={agent} /></Contained>
+      </aside>
+    );
+  }
   return (
-    <div data-slot="session-float" role="dialog" aria-label="Session details" style={UNSCALED} className={FLOAT}>
-      <div className="flex h-10 flex-none items-center gap-2 border-line border-b pr-1.5 pl-4">
-        <span className="flex-1 font-medium text-[13px]">Session details</span>
-        <button
-          type="button"
-          aria-label="Close session details"
-          title="Close session details"
-          className="rounded-md p-1 text-fg-3 transition-colors hover:bg-hover hover:text-foreground"
-          onClick={() => setSessionFloat(false)}>
-          <XIcon className="size-4" />
-        </button>
-      </div>
+    <div ref={anchor} data-slot="session-float" role="dialog" aria-label="Session details" style={{ ...UNSCALED, top, maxHeight: `calc(100% - ${top}px - 9rem)`, width: WIDTH }} className={FLOAT}>
       <Contained><SessionBody agent={agent} /></Contained>
     </div>
   );
@@ -377,7 +473,7 @@ function SessionBody({ agent: given }) {
 function SessionSections({ agent, info }) {
   const mine = !!agent.project && agent.project === (focus.focused || focus.dir);
   const overview = useOverview(agent);
-  const close = () => setSessionFloat(false);
+  const close = dismissSessionFloat;
   return (
     <div id="session-view" data-slot="session-view" className="min-h-0 flex-1 overflow-y-auto">
       <Environment agent={agent} info={info} mine={mine} />

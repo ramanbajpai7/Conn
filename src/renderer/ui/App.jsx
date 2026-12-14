@@ -17,7 +17,7 @@ import { FleetStrip } from '@/components/fleet-strip';
 import { CARRY_ON, HandBackStrip } from '@/components/hand-back-strip';
 import { SubagentSheet } from '@/components/subagent-sheet';
 import { ChatFloor } from '@/components/working-panel';
-import SessionFloat from './shell/SessionView';
+import SessionPanel from './shell/SessionView';
 import { ChatOutline, SHOW_TURN } from '@/components/chat-outline';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Composer } from '@/components/composer';
@@ -926,7 +926,7 @@ export default function App() {
   // One transcript either way too, drawn in the chat or in the peek.
   const transcript = (
     <Conversation className={!empty ? 'min-h-0 flex-1' : peeking ? 'my-auto min-h-0 flex-initial' : 'mt-auto flex-none'}>
-      <ConversationContent data-chat-column className="conn-seat mx-auto w-full max-w-[792px] gap-3 pt-5 pb-6">
+      <ConversationContent data-chat-column className="mx-auto w-full max-w-[792px] gap-3 pt-5 pb-6">
         {empty && teammate ? (
           <TeammateWelcome mate={teammate} onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
         ) : empty ? (
@@ -992,8 +992,6 @@ export default function App() {
     <>
       {!peeking && transcript}
 
-      {!empty && <SessionFloat agent={agent} />}
-
       {!peeking && fleet}
 
       <HandBackStrip
@@ -1012,7 +1010,7 @@ export default function App() {
       ) : composer}
 
       {empty && !teammate && !float && (
-        <div className="conn-seat mx-auto w-full max-w-[792px] flex-none px-4">
+        <div className="mx-auto w-full max-w-[792px] flex-none px-4">
           <StarterPrompts
             folder={agent.folderless ? null : agent.project}
             onPick={(t) => { input.current?.insertText(t); input.current?.focus(); }} />
@@ -1036,6 +1034,7 @@ export default function App() {
           {!empty && <SessionToggle />}
         </ChatSheetHead>
         {chat}
+        {!empty && <SessionPanel agent={agent} />}
       </>
     );
     return <>{dialogs}<BoardPage chat={sheet || null} /></>;
@@ -1070,7 +1069,7 @@ export default function App() {
           <ChatMenu empty={empty} busy={agent.busy} exporting={exportBusy} onExport={exportChat} />
         </div>
         <div className="flex shrink-0 items-center justify-end gap-1">
-          {/* Session details: the floating panel over the chat's top right. */}
+          {/* Session details: the column on the chat's right. */}
           {!empty && <SessionToggle />}
           <Activity />
           {/* Stays for as long as there is a newer Conn, so a toast waved away
@@ -1089,7 +1088,11 @@ export default function App() {
         </div>
       </div>
 
-      {chat}
+      {/* The chat, and Session details docked on its right. */}
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-w-0 flex-1 flex-col">{chat}</div>
+        {!empty && <SessionPanel agent={agent} dock top={14} />}
+      </div>
     </div>
   );
 }

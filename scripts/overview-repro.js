@@ -1,8 +1,9 @@
 'use strict';
-/* Session details float over the chat's top right from the header's toggle or
-   the chat's ... menu: where it runs, its plan, running work, connectors, the
-   files it wrote, the PRs it opened, the panes to open and its usage. Escape or
-   a click outside closes it. Needs
+/* Session details are a column docked on the chat's right, open by default
+   and hidden or shown by the header's toggle or the chat's ... menu: where it
+   runs, its plan, running work, connectors, the files it wrote, the PRs it
+   opened, the panes to open and its usage. In a pane too narrow to share they
+   float over the chat instead, and Escape or a click outside closes that. Needs
    a built renderer: `npx vite build` first. Screenshots go to OVERVIEW_SHOTS
    (default the temp dir), named with OVERVIEW_TAG. */
 const fs = require('fs');
@@ -89,9 +90,9 @@ async function main() {
     await emit(back('toolu_dev', 'Command running in background with ID: bg1'));
     await say(s, 'Opened [fix(cart): coupon rounding](https://github.com/o/r/pull/14), after https://github.com/o/r/pull/12.');
 
-    check('closed-until-asked', !(await state()).panel, 'open on its own');
-    const st = await open() || await state();
-    check('toggle-opens-the-panel', !!st.panel && st.pressed === 'true', J({ panel: st.panel, pressed: st.pressed }));
+    const docked = () => js(`!!document.querySelector('[data-slot="session-float"][data-docked]')`);
+    const st = await until(async () => { const x = await state(); return x.panel && x; }) || await state();
+    check('docked-open-by-default', !!st.panel && st.pressed === 'true' && await docked(), J({ panel: st.panel, pressed: st.pressed }));
     check('sections-in-order', J(st.sections) === J(['environment', 'plan', 'running', 'connectors', 'outputs', 'prs', 'places', 'usage']), J(st.sections));
     check('environment-names-folder-and-branch', /shop/.test(st.text) && /main/.test(st.text), J(st.text));
     check('plan-lists-the-todos', J(st.plan) === J(['completed', 'in_progress', 'pending']) && /Writing notes/.test(st.text), J(st.plan));
@@ -104,27 +105,30 @@ async function main() {
     await shot(s, SHOT('1440-session-panel'));
 
     await key(s, 'Escape');
-    check('escape-closes', !!(await until(async () => !(await state()).panel)), 'still open');
-    await open();
-    await click(s, 'xy=200,500').catch(() => {});
-    check('click-outside-closes', !!(await until(async () => !(await state()).panel)), 'still open');
+    await click(s, 'css=[data-chat-column]').catch(() => {});
+    check('escape-and-a-click-outside-leave-the-dock', !!(await state()).panel && await docked(), 'closed');
+    await tap('css=[data-slot="session-toggle"]');
+    check('toggle-hides-it', !!(await until(async () => !(await state()).panel)), 'still open');
+    check('hidden-is-remembered', await js(`localStorage.getItem('conn.session.closed')`) === '1', 'not stored');
     await tap('More for this chat');
     await tap('Session details');
-    check('chat-menu-opens-it', !!(await until(async () => (await state()).panel)), 'not open');
+    check('chat-menu-shows-it', !!(await until(async () => (await state()).panel)), 'not open');
     await tap('More for this chat');
     await tap('Hide session details');
-    check('chat-menu-closes-it', !!(await until(async () => !(await state()).panel)), 'still open');
+    check('chat-menu-hides-it', !!(await until(async () => !(await state()).panel)), 'still open');
 
     await open();
     await tap('css=[data-slot="session-float"] [data-overview-place="changes"]');
+    // The pane beside the chat leaves no room for the column, so it steps aside.
     const opened = await until(async () => { const x = await state(); return x.rightShown && !x.panel && x; }, 10000);
-    check('a-place-opens-its-pane-and-closes-the-panel', !!opened, J(await state()));
+    check('a-place-opens-its-pane-and-the-column-steps-aside', !!opened, J(await state()));
 
     await resize(1000, 760);
     const narrow = await open();
-    check('narrow-window-still-opens-the-panel', !!narrow, J(await state()));
+    check('narrow-pane-floats-the-panel', !!narrow && !(await docked()), J(await state()));
     await shot(s, SHOT('narrow-1000-session-panel'));
     await key(s, 'Escape');
+    check('escape-closes-the-floating-panel', !!(await until(async () => !(await state()).panel)), 'still open');
     await resize(1440, 900);
 
     await open();

@@ -546,7 +546,7 @@ export function PanelToggle() {
   );
 }
 
-/* Floats Session details over the chat's right corner, or puts them away. */
+/* Shows Session details on the chat's right, or puts them away. */
 export function SessionToggle() {
   const on = useSyncExternalStore(subscribeSessionFloat, sessionFloatOpen, sessionFloatOpen);
   const title = on ? 'Hide session details' : 'Session details';

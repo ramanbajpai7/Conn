@@ -938,7 +938,7 @@ export function runCommand(name, arg) {
       if (arg === false) return hideRight();
       return toggleWorktrees();
     case 'session':
-      // Session details float over the chat rather than taking a tab.
+      // Session details sit beside the chat rather than taking a tab.
       return setSessionFloat(typeof arg === 'boolean' ? arg : undefined);
     case 'screen':
       if (arg === true) return showRight('computer');
