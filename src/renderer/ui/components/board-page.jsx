@@ -530,7 +530,7 @@ export function BoardPage({ chat = null }) {
           <div
             ref={lanesBox}
             data-slot="board-lanes"
-            className="grid min-h-0 w-full max-w-[1280px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
+            className="mx-auto grid min-h-0 w-full max-w-[1440px] flex-1 grid-cols-[repeat(4,minmax(0,1fr))] gap-3 px-8 pb-6 @max-4xl:auto-rows-[minmax(16rem,1fr)] @max-4xl:grid-cols-[repeat(2,minmax(0,1fr))] @max-4xl:overflow-y-auto @max-xl:grid-cols-[minmax(0,1fr)]">
             {nothing ? (
               <Empty className="col-span-full row-span-full">
                 <EmptyHeader>
