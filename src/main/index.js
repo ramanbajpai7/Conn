@@ -614,8 +614,18 @@ function allModels() {
   return ids.flatMap((p) => {
     const listed = driverFor(p)?.current({ refresh: false }).models || [];
     const row = rowOf(p);
-    return (row?.annotate ? row.annotate(listed) : listed).map((m) => ({ ...m, provider: p }));
+    return (row?.annotate ? row.annotate(listed, driverFor(p).current({ refresh: false })) : listed).map((m) => ({ ...m, provider: p }));
   });
+}
+
+/* Someone who chose their OpenCode models before Conn kept `seen` has no
+   record of what was listed then. The list as it stands now becomes that
+   record, so models added from here on show instead of arriving hidden. */
+function noteOpencodeSeen() {
+  const { shown, seen } = settings.get('opencode') || {};
+  if (!shown || seen) return;
+  const ids = (driverFor('opencode')?.current({ refresh: false }).models || []).map((m) => m.value);
+  if (ids.length) settings.patch({ opencode: { seen: ids } });
 }
 
 const providerOf = (model) => allModels().find((m) => m.value === model)?.provider || provider;
@@ -1152,7 +1162,9 @@ async function applyBinaries() {
    CLI actually changes underneath the app. Each driver's own `stale` getter
    already says whether its binary moved or went missing, so the quiet path
    only pays for a spawn where that is true; a version bump behind the same
-   path is still caught the next time the six-hour TTL makes it stale. */
+   path changes the binary's file, which `stale` also reads, and a model
+   added to the account with no CLI change is caught when the hour-long TTL
+   runs out. */
 let recheckInflight = null;
 function recheckAgents({ force = false } = {}) {
   if (!recheckInflight) {
@@ -3743,7 +3755,7 @@ function registerIpc() {
   // session, and the picker is drawn before anyone has said anything.
   ipcMain.handle('agent:models', (_e, { chat, provider: hint } = {}) => {
     // Both drivers, so the picker can offer both. current() refreshes a stale
-    // snapshot behind the caller; the idle one costs a spawn every six hours
+    // snapshot behind the caller; the idle one costs a spawn every hour
     // and nothing at all when its CLI is not installed.
     activeDriver().current();
     for (const row of registry?.all() || []) {
@@ -5189,6 +5201,7 @@ app.whenReady().then(async () => {
   for (const row of registry.all()) {
     if (row.id === provider) continue;
     row.driver.refresh()
+      .then(() => { if (row.id === 'opencode') noteOpencodeSeen(); })
       .then(() => send('agent:driver', {
         ...activeDriver().current({ refresh: false }),
         provider, providers: providerStates(), models: allModels(), current: settleModel(),
@@ -5197,6 +5210,7 @@ app.whenReady().then(async () => {
   }
   driverReady = activeDriver().refresh()
     .then((d) => {
+      if (provider === 'opencode') noteOpencodeSeen();
       send('agent:driver', { ...d, provider, providers: providerStates(), models: allModels(), current: settleModel() });
       return d;
     })

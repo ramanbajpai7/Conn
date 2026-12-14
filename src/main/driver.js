@@ -14,9 +14,12 @@ const path = require('path');
 const { spawn } = require('child_process');
 const shellEnv = require('./shell-env');
 const { unwrapShim, launchSpec, isBatch } = require('./launch');
+const { binaryStamp } = require('./providers/find-binary');
 
 const PROBE_TIMEOUT_MS = 4000;
-const TTL_MS = 6 * 60 * 60 * 1000;
+// How long a list is trusted. New models arrive on the account without the
+// CLI changing, so this is also the longest one can go unseen in an open app.
+const TTL_MS = 60 * 60 * 1000;
 
 /* The claude the agent runs is the one the person installed. Conn ships no
    copy of its own: the SDK's platform binary is ~320MB per architecture, it is
@@ -106,7 +109,9 @@ const CATALOG = [
   { value: 'claude-sonnet-5', displayName: 'Sonnet 5' },
   { value: 'claude-opus-5-5', displayName: 'Opus 5.5', since: '2.1.280' },
   { value: 'claude-opus-5', displayName: 'Opus 5', since: '2.1.219' },
-  { value: 'claude-fable-5', displayName: 'Fable 5', since: '2.1.169', legacy: true },
+  { value: 'claude-fable-5-2', displayName: 'Fable 5.2', since: '2.1.321' },
+  { value: 'claude-fable-5-1', displayName: 'Fable 5.1', since: '2.1.257', legacy: true },
+  { value: 'claude-fable-5', displayName: 'Fable 5', since: '2.1.170', legacy: true },
   { value: 'claude-haiku-5-5', displayName: 'Haiku 5.5', since: '2.1.293' },
   { value: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
   { value: 'claude-opus-4-8', displayName: 'Opus 4.8', legacy: true },
@@ -423,7 +428,10 @@ class Driver {
   #write(snapshot) {
     // Names typed by hand outlive every probe, and belong to the endpoint they
     // were typed against, so they ride along rather than being rewritten.
-    this.snapshot = { ...snapshot, custom: snapshot.custom || this.snapshot?.custom || {} };
+    this.snapshot = {
+      ...snapshot, custom: snapshot.custom || this.snapshot?.custom || {},
+      binaryStamp: binaryStamp(snapshot.binaryPath),
+    };
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, JSON.stringify(this.snapshot, null, 2));
@@ -435,6 +443,8 @@ class Driver {
     if (!this.snapshot.checkedAt) return true;
     if (this.snapshot.endpoint !== endpoint()) return true;
     if ((claudeBinary() || null) !== (this.snapshot.binaryPath || null)) return true;
+    // The same path with a new build behind it: an update that brings models.
+    if (binaryStamp(claudeBinary()) !== (this.snapshot.binaryStamp ?? null)) return true;
     return Date.now() - this.snapshot.checkedAt > TTL_MS;
   }
 
@@ -527,7 +537,11 @@ class Driver {
     const listed = await probeCliModels(bin);
     return this.#write({
       installed: true, version, status: 'ready',
-      models: listed ? withCatalog(listed, version) : learned || modelsFor(version), learned: !!(listed || learned),
+      // A list learned long ago knows nothing of models released since, and
+      // a CLI that would not list (signed out, slow to start) leaves it as the
+      // only source, so the catalogue fills in what this version can run.
+      models: listed ? withCatalog(listed, version) : learned ? withCatalog(learned, version) : modelsFor(version),
+      learned: !!(listed || learned),
       served: false, checkedAt, endpoint: ep, message: null, binaryPath: bin,
     });
   }

@@ -4,12 +4,14 @@
 // on every update. The part before the bracket is the model.
 export const cursorModelId = (value) => String(value || '').split('[')[0];
 
-/* Which of a CLI's models the picker lists. A row is { id, free }.
+/* Which of a CLI's models the picker lists. A row is { id, free, open }.
 
    Most CLIs keep what you hid, so a model they add later shows up. OpenCode
-   lists dozens of paid models beside a handful of free ones that work without
-   a login, so it keeps what you chose to show, and until you choose, that is
-   the free ones. */
+   lists dozens of paid models whether or not anything here can pay for them,
+   so until you choose it shows the ones that run as things are (`open`: free,
+   or from an account on this machine). Once you choose it keeps what you
+   chose to show, and `seen` holds every model there was at that moment, so
+   one OpenCode adds later is still judged by `open` rather than hidden. */
 function hiding(provider, id, label) {
   return {
     id,
@@ -35,18 +37,26 @@ export const VISIBILITY = {
   copilot: hiding('copilot', byValue, 'Copilot'),
   opencode: {
     id: byValue,
-    isShown: (row, s) => (s.opencode.shown ? s.opencode.shown.includes(row.id) : !!row.free),
+    isShown(row, s) {
+      const { shown, seen } = s.opencode;
+      const open = row.open ?? !!row.free;
+      if (!shown) return open;
+      return shown.includes(row.id) || (!!seen && !seen.includes(row.id) && open);
+    },
     setShown(rows, on, s, all) {
       const ids = rows.map((r) => r.id);
       const was = all.filter((r) => VISIBILITY.opencode.isShown(r, s)).map((r) => r.id);
-      return { opencode: { shown: on ? [...new Set([...was, ...ids])] : was.filter((id) => !ids.includes(id)) } };
+      return { opencode: {
+        shown: on ? [...new Set([...was, ...ids])] : was.filter((id) => !ids.includes(id)),
+        seen: all.map((r) => r.id),
+      } };
     },
-    note: 'Until you change this, the free models are shown. After that, models OpenCode adds later stay hidden until you show them.',
-    reset: { label: 'Free only', patch: { opencode: { shown: null } } },
+    note: 'Until you change this, free models and the ones your OpenCode accounts pay for are shown. Models OpenCode adds later are shown by the same rule until you hide them.',
+    reset: { label: 'Default', patch: { opencode: { shown: null, seen: null } } },
   },
 };
 
 export function isHidden(m, settings) {
   const v = settings && VISIBILITY[m.provider];
-  return !!v && !v.isShown({ id: v.id(m), free: m.free }, settings);
+  return !!v && !v.isShown({ id: v.id(m), free: m.free, open: m.open }, settings);
 }

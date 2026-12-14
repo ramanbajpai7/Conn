@@ -9,9 +9,10 @@ const { modelsFrom } = require('./acp-models');
 const shellEnv = require('../shell-env');
 const { launchSpec } = require('../launch');
 const { DEFAULT_MODE } = require('../modes');
+const { binaryStamp } = require('./find-binary');
 
 const PROBE_TIMEOUT_MS = 20000;
-const TTL_MS = 6 * 60 * 60 * 1000;
+const TTL_MS = 60 * 60 * 1000;
 
 const parseVersion = (out) => out.match(/(?:\bv|\b)(\d+\.\d+\.\d+[\w.-]*)\b/)?.[1] || null;
 
@@ -91,7 +92,8 @@ class AcpDriver {
   }
 
   #write(snapshot) {
-    this.snapshot = snapshot;
+    this.snapshot = { ...snapshot, binaryStamp: binaryStamp(snapshot.binaryPath) };
+    snapshot = this.snapshot;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, JSON.stringify(snapshot, null, 2));
@@ -102,6 +104,8 @@ class AcpDriver {
   get stale() {
     if (!this.snapshot.checkedAt) return true;
     if ((this.spec.binary() || null) !== (this.snapshot.binaryPath || null)) return true;
+    // The same path with a new build behind it: an update that brings models.
+    if (binaryStamp(this.spec.binary()) !== (this.snapshot.binaryStamp ?? null)) return true;
     return Date.now() - this.snapshot.checkedAt > TTL_MS;
   }
 
@@ -145,7 +149,10 @@ class AcpDriver {
     }
 
     const list = (models && models.length) ? models : (this.spec.catalog || []);
+    // What else the CLI can say about itself, such as which accounts it holds.
+    const extras = (await this.spec.extras?.(bin).catch(() => null)) || {};
     return this.#write({
+      ...extras,
       installed: true, version, status: list.length ? 'ready' : 'error',
       models: list, checkedAt, binaryPath: bin,
       message: list.length ? null

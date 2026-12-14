@@ -47,4 +47,15 @@ function makeLocator(binaries, accept) {
   };
 }
 
-module.exports = { findOnPath, makeLocator, namesFor };
+/* What a binary's file looks like now, so a CLI updated in place (the same
+   path, a new build behind it) reads as changed and its models are asked for
+   again. Null when there is no file. */
+function binaryStamp(bin) {
+  if (!bin) return null;
+  try {
+    const st = fs.statSync(fs.realpathSync(bin));
+    return `${Math.round(st.mtimeMs)}:${st.size}`;
+  } catch { return null; }
+}
+
+module.exports = { binaryStamp, findOnPath, makeLocator, namesFor };
