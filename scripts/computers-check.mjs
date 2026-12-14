@@ -425,14 +425,21 @@ await check('unavailable-when-docker-is-missing', async () => {
   } finally {
     process.env.PATH = [BIN, '/usr/bin', '/bin'].join(path.delimiter);
   }
-  assert.deepEqual(unavailableReason({ code: 'ENOENT' }, 'darwin'), { reason: 'Docker Desktop is needed.', fix: 'Install Docker Desktop and start it.' });
+  assert.deepEqual(unavailableReason({ code: 'ENOENT' }, 'darwin'), { reason: 'Docker Desktop is needed.', fix: 'Install Docker Desktop and start it.', url: 'https://docs.docker.com/desktop/setup/install/mac-install/' });
   assert.deepEqual(unavailableReason({ code: 'ENOENT' }, 'win32').reason, 'Docker Desktop is needed.');
 });
 
 await check('minor-an-unknown-docker-error-has-no-backticks', () => {
   const r = unavailableReason({ stderr: 'something odd happened' });
-  assert.equal(r.reason, 'something odd happened');
+  assert.equal(r.reason, 'Docker did not answer.');
+  assert.equal(r.detail, 'something odd happened');
   assert.ok(!/`/.test(r.fix), r.fix);
+});
+
+await check('minor-docker-28-not-running-reads-plainly', () => {
+  const stderr = 'failed to connect to the docker API at unix:///run/docker.sock; check if the path is correct and if the daemon is running: dial unix /run/docker.sock: connect: no such file or directory';
+  assert.equal(unavailableReason({ stderr }, 'linux').reason, 'Docker is not running.');
+  assert.equal(unavailableReason({ stderr: stderr.replace('unix:///run/docker.sock', 'npipe:////./pipe/dockerDesktopLinuxEngine') }, 'win32').fix, 'Start Docker Desktop.');
 });
 
 await check('minor-daemon-gone-mid-run-is-unavailable', async () => {

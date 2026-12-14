@@ -38,9 +38,9 @@ import { VaultSettings } from '@/components/vault-settings';
 import { CHAT_SIZES, runCommand, toast, ZOOM_STEPS } from '../../app.js';
 import { resetTours } from '../tours/tour-store.js';
 import {
-  buildNow, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
+  buildNow, checkDocker, dockerAvailable, getComputersVersion, inventoryNow, loadInventory, removeKey, restartKey, setMode, subscribeComputers, updateImage,
 } from '../shell/computers-store.js';
-import { buildLine } from '../shell/computer-screen.jsx';
+import { DockerHelp, buildLine } from '../shell/computer-screen.jsx';
 import {
   bytesLabel as recallBytes, download as recallDownload, getRecallVersion, loadStatus as loadRecallStatus, pauseIndexing as recallPause, recallState,
   startRecall, subscribeRecall,
@@ -1357,7 +1357,11 @@ function ComputerPrefs({ settings, set }) {
   const [busyKey, setBusyKey] = useState(null);
   const [idle, setIdle] = useState(String(c.idleMinutes ?? 15));
 
-  useEffect(() => { loadInventory(); }, []);
+  useEffect(() => { loadInventory(); checkDocker(); }, []);
+  // Without Docker the page says so once, at the top, and Update computer
+  // waits for it rather than failing with Docker's own words.
+  const docker = dockerAvailable();
+  const noDocker = docker?.ok === false;
   useEffect(() => { setIdle(String(c.idleMinutes ?? 15)); }, [c.idleMinutes]);
 
   const computers = Array.isArray(inv?.computers) ? inv.computers : [];
@@ -1404,6 +1408,11 @@ function ComputerPrefs({ settings, set }) {
   return (
     <>
       <Section title="Teammates' computers" note="Teammates can have a Linux desktop of their own, run in Docker on this machine, that you can watch and take over.">
+        {noDocker && (
+          <div className="py-3">
+            <DockerHelp st={docker} align="start" className="max-w-none" onCheck={() => checkDocker().then(() => loadInventory())} />
+          </div>
+        )}
         <Field className="gap-3 py-2.5">
           <FieldContent>
             <FieldLabel className="font-medium text-[14px]">Computers</FieldLabel>
@@ -1448,7 +1457,7 @@ function ComputerPrefs({ settings, set }) {
             <Button
               variant="outline"
               className="shrink-0"
-              disabled={!!build}
+              disabled={!!build || noDocker}
               onClick={async () => {
                 const res = await updateImage();
                 if (res?.error) toast('Could not update the computer', res.error);
@@ -1494,7 +1503,7 @@ function ComputerPrefs({ settings, set }) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busyKey === row.computer}
+                disabled={busyKey === row.computer || noDocker}
                 onClick={() => { setDropHome(false); setRemoving(row); }}>
                 Remove computer
               </Button>

@@ -13,7 +13,7 @@
 
 const state = {
   byId: new Map(),       // teammate id -> { state, reason, fix, progress, port, control }
-  available: null,       // { ok, reason, fix } once asked
+  available: null,       // { ok, reason, fix, url, detail } once asked
   thumbs: new Map(),     // teammate id -> { at, url }
   library: new Map(),    // teammate id -> [{ kind, name, at, size }]
   inventory: null,       // what computers.inventory() said last
@@ -51,7 +51,7 @@ function apply(st) {
   // that stopped running cannot be held by anyone.
   const control = st.control ?? (st.state === 'running' ? !!had.control : false);
   state.byId.set(st.id, { ...st, control });
-  if (st.state === 'unavailable') state.available = { ok: false, reason: st.reason, fix: st.fix };
+  if (st.state === 'unavailable') state.available = { ok: false, reason: st.reason, fix: st.fix, url: st.url, detail: st.detail };
   else if (st.state === 'running') state.available = { ok: true };
   changed();
 }
@@ -94,7 +94,7 @@ export async function checkDocker() {
   if (!api()) return null;
   const a = await api().available().catch(() => null);
   if (a) {
-    state.available = { ok: !!a.ok, reason: a.reason, fix: a.fix };
+    state.available = { ok: !!a.ok, reason: a.reason, fix: a.fix, url: a.url, detail: a.detail };
     changed();
   }
   return state.available;
