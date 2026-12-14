@@ -69,6 +69,8 @@ const DEFAULTS = {
   },
   notifications: {
     enabled: true,
+    // Off, a notification arrives without the system's sound.
+    sound: true,
   },
   browser: {
     // DevTools opens in a window of its own rather than docked under the page.

@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld('conn', {
 
   phone: {
     card: () => ipcRenderer.invoke('phone:card'),
+    renew: () => ipcRenderer.invoke('phone:renew'),
     onCard: on('phone:card'),
   },
 
