@@ -496,7 +496,7 @@ function ModelList({ provider, settings, set, agent, installed }) {
       if (m.provider !== provider) continue;
       const id = vis.id(m);
       if (byId.has(id) && m.value !== id) continue;
-      byId.set(id, { id, label: m.displayName || id, free: !!m.free });
+      byId.set(id, { id, label: m.displayName || id, free: !!m.free, open: m.open });
     }
     return [...byId.values()];
   }, [agent.models, provider, vis]);

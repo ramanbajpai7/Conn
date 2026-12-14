@@ -6,7 +6,7 @@ const { makeLocator } = require('./find-binary');
 const { AcpDriver, probeVersion } = require('./acp-driver');
 const { AcpSession } = require('./acp-session');
 const { createAcpHistory } = require('./acp-history');
-const { AcpCatalog } = require('./acp-catalog');
+const { AcpCatalog, run } = require('./acp-catalog');
 const { everyMode } = require('../modes');
 
 const locate = makeLocator(['opencode']);
@@ -36,9 +36,12 @@ const MODES = everyMode('opencode', {
   bypass: { session: 'build', env: permission('allow') },
 });
 
-// OpenCode caches models.dev's catalog, prices included, and refreshes it
-// itself. Free is a zero input and output price there; a model the file does
-// not know is not called free.
+// OpenCode 1.x caches models.dev's catalog, prices included, and refreshes it
+// itself. Free is a zero input and output price there. OpenCode 2 keeps no
+// such file and gives no prices over ACP either, so a model the file does
+// not know (every model on a machine that only ever ran 2.x, and each one
+// released since on the rest) is free when its name says so, which is how
+// Zen marks them, or when it is Big Pickle, Zen's standing free model.
 const PRICES = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'opencode', 'models.json');
 let prices = { mtime: 0, byId: new Map() };
 
@@ -62,11 +65,34 @@ function priceList() {
 // can come from two.
 const ownName = (m) => (m.value.startsWith('opencode/') ? m.displayName.replace(/^[^/]*\//, '') : m.displayName);
 
-function annotate(models) {
+/* Whether this machine holds an OpenCode Zen (or Go) account. OpenCode lists
+   every Zen model signed in or not, so the list alone cannot say which of
+   them would run. `opencode auth list` names each saved account on a line of
+   its own; a line that only names where the file lives is not one. */
+const ZEN_LINE = /^[^\w/]*opencode(\s+(zen|go))?\b/i;
+function zenFrom(text) {
+  // eslint-disable-next-line no-control-regex
+  const plain = String(text || '').replace(/\x1b\[[0-9;]*m/g, '');
+  return plain.split('\n').some((l) => !l.includes('/') && ZEN_LINE.test(l));
+}
+async function extras(bin) {
+  if (process.env.OPENCODE_API_KEY) return { zen: true };
+  const res = await run(bin, ['auth', 'list'], os.tmpdir());
+  return { zen: res.code === 0 && zenFrom(res.out) };
+}
+
+/* `free` is a zero price. `open` is whether the picker shows the model
+   before anyone has chosen: a free one, one from a provider the person
+   connected themselves (OpenCode lists another provider's models only once
+   it holds that provider's key), and a paid Zen one when there is a Zen
+   account to pay for it. */
+const NAMED_FREE = /(-free|\/big-pickle)$/i;
+function annotate(models, snapshot) {
   const byId = priceList();
   return models.map((m) => {
     const cost = byId.get(m.value);
-    return { ...m, displayName: ownName(m), free: !!cost && !(cost.input > 0) && !(cost.output > 0) };
+    const free = cost ? !(cost.input > 0) && !(cost.output > 0) : NAMED_FREE.test(m.value);
+    return { ...m, displayName: ownName(m), free, open: free || !m.value.startsWith('opencode/') || !!snapshot?.zen };
   });
 }
 
@@ -78,6 +104,7 @@ const spec = {
   login: 'opencode auth login',
   missing: 'No opencode on your PATH. Install it from opencode.ai, run opencode auth login, then restart Conn.',
   catalog: CATALOG,
+  extras,
   binary: () => locate.current(),
   updatesProbe: (bin) => probeVersion(bin),
 };
@@ -110,4 +137,4 @@ function create({ cacheDir, settings }) {
   };
 }
 
-module.exports = { annotate, create, opencodeBinary: () => locate.current(), preferBinary: (p) => locate.prefer(p), probeVersion, CATALOG };
+module.exports = { annotate, zenFrom, create, opencodeBinary: () => locate.current(), preferBinary: (p) => locate.prefer(p), probeVersion, CATALOG };

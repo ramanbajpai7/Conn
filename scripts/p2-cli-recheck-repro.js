@@ -137,6 +137,16 @@ function checkWiring() {
         const forcedCount = fs.readFileSync(countFile, 'utf8').length;
         if (forcedCount > quietCount) pass('forced-recheck-reprobes-unchanged-driver');
         else fail('forced-recheck-reprobes-unchanged-driver', `count stayed at ${forcedCount} after an unconditional refresh()`);
+
+        // An update in place: the same path, a different file behind it.
+        const bin = codexBinary();
+        const wasStale = driver.stale;
+        fs.appendFileSync(bin, '# a newer build\n');
+        if (!wasStale && driver.stale) pass('cli-updated-in-place-reads-as-stale');
+        else fail('cli-updated-in-place-reads-as-stale', `stale before ${wasStale}, after ${driver.stale}`);
+        await driver.refresh();
+        if (!driver.stale) pass('refresh-after-in-place-update-settles');
+        else fail('refresh-after-in-place-update-settles', 'still stale after a refresh');
       } finally {
         delete process.env.MOCK_CODEX_COUNT_FILE;
       }
