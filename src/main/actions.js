@@ -137,8 +137,15 @@ function createActions({ file, relay, emit = () => {}, now = Date.now, teammateO
         by: null,
         pid: process.pid,
       };
+      const before = cards.slice();
       cards.push(c);
-      changed(c);
+      if (!changed(c)) {
+        // The tool must not promise an unsaved card, nor let a failed attempt
+        // consume a slot or reappear on the next unrelated save.
+        cards = before;
+        touched.delete(c.id);
+        return fail('could not save that card. Try again.');
+      }
       return { text: A.shownText(id), card: { ...c } };
     },
 
