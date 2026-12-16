@@ -49,10 +49,21 @@ try {
     assert.deepEqual(fs.readFileSync(manifest, 'utf8').trim().split('\n').sort(), expected);
     assert.deepEqual(fs.readdirSync(dir).sort(), [...artifacts, 'ignored.txt', 'SHA256SUMS'].sort());
     console.log(`PASS ${command}: empty/partial failures preserve old manifests, fresh failures publish nothing, success hashes all installer types`);
+    for (const tool of ['mktemp', 'mv']) {
+      const utility = path.join(bin, tool);
+      fs.unlinkSync(utility);
+      fs.writeFileSync(utility, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      fs.writeFileSync(manifest, old);
+      assert.equal(run().status, 1);
+      assert.equal(fs.readFileSync(manifest, 'utf8'), old, `${tool} failure preserves the previous manifest`);
+      assert.deepEqual(fs.readdirSync(dir).sort(), [...artifacts, 'ignored.txt', 'SHA256SUMS'].sort());
+      fs.unlinkSync(utility); fs.symlinkSync(executable(tool), utility);
+    }
+
     for (const name of artifacts) fs.unlinkSync(path.join(dir, name));
     const good = fs.readFileSync(manifest, 'utf8');
     assert.equal(run().status, 1);
     assert.equal(fs.readFileSync(manifest, 'utf8'), good, 'no-artifact runs preserve the existing manifest');
   }
-  console.log('PASS no-artifact failures, ignored files, spaced paths and staging cleanup');
+  console.log('PASS staging/publication failures, no-artifact runs, ignored files, spaced paths and cleanup');
 } finally { fs.rmSync(root, { recursive: true, force: true }); }
