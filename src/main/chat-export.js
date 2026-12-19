@@ -6,6 +6,7 @@ const { plainText } = require('../shared/attachments');
 const { typedText } = require('../shared/handoff');
 const { splitInstructions } = require('../shared/teammate');
 const { splitTeamMessage } = require('../shared/team-message');
+const { splitRoutine } = require('../shared/routine');
 const { splitAnswer } = require('../shared/action-tool');
 const { splitTask, splitReport } = require('../shared/work-tool');
 const { toolLabel, toolName, toolSummary } = require('../shared/tool-summary');
@@ -131,6 +132,17 @@ function toMarkdown({ title, project, messages, now = new Date(), instructionsIn
       if (team.team) {
         const who = team.team.terminal ? 'A terminal agent' : team.team.from;
         say(team.team.kind === 'reply' ? `Reply from ${who}` : `Message from ${who}`, nestMessage(team.text));
+        continue;
+      }
+      // A routine supplies the prompt itself; the envelope's delivery
+      // instructions are not part of the conversation a person exports.
+      const run = splitRoutine(said);
+      if (run.routine) {
+        const r = run.routine;
+        const name = squash(r.name);
+        const timing = [r.manual ? 'Run now' : 'Scheduled run', r.manual ? r.at : r.due || r.at, r.schedule].filter(Boolean).map(squash).join(' · ');
+        say(name ? `Routine: ${name}` : 'Routine', nestMessage(timing), nestMessage(run.text));
+        if (run.rest) say('You', nestMessage(run.rest));
         continue;
       }
       // These arrive as user messages in provider transcripts, but only the
